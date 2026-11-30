@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@db3.ai/app/server';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
-import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRequest, type AgentTool, type AiConversation as Conversation } from '@db3.ai/app/ai';
+import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRequest, listConversations, type AgentTool, type AiConversation as Conversation } from '@db3.ai/app/ai';
 
 /** Instructions and tools of the last request the provider received. */
 let lastRequest: { instructions?: string; tools?: { name?: string }[] } = {};
@@ -73,6 +73,22 @@ describe('past conversations', () => {
 		expect(await application.ai.conversations.list({ userId: 'member', scopeId: 'team' }, family, { search: 'invoices' })).toHaveLength(0);
 		expect(await application.ai.conversations.list({ userId: 'stranger', scopeId: 'team' }, family)).toHaveLength(0);
 		expect(await application.ai.conversations.list({ userId: 'member', scopeId: 'other' }, family)).toHaveLength(0);
+	});
+
+	it('pages through conversations updated in the same second', async () => {
+		const ids: string[] = [];
+		for (const text of ['One', 'Two', 'Three']) ids.push((await new ProjectAgent({ user: null, scope: 'team', project: 'shop' } as never).run(text)).conversationId);
+		await AiConversation.query().whereIn('id', ids).patch({ updatedAt: new Date('2026-11-30T12:00:00Z') });
+		const family = { scope: 'team', user: null, agents: ['ProjectAgent'] };
+		const seen: string[] = [];
+		let before: string | undefined;
+		for (let page = 0; page < 4; page++) {
+			const [item] = await listConversations(family, { limit: 1, before });
+			if (!item) break;
+			seen.push(item.id);
+			before = item.cursor;
+		}
+		expect(seen.sort()).toEqual([...ids].sort());
 	});
 
 	it('keeps a turn finished when the summary fails', async () => {

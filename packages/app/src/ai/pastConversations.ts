@@ -28,9 +28,11 @@ export interface ConversationListItem {
 	status: string | null;
 	createdAt: string | null;
 	updatedAt: string | null;
+	/** Pass as `before` for the page after this item. */
+	cursor: string;
 }
 
-/** Words in the title or summary, an updatedAt cursor, a left-out id and a page size (max 50). */
+/** Words in the title or summary, the cursor of the last item seen, a left-out id and a page size (max 50). */
 export interface ConversationListInput {
 	search?: string;
 	before?: string;
@@ -64,6 +66,7 @@ export function conversationListItem(conversation: AiConversation): Conversation
 		status: conversation.streamState?.run.status ?? null,
 		createdAt: iso(conversation.createdAt),
 		updatedAt: iso(conversation.updatedAt),
+		cursor: `${iso(conversation.updatedAt) ?? ''}|${conversation.id}`,
 	};
 }
 
@@ -80,7 +83,9 @@ export async function findConversations(family: ConversationFamily, input: Conve
 	const query = Conversation.where(app().ai.scopeField, family.scope).whereIn('agent', family.agents);
 	if (family.user) query.where('user', family.user); else query.whereNull('user');
 	if (input.exclude) query.where('id', '!=', input.exclude);
-	if (input.before) query.where('updatedAt', '<', new Date(input.before));
+	const [at, after] = (input.before ?? '').split('|');
+	// Ties on updatedAt continue by id, matching the order below.
+	if (at && after) query.whereRaw(`(${column('updatedAt')} < ? OR (${column('updatedAt')} = ? AND ${column('id')} < ?))`, [new Date(at), new Date(at), after]);
 	for (const word of (input.search ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
 		const pattern = `%${word.replace(/[\\%_]/g, character => `\\${character}`)}%`;
 		query.whereRaw(`(LOWER(COALESCE(${column('title')}, '')) LIKE ? OR LOWER(COALESCE(${column('summary')}, '')) LIKE ?)`, [pattern, pattern]);
@@ -122,9 +127,9 @@ export function pastConversationTools(family: ConversationFamily, current: () =>
 			description: 'Searches earlier conversations about the same work by words in their title or summary. Leave query empty for the most recent ones.',
 			parameters: z.object({
 				query: z.string().max(200).describe('Words to look for; empty lists the most recent conversations.'),
-				before: z.string().max(40).nullable().describe('updatedAt of the last result, for the next page; null for the first page.'),
+				before: z.string().max(80).nullable().describe('cursor of the last result, for the next page; null for the first page.'),
 			}),
-			execute: async ({ query, before }) => ({ conversations: (await listConversations(family, { search: query, before: before ?? undefined, exclude: current(), limit: 10 })).map(item => ({ id: item.id, icon: item.icon, title: item.title, summary: item.summary, updatedAt: item.updatedAt })) }),
+			execute: async ({ query, before }) => ({ conversations: (await listConversations(family, { search: query, before: before ?? undefined, exclude: current(), limit: 10 })).map(item => ({ id: item.id, icon: item.icon, title: item.title, summary: item.summary, updatedAt: item.updatedAt, cursor: item.cursor })) }),
 		}), { title: 'Search conversations', description: 'Look for earlier conversations about the same work.' }),
 		Object.assign(tool({
 			name: 'conversation_read',

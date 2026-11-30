@@ -168,12 +168,12 @@ export class AgentConversations {
 
 	/**
 	 * One page of a conversation family a reader may see, most recently updated first.
-	 * The host's policy decides each conversation, as for a single read.
+	 * Titles and summaries describe the transcript, so each needs the `conversation` view.
 	 */
 	async list(context: stream.AgentReadContext, family: ConversationFamily, input: ConversationListInput = {}): Promise<ConversationListItem[]> {
 		if (!this.options?.authorize || !context.userId || (context.scopeId !== undefined && context.scopeId !== family.scope)) return [];
 		const rows = await findConversations(family, input);
-		const allowed = await Promise.all(rows.map(row => this.options!.authorize!(context, row, 'status')));
+		const allowed = await Promise.all(rows.map(row => this.options!.authorize!(context, row, 'conversation')));
 		return rows.filter((_row, index) => allowed[index]).map(conversationListItem);
 	}
 
