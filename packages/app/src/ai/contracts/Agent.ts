@@ -141,6 +141,7 @@ export interface QueuedAgentRunPayload extends Record<string, unknown> {
 	 * User or system task message originally supplied to the agent run.
 	 */
 	message: string;
+	images?: string[];
 
 	/**
 	 * Lightweight identifiers consumed without reconstructing the agent.

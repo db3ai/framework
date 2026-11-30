@@ -227,7 +227,9 @@ test('complete AI context contains every registered article and verified source'
 	// Billing invoice preview, history and complimentary accounts, and session device details, add public declarations.
 	// Two-factor sign-in (TOTP + recovery codes) adds its model, helpers and guide section.
 	// Described app routes add OpenAPI, reference, AI tool and MCP declarations and their guide section.
-	assert.ok(contentBytes < 1_907_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.907 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
+	// Agent image input adds its declarations and guide section.
+	// Agent past conversations, summaries and memory add their guide section.
+	assert.ok(contentBytes < 1_909_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.909 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
 	assert.doesNotMatch(document, /github\.com\/steve-obrien\/platform|git@github\.com:steve-obrien\/platform|\/Users\/steve\//);
 });
 

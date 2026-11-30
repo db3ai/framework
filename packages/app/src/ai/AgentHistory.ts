@@ -9,6 +9,8 @@ import { isAgentCitation, normalizedAgentCitations, type AgentCitation } from '@
 
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
 
+import { savedAgentImages } from './agentImages';
+
 import { type AgentConversationPromptContext, type AgentConversationTimelineItem, type AgentConversationToolCall, type AgentPromptContextMessage, type AgentToolDefinition, type AgentToolErrorPayload, type AgentToolState } from './contracts/Agent';
 
 /**
@@ -52,6 +54,7 @@ export function agentConversationTimeline(
 				id: String(message.id),
 				role: message.role,
 				content: message.content ?? '',
+				...message.role === AI_MESSAGE_ROLE.user && savedAgentImages(message.metadata) ? { images: savedAgentImages(message.metadata) } : {},
 				citations: citationsFromMessage(message),
 				createdAt: dateString(message.createdAt),
 				streaming: message.metadata?.streaming === true && options.activeRequestId === aiRequestId,

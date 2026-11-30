@@ -64,6 +64,7 @@ export interface AgentConversationMessage {
 	id: string;
 	role: 'user' | 'assistant';
 	content: string;
+	images?: string[];
 	/** Normalized source citations attached to this assistant message. */
 	citations: AgentCitation[];
 	createdAt: string;
@@ -200,6 +201,7 @@ export type AgentStreamEvent =
 		id: string;
 		role: 'user';
 		content: string;
+		images?: string[];
 		createdAt: string;
 	}
 	| {

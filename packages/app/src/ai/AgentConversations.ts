@@ -4,6 +4,7 @@ import { RunnableJob } from '@db3.ai/app/queue';
 import { databaseTransactionCommit } from '../db/databaseTransactionCommit';
 import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
+import { agentImageIds, assertAgentImages } from './agentImages';
 import { conversationListItem, findConversations, type ConversationFamily, type ConversationListInput, type ConversationListItem } from './pastConversations';
 import type { Ai } from './Ai';
 import type { AiConversation } from './AiConversation';
@@ -135,6 +136,10 @@ export class AgentConversations {
 	async steer(input: stream.AgentSteerInput): Promise<stream.AgentSteerResult> {
 		const message = input.message.trim();
 		if (!input.conversationId || !message || message.length > 32_000 || !input.idempotencyKey) throw new AgentConversationReadError(400, 'A conversation, message and idempotency key are required.');
+		let images: string[];
+		// Checked before the row lock: media files are never read inside it.
+		try { images = agentImageIds(input.images); await assertAgentImages(images); }
+		catch (error) { throw new AgentConversationReadError(400, error instanceof Error ? error.message : 'An attached image cannot be read.'); }
 		// Transaction invariant: the running writer takes and clears this list under the same row lock,
 		// so a message is either delivered to the turn or left for the turn's followup, never both.
 		return this.#transaction(async () => {
@@ -142,7 +147,7 @@ export class AgentConversations {
 			const state = conversation?.streamState;
 			if (!conversation || !state || state.run.status !== 'running' || !state.owner) return { accepted: false, aiRequestId: state?.run.aiRequestId ?? null };
 			state.steering = state.steering ?? [];
-			if (!state.steered?.includes(input.idempotencyKey) && !state.steering.some(item => item.idempotencyKey === input.idempotencyKey)) state.steering.push({ message, idempotencyKey: input.idempotencyKey, createdAt: new Date().toISOString() });
+			if (!state.steered?.includes(input.idempotencyKey) && !state.steering.some(item => item.idempotencyKey === input.idempotencyKey)) state.steering.push({ message, ...images.length ? { images } : {}, idempotencyKey: input.idempotencyKey, createdAt: new Date().toISOString() });
 			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
 			return { accepted: true, aiRequestId: state.run.aiRequestId };
 		});
