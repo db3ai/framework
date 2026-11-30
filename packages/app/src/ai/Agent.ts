@@ -29,6 +29,8 @@ import { withoutOpenAIQuotaRetryMetadata } from './OpenAIQuotaRetry.js';
 import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, rememberAgentCitation } from './agentCitations.js';
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
+import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
+import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
 import type * as agent from './contracts/Agent';
 import type { AgentSteeringMessage } from './contracts/AgentConversationStream';
@@ -139,6 +141,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Maximum model turns per run; null lets the agent finish without a turn ceiling. */
 	protected readonly maxTurns: number | null = 8;
 	protected readonly maxPreviousMessages: number = 50;
+	/** Recent conversations shown to the agent, with summaries and lookup tools; 0 is off. */
+	protected readonly pastConversations: number = 0;
 	/** Returns a documented context capacity for a concrete provider model, or null when unknown. */
 	protected contextWindowTokens(_model: string): number | null { return null; }
 	/** Provider reasoning effort used for every run of this agent. */
@@ -243,6 +247,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				...(this.exposeProviderCosts() ? { costUSD: result.costUSD } : {}),
 				finalOutput: result.finalOutput,
 			});
+			await this.#summarizeAfterTurn(result.conversationId);
 
 			return result;
 		} catch (error) {
@@ -433,6 +438,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			if (!finalized) prepared.invocation.input.push(...await this.queuedRunContinuation(prepared.state));
 			const result = finalized ? await this.resumeFinalizedTrackedRun(prepared) : await this.executePreparedRun(prepared, async event => { await this.#recorder?.emit(event); await this.onQueuedEvent(event); });
 			await this.onQueuedEvent({ type: 'run.completed', conversationId: result.conversationId, aiRequestId: result.aiRequestId, traceId: prepared.state.traceId, usage: result.usage, creditCost: result.creditCost, costUSD: result.costUSD, finalOutput: result.finalOutput });
+			await this.#summarizeAfterTurn(result.conversationId);
 			return result;
 		} catch (error) {
 			const stopped = this.#recorder?.signal.reason;
@@ -680,6 +686,31 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		return [this.agentName];
 	}
 
+	/** This agent's conversations: same scope, owner, agent names and metadata. */
+	protected conversationFamily(): ConversationFamily {
+		return { scope: this.scopeId(), user: this.userId() || null, agents: this.conversationAgentNames(), metadata: this.conversationMetadata() };
+	}
+
+	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
+	protected memoryScope(): string | null { return null; }
+
+	/** Sees a memory note saved or deleted. */
+	protected async onMemoryChanged(): Promise<void> {}
+
+	/** Sees a conversation after its summary was updated. */
+	protected async onConversationSummarized(_conversation: AiConversation): Promise<void> {}
+
+	/** Updates the conversation's summary after a finished turn; a failure never fails the turn. */
+	async #summarizeAfterTurn(conversationId: string): Promise<void> {
+		if (this.pastConversations <= 0) return;
+		try {
+			const conversation = await summarizeConversation(conversationId, message => this.conversationTitle(message));
+			if (conversation) await this.onConversationSummarized(conversation);
+		} catch (error) {
+			app().log.warn({ action: 'ai:conversation-summary-failed', agent: this.agentName, conversationId }, error instanceof Error ? error.message : 'Unable to summarize the conversation.');
+		}
+	}
+
 	/**
 	 * Builds the title for a newly created conversation.
 	 *
@@ -792,11 +823,17 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		message: string,
 		previousMessages: agent.AgentModelInput,
 		images: string[] = [],
+		conversationId: string | null = null,
 	): Promise<PreparedAgentInvocation> {
-		const tools = this.tools();
+		const family = this.pastConversations > 0 ? this.conversationFamily() : null;
+		const memory = this.memoryScope();
+		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : []];
+		const sections = [await this.instructions()];
+		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
+		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
 
 		return {
-			instructions: await this.instructions(),
+			instructions: sections.join('\n\n'),
 			input: await this.buildInput({
 				message,
 				images,
@@ -963,7 +1000,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const conversation = await this.resolveConversation(message, traceId, transport);
 		if (app().ai.conversations.enabled) await app().ai.models.conversation.where('id', conversation.id).forUpdate().firstOrFail();
 		const previousMessages = await this.previousMessages(conversation);
-		const invocation = await this.prepareAgentInvocation(message, previousMessages, images);
+		const invocation = await this.prepareAgentInvocation(message, previousMessages, images, conversation.id ? String(conversation.id) : null);
 		const state = await this.startTrackedRun({
 			conversation,
 			invocation,
@@ -1027,7 +1064,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		await activate(state);
 		const previousMessages = await this.previousMessages(conversation, String(aiRequest.id));
 		const images = agentImageIds(payload.images);
-		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages, images);
+		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages, images, payload.conversationId);
 		state.toolDefinitions = invocation.toolDefinitions;
 		return { message: payload.message, images, model: payload.model, serviceTier: payload.serviceTier ?? 'default', traceId: payload.traceId, previousMessages, invocation, state };
 	}
