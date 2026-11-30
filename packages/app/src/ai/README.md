@@ -298,12 +298,30 @@ so Stop ends running commands. Saved calls replay as native items.
 adds an authorized message, with optional media image ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
-## Past conversations
+## Past conversations and memory
 
-`pastConversations = 10` shows an agent its recent conversations with summaries,
-adds search/read tools and keeps each conversation's `summary` and emoji `icon`.
-`memoryScope()` returning a scope such as `project:<id>` gives an agent notes in
-`ai_memories`, listed in its instructions, with `memory_save`/`memory_read`/`memory_delete`.
+Set `pastConversations = N` on an agent to connect its conversations:
+
+- After each finished turn, a short structured call saves a `summary`, one emoji
+  `icon` and a title (only while the title is still the first message). The
+  model is `ai.config('ConversationSummary', ai.model)`. A failed summary is
+  logged and never fails the turn. `onConversationSummarized(conversation)`
+  runs after each save so the app can refresh open lists.
+- The instructions list the N most recent related conversations by summary,
+  and the agent gets `conversations_search` and `conversation_read` tools.
+- Related means the same scope, user (or none), agent names and
+  `conversationMetadata()`. Override `conversationFamily()` to change that.
+- `app().ai.conversations.list(context, family, { search, before, limit })`
+  lists a family for a UI, newest first. Each row needs the host's
+  `conversation` view; pass the last row's `cursor` as `before` for the next page.
+  `listConversations()` is the same without authorization, for trusted code.
+
+Return a scope such as `project:<id>` from `memoryScope()` to give an agent
+lasting notes in `ai_memories`, one per subject (4,000 characters at most).
+Notes are listed in its instructions and changed with `memory_save`,
+`memory_read` and `memory_delete`; `onMemoryChanged()` runs after a change.
+People edit the same notes through `listMemories`, `saveMemory` and
+`deleteMemory`. Register `AiMemory` in your models and generate a migration.
 
 ## Images, embeddings and structured output
 

@@ -21,7 +21,7 @@ test('new applications start with the creator and standalone HTTP remains a sepa
 
 
 test('AI guides describe implemented app workflows and remove the old text-only API', () => {
-	for (const id of ['ai-agents', 'ai-conversations', 'ai-images', 'ai-embeddings', 'ai-usage', 'ai-providers']) {
+	for (const id of ['ai-agents', 'ai-conversations', 'ai-memory', 'ai-images', 'ai-embeddings', 'ai-usage', 'ai-providers']) {
 		const article = findArticle(id);
 		assert.equal(article?.area, 'ai');
 		assert.equal(article?.testPath, 'packages/app/src/ai/tests/Ai.integration.test.ts');
@@ -32,4 +32,6 @@ test('AI guides describe implemented app workflows and remove the old text-only 
 	assert.match(prose, /runCostSummary/);
 	assert.match(prose, /AiConversation/);
 	assert.match(prose, /before the SDK has emitted/);
+	assert.match(prose, /pastConversations/);
+	assert.match(prose, /memoryScope/);
 });
