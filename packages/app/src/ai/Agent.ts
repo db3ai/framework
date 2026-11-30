@@ -13,7 +13,7 @@ import type * as queue from '@db3.ai/app/queue';
 import type { Serializable, SerializedValueEnvelope } from '@db3.ai/app/serialization';
 import { agentMarkdownWithCitations, normalizedAgentCitations, type AgentCitation } from '@db3.ai/pure';
 import { app } from '../server/appContext';
-import { agentImageIds, agentUserContent, savedAgentImages, type AgentUserContent } from './agentImages';
+import { agentImageIds, agentUserContent, assertAgentImages, resolveAgentImages, savedAgentImages, type AgentUserContent } from './agentImages';
 import { AiConversation } from './AiConversation';
 import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolState } from './AiMessage';
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
@@ -209,6 +209,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		};
 
 		try {
+			await assertAgentImages(this.currentInput?.images ?? []);
 			const prepared = await this.prepareRun(streamInput.message, 'ndjson', traceId, this.currentInput?.images ?? []);
 
 			state = prepared.state;
@@ -308,6 +309,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	async queue(messageOrOptions: string | AgentQueueOptions = {}, options: AgentQueueOptions = {}): Promise<agent.QueuedAgentRunResponse> {
 		const queueInput = this.resolveQueueInput(messageOrOptions, options);
 		const serializedAgent = await this.serializeForQueue();
+		await assertAgentImages(this.currentInput?.images ?? []);
 		try {
 			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message, ...this.currentInput?.images.length ? { images: this.currentInput.images } : {} } }, async binding => {
 				const traceId = generateTraceId();
@@ -577,7 +579,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected async buildInput(context: AgentInputContext): Promise<agent.AgentModelInput> {
 		return [
 			...context.previousMessages,
-			context.images?.length ? userInputMessage(await agentUserContent(context.message, context.images)) : this.userMessage(context.message),
+			context.images?.length ? userInputMessage(agentUserContent(context.message, context.images)) : this.userMessage(context.message),
 		];
 	}
 
@@ -1086,6 +1088,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attemptFailures: AIProviderAttemptFailure[] = [];
 		/** Messages that joined this run mid-turn, re-inserted on every later model call. */
 		const steered: SteeredInput[] = [];
+		/** Attached images are read here, after admission, never inside its transaction. */
+		const providerInput = await resolveAgentImages(modelInput);
 
 		const savePrompt = () => this.attachPromptRequestPayload(state, {
 			instructions,
@@ -1166,7 +1170,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 							if (raw?.type === 'response.output_item.done') return { phase: 'output', item: { rawItem: item } };
 							return null;
 						}, output: item => this.toolOutputEvent(executionState, item) }, emit);
-					const stream = await runner.run(sdkAgent, modelInput, {
+					const stream = await runner.run(sdkAgent, providerInput, {
 						stream: true,
 						signal: AbortSignal.any([toolEvents.signal, ...this.#recorder ? [this.#recorder.signal] : []]),
 						context: sdkContext,
@@ -2066,7 +2070,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				contentJson: null,
 				metadata: { eventType: 'steering', traceId: state.traceId, ...steering.images?.length ? { images: steering.images } : {} },
 			});
-			steered.push({ at: modelData.input.length, item: userInputMessage(await agentUserContent(steering.message, steering.images)) });
+			steered.push({ at: modelData.input.length, item: (await resolveAgentImages([userInputMessage(agentUserContent(steering.message, steering.images))]))[0]! });
 		}
 		if (taken.length) await this.onSteered(taken);
 		if (!steered.length) return modelData;
@@ -2256,7 +2260,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		// Only this runtime writes the checkpoint; the provider validates its SDK items.
 		const compactedInput = checkpoint?.input as agent.AgentModelInput | undefined;
-		return [...compactedInput ?? [], ...await withSavedImages(replayMessages, seenToolCallIds, unresolvedCallIds, this.maxPreviousMessages)];
+		return [...compactedInput ?? [], ...withSavedImages(replayMessages, seenToolCallIds, unresolvedCallIds, this.maxPreviousMessages)];
 	}
 
 	/**
@@ -3054,7 +3058,7 @@ function userInputMessage(content: string | AgentUserContent[]): Extract<agent.A
 
 /**
  * Converts saved messages to model input, adding back the images attached to user messages.
- * Images are read only for the messages that stay in the window.
+ * Images stay named by media id until the run reads them.
  *
  * @param messages - Saved messages in conversation order.
  * @param seenToolCallIds - Tool calls already converted.
@@ -3062,21 +3066,13 @@ function userInputMessage(content: string | AgentUserContent[]): Extract<agent.A
  * @param limit - Most recent input items to keep.
  * @returns Provider-compatible input items.
  */
-async function withSavedImages(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): Promise<AgentInputItem[]> {
-	const images = new Map<AgentInputItem, string[]>();
+function withSavedImages(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): AgentInputItem[] {
 	const items = messages.flatMap(message => {
 		const converted = agentInputItemsFromAiMessage(message, seenToolCallIds, unresolvedCallIds);
 		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentImages(message.metadata) : undefined;
-		if (attached) for (const item of converted) images.set(item, attached);
-		return converted;
+		return attached ? converted.map(item => userInputMessage(agentUserContent(String((item as { content?: unknown }).content ?? ''), attached))) : converted;
 	});
-	const kept = limit === undefined ? items : items.slice(-limit);
-	if (!images.size) return kept;
-	const cache = new Map<string, string>();
-	return Promise.all(kept.map(async item => {
-		const attached = images.get(item);
-		return attached ? userInputMessage(await agentUserContent(String((item as { content?: unknown }).content ?? ''), attached, cache)) : item;
-	}));
+	return limit === undefined ? items : items.slice(-limit);
 }
 
 /**

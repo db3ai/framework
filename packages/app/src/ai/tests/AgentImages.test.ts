@@ -80,4 +80,23 @@ describe('agent images', () => {
 		await expect(new LookingAgent({ user: 'viewer', scope: 'team' }).input('Look', ['01MISSINGMEDIAFILE0000000000']).run()).rejects.toThrow();
 		expect(fetch).toHaveBeenCalledTimes(2);
 	});
+
+	it('refuses a steering image the model cannot read before the message is accepted', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.agent', scopeId: 'team' });
+		const drawing = await application.media.storeFile({ library, contents: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), name: 'drawing.svg', mimeType: 'image/svg+xml' });
+		await expect(application.ai.conversations.steer({ conversationId: '1', message: 'Like this', images: [drawing.id], idempotencyKey: 'steer-svg' })).rejects.toThrow('drawing.svg is not an image the AI can read.');
+	});
+
+	it('keeps a conversation going when an earlier image was deleted', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.agent', scopeId: 'team' });
+		const file = await application.media.storeFile({ library, contents: await sharp({ create: { width: 40, height: 40, channels: 3, background: '#22cc22' } }).png().toBuffer(), name: 'green.png', mimeType: 'image/png' });
+		fetch.mockResolvedValueOnce(reply('Green.'));
+		const first = await new LookingAgent({ user: 'viewer', scope: 'team' }).input('Colour?', [file.id]).run();
+		await application.media.deleteFile(file.id);
+
+		fetch.mockResolvedValueOnce(reply('It was green.'));
+		await new LookingAgent({ user: 'viewer', scope: 'team', conversationId: first.conversationId }).run('What was it?');
+		const [earlier] = userMessages(fetch.mock.calls.length - 1);
+		expect(earlier.content).toEqual([{ type: 'input_text', text: 'Colour?' }, { type: 'input_text', text: '(An attached image, ' + file.id + ', can no longer be shown.)' }]);
+	});
 });
