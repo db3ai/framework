@@ -28,6 +28,7 @@ import { withoutOpenAIQuotaRetryMetadata } from './OpenAIQuotaRetry.js';
 import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, rememberAgentCitation } from './agentCitations.js';
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
+import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
 import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
 import type * as agent from './contracts/Agent';
@@ -678,6 +679,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		return { scope: this.scopeId(), user: this.userId() || null, agents: this.conversationAgentNames(), metadata: this.conversationMetadata() };
 	}
 
+	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
+	protected memoryScope(): string | null { return null; }
+
+	/** Sees a memory note saved or deleted. */
+	protected async onMemoryChanged(): Promise<void> {}
+
 	/** Sees a conversation after its summary was updated. */
 	protected async onConversationSummarized(_conversation: AiConversation): Promise<void> {}
 
@@ -806,11 +813,14 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		conversationId: string | null = null,
 	): Promise<PreparedAgentInvocation> {
 		const family = this.pastConversations > 0 ? this.conversationFamily() : null;
-		const tools = family ? [...this.tools(), ...pastConversationTools(family, () => conversationId)] : this.tools();
-		const instructions = await this.instructions();
+		const memory = this.memoryScope();
+		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : []];
+		const sections = [await this.instructions()];
+		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
+		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
 
 		return {
-			instructions: family ? `${instructions}\n\n${pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations }))}` : instructions,
+			instructions: sections.join('\n\n'),
 			input: await this.buildInput({
 				message,
 				previousMessages,

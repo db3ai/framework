@@ -25,6 +25,8 @@ export * from './registry';
 export * from './toolHelpers';
 export * from './coding';
 export * from './pastConversations';
+export * from './AiMemory';
+export * from './agentMemory';
 export * from './agentCitations';
 export * from './OpenAIQuotaRetry';
 export * from './ResponsesProviderCall';
