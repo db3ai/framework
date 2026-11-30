@@ -93,10 +93,10 @@ export interface AgentStreamState {
 }
 
 /** One message waiting to join the active run. */
-export interface AgentSteeringMessage { message: string; idempotencyKey: string; createdAt: string }
+export interface AgentSteeringMessage { message: string; images?: string[]; idempotencyKey: string; createdAt: string }
 
 /** Adds a message to the conversation's running turn. */
-export interface AgentSteerInput { conversationId: string; message: string; idempotencyKey: string }
+export interface AgentSteerInput { conversationId: string; message: string; images?: string[]; idempotencyKey: string }
 
 /** Whether the running turn took the message; when not, send it as a normal followup. */
 export interface AgentSteerResult { accepted: boolean; aiRequestId: string | null }

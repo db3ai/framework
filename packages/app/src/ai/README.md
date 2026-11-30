@@ -67,6 +67,15 @@ returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
 supplying its ID with matching user, scope and agent identity.
 
+### Show an agent images
+
+`input(message, images)` takes up to eight media file ids and shows the model
+those images with the message. Check the caller may read each file first; the
+agent does not. PNG, JPEG, WebP and GIF are scaled to 1600 px WebP; other types
+are refused before the run starts. The ids are saved on the user message,
+replayed in later turns and returned as `images` by `agentConversationTimeline()`.
+A file deleted later becomes a short note, so the conversation keeps working.
+
 Agents default to a maximum of eight model turns per run. Override the protected
 `maxTurns` property with a number to change that limit, or with `null` to allow
 the agent to finish without a turn ceiling. For example,
@@ -285,8 +294,8 @@ validated and patches applied by the framework. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
 
-`app().ai.conversations.steer({ conversationId, message, idempotencyKey })` adds
-an authorized message to a running turn before its next model call. It returns
+`app().ai.conversations.steer({ conversationId, message, images?, idempotencyKey })`
+adds an authorized message, with optional media image ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
 ## Past conversations
