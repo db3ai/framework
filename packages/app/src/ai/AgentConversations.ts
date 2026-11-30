@@ -4,6 +4,7 @@ import { RunnableJob } from '@db3.ai/app/queue';
 import { databaseTransactionCommit } from '../db/databaseTransactionCommit';
 import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
+import { agentImageIds } from './agentImages';
 import type { Ai } from './Ai';
 import type { AiConversation } from './AiConversation';
 import type { AgentConversationTimelineItem } from './contracts/Agent';
@@ -141,7 +142,7 @@ export class AgentConversations {
 			const state = conversation?.streamState;
 			if (!conversation || !state || state.run.status !== 'running' || !state.owner) return { accepted: false, aiRequestId: state?.run.aiRequestId ?? null };
 			state.steering = state.steering ?? [];
-			if (!state.steered?.includes(input.idempotencyKey) && !state.steering.some(item => item.idempotencyKey === input.idempotencyKey)) state.steering.push({ message, idempotencyKey: input.idempotencyKey, createdAt: new Date().toISOString() });
+			if (!state.steered?.includes(input.idempotencyKey) && !state.steering.some(item => item.idempotencyKey === input.idempotencyKey)) state.steering.push({ message, ...input.images?.length ? { images: agentImageIds(input.images) } : {}, idempotencyKey: input.idempotencyKey, createdAt: new Date().toISOString() });
 			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
 			return { accepted: true, aiRequestId: state.run.aiRequestId };
 		});

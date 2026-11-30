@@ -142,6 +142,9 @@ export interface QueuedAgentRunPayload extends Record<string, unknown> {
 	 */
 	message: string;
 
+	/** Media file ids of images attached to the message. */
+	images?: string[];
+
 	/**
 	 * Lightweight identifiers consumed without reconstructing the agent.
 	 *
