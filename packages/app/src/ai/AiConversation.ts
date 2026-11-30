@@ -25,6 +25,15 @@ export class AiConversation extends ActiveRecord {
 				required: false,
 				comment: 'Short human-readable title for debugging or future UI display.',
 			}),
+			summary: field.text({
+				required: false,
+				comment: 'AI-written summary for lists and later conversations.',
+			}),
+			icon: field.string({
+				required: false,
+				length: 16,
+				comment: 'One emoji for scanning lists.',
+			}),
 			metadata: field.jsonString<Record<string, unknown>>({
 				required: false,
 				comment: 'Structured application metadata for this AI conversation.',
@@ -54,6 +63,8 @@ export class AiConversation extends ActiveRecord {
 	declare scope: unknown;
 	declare agent: string | null;
 	declare title: string | null;
+	declare summary: string | null;
+	declare icon: string | null;
 	declare metadata: Record<string, unknown> | null;
 	declare createdAt: Date | null;
 	declare updatedAt: Date | null;

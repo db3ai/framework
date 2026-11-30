@@ -23,6 +23,14 @@
 					"comment": null
 				},
 				{
+					"name": "icon",
+					"type": "varchar(16)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "One emoji for scanning lists."
+				},
+				{
 					"name": "id",
 					"type": "char(26)",
 					"nullable": false,
@@ -53,6 +61,14 @@
 					"primary": false,
 					"unique": false,
 					"comment": "Latest run and conditional stream-writer ownership."
+				},
+				{
+					"name": "summary",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "AI-written summary for lists and later conversations."
 				},
 				{
 					"name": "title",
@@ -108,6 +124,84 @@
 						}
 					],
 					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "ai_memories",
+			"comment": null,
+			"columns": [
+				{
+					"name": "content",
+					"type": "longtext",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "conversation_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "scope_id",
+					"type": "varchar(191)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "subject",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "ai_memories_scope_subject_unique",
+					"columns": [
+						{
+							"name": "scope_id"
+						},
+						{
+							"name": "subject"
+						}
+					],
+					"unique": true,
 					"type": "normal"
 				}
 			],

@@ -289,6 +289,13 @@ so Stop ends running commands. Saved calls replay as native items.
 an authorized message to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
+## Past conversations
+
+`pastConversations = 10` shows an agent its recent conversations with summaries,
+adds search/read tools and keeps each conversation's `summary` and emoji `icon`.
+`memoryScope()` returning a scope such as `project:<id>` gives an agent notes in
+`ai_memories`, listed in its instructions, with `memory_save`/`memory_read`/`memory_delete`.
+
 ## Images, embeddings and structured output
 
 - `generateImage(input, { store })` returns image bytes and an optional app-owned
