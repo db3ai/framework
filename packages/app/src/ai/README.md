@@ -355,6 +355,11 @@ without counting the root aggregate twice. Unknown usage and costs remain
 unknown. When `unpricedRequestCount` is nonzero, `totalCostUSD` is only the known
 subtotal. Price estimates are not invoices or a customer credit ledger.
 
+Agent turns never fail over the shape of a provider's usage report. Token
+details keep only their numeric counts (for example `cached_tokens`); nested
+objects a newer model adds, such as `cache_write_tokens_details`, are dropped
+before the Agents SDK validates the response.
+
 Request persistence is enabled by default. Prompts, responses and tool results
 may contain private information. Apply your app's access and retention policy.
 `saveAiResponse: false` opts direct service calls out of record persistence.

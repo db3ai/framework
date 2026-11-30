@@ -28,6 +28,7 @@ import { isFailoverableFailure, isFailoverableResponse } from './AIFailover.js';
 import { providerChainFromEnvironment, resolveProviderChain, simulatedProviderOutage, type AIProviderAttempt, type AIProviderAttemptFailure } from './AIProviders.js';
 import { AIRateLimitDeferredError, AIRateLimiter, embeddingsRateLimitEndpoint, imagesRateLimitEndpoint, providerResponseMetadata, responsesRateLimitEndpoint, type AIProviderResponseMetadata, type AIRateLimitLease } from './AIRateLimiter.js';
 import { isOpenAIQuotaError, openAIProviderError } from './OpenAIProviderError.js';
+import { withNumericUsage } from './AgentUsageShape.js';
 import { providerReportedCostUSD } from './ProviderCosts.js';
 import { sendResponsesRequest } from './ResponsesProviderCall.js';
 import type { AIServiceTier } from './contracts/AIServiceTier';
@@ -1188,10 +1189,10 @@ export class Ai {
 	 */
 	createAgentProvider(attempt: AIProviderAttempt, initialLease: AIRateLimitLease | null = null, serviceTier: AIServiceTier = 'default'): ModelProvider {
 		assertAIServiceTier(attempt.provider, serviceTier);
-		return new OpenAIProvider({
+		return withNumericUsage(new OpenAIProvider({
 			openAIClient: new OpenAI({ apiKey: attempt.apiKey, baseURL: attempt.baseUrl, fetch: this.agentFetcher(attempt, initialLease), timeout: this.inactivityTimeoutMs() + SDK_TIMEOUT_MARGIN_MS, maxRetries: 0 }),
 			useResponses: attempt.supportsResponsesApi,
-		});
+		}));
 	}
 
 	/**
