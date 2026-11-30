@@ -93,8 +93,6 @@ interface PreparedAgentInvocation {
 export interface AgentInputContext {
 	/** Current user or system task message. */
 	message: string;
-
-	/** Media file ids of images attached to the message. */
 	images?: string[];
 
 	/** Previous provider-compatible input items in conversation order. */
@@ -182,7 +180,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * Sets the user or task input for the next stream or queued run.
 	 *
 	 * @param message - User or system task input for the agent.
-	 * @param images - Media file ids of images the model should see with the message. Check the caller may use them first.
+	 * @param images - Media file ids to show the model.
 	 * @returns This agent instance for fluent calls.
 	 */
 	input(message: string, images?: string[]): this {

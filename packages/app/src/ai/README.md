@@ -67,14 +67,7 @@ returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
 supplying its ID with matching user, scope and agent identity.
 
-To show the model images, store them with [media](../media/README.md) and pass
-their file ids: `agent.input('What is wrong here?', [file.id]).run()` (or
-`.stream(emit)`, `.queue(options)`). Steering takes them too, as
-`conversations.steer({ ..., images })`. Check the caller may use each file
-first; the agent reads whatever ids it is given. Each image is scaled to at most
-1,600 pixels wide, sent as WebP, and saved on the user message's
-`metadata.images`, so later turns see it again and the conversation timeline
-lists it. At most eight images go with one message; SVG is refused.
+`input(message, [mediaFileId])` shows the model media images; check access first.
 
 Agents default to a maximum of eight model turns per run. Override the protected
 `maxTurns` property with a number to change that limit, or with `null` to allow

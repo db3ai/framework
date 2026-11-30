@@ -64,7 +64,6 @@ export interface AgentConversationMessage {
 	id: string;
 	role: 'user' | 'assistant';
 	content: string;
-	/** Media file ids of images attached to this user message. */
 	images?: string[];
 	/** Normalized source citations attached to this assistant message. */
 	citations: AgentCitation[];
@@ -202,7 +201,6 @@ export type AgentStreamEvent =
 		id: string;
 		role: 'user';
 		content: string;
-		/** Media file ids of images attached to the message. */
 		images?: string[];
 		createdAt: string;
 	}

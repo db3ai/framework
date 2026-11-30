@@ -96,7 +96,7 @@ export interface AgentStreamState {
 export interface AgentSteeringMessage { message: string; images?: string[]; idempotencyKey: string; createdAt: string }
 
 /** Adds a message to the conversation's running turn. */
-export interface AgentSteerInput { conversationId: string; message: string; /** Media file ids the sender may use. */ images?: string[]; idempotencyKey: string }
+export interface AgentSteerInput { conversationId: string; message: string; images?: string[]; idempotencyKey: string }
 
 /** Whether the running turn took the message; when not, send it as a normal followup. */
 export interface AgentSteerResult { accepted: boolean; aiRequestId: string | null }
