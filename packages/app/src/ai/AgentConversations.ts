@@ -4,6 +4,8 @@ import { RunnableJob } from '@db3.ai/app/queue';
 import { databaseTransactionCommit } from '../db/databaseTransactionCommit';
 import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
+import { agentImageIds, assertAgentImages } from './agentImages';
+import { conversationListItem, findConversations, type ConversationFamily, type ConversationListInput, type ConversationListItem } from './pastConversations';
 import type { Ai } from './Ai';
 import type { AiConversation } from './AiConversation';
 import type { AgentConversationTimelineItem } from './contracts/Agent';
@@ -126,6 +128,31 @@ export class AgentConversations {
 		return result;
 	}
 
+	/**
+	 * Adds a message the running turn reads before its next model call, or queues
+	 * as a followup if it arrives too late. Authorize the sender first; when no turn
+	 * is running it is refused and the caller queues a normal followup.
+	 */
+	async steer(input: stream.AgentSteerInput): Promise<stream.AgentSteerResult> {
+		const message = input.message.trim();
+		if (!input.conversationId || !message || message.length > 32_000 || !input.idempotencyKey) throw new AgentConversationReadError(400, 'A conversation, message and idempotency key are required.');
+		let images: string[];
+		// Checked before the row lock: media files are never read inside it.
+		try { images = agentImageIds(input.images); await assertAgentImages(images); }
+		catch (error) { throw new AgentConversationReadError(400, error instanceof Error ? error.message : 'An attached image cannot be read.'); }
+		// Transaction invariant: the running writer takes and clears this list under the same row lock,
+		// so a message is either delivered to the turn or left for the turn's followup, never both.
+		return this.#transaction(async () => {
+			const conversation = await this.ai.models.conversation.where('id', input.conversationId).forUpdate().first();
+			const state = conversation?.streamState;
+			if (!conversation || !state || state.run.status !== 'running' || !state.owner) return { accepted: false, aiRequestId: state?.run.aiRequestId ?? null };
+			state.steering = state.steering ?? [];
+			if (!state.steered?.includes(input.idempotencyKey) && !state.steering.some(item => item.idempotencyKey === input.idempotencyKey)) state.steering.push({ message, ...images.length ? { images } : {}, idempotencyKey: input.idempotencyKey, createdAt: new Date().toISOString() });
+			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
+			return { accepted: true, aiRequestId: state.run.aiRequestId };
+		});
+	}
+
 	/** Wakes a local execution promptly; remote workers observe the same durable fence. */
 	onStop(aiRequestId: string, listener: () => void): () => void {
 		const listeners = this.#stopListeners.get(aiRequestId) ?? new Set<() => void>();
@@ -142,6 +169,17 @@ export class AgentConversations {
 		const scopeId = typeof scope === 'string' ? scope : (scope as { id?: string } | null)?.id;
 		if (context.scopeId !== undefined && context.scopeId !== scopeId) return false;
 		return Boolean(await this.options.authorize(context, conversation, view));
+	}
+
+	/**
+	 * One page of a conversation family a reader may see, most recently updated first.
+	 * Titles and summaries describe the transcript, so each needs the `conversation` view.
+	 */
+	async list(context: stream.AgentReadContext, family: ConversationFamily, input: ConversationListInput = {}): Promise<ConversationListItem[]> {
+		if (!this.options?.authorize || !context.userId || (context.scopeId !== undefined && context.scopeId !== family.scope)) return [];
+		const rows = await findConversations(family, input);
+		const allowed = await Promise.all(rows.map(row => this.options!.authorize!(context, row, 'conversation')));
+		return rows.filter((_row, index) => allowed[index]).map(conversationListItem);
 	}
 
 	/** Loads a consistent recent baseline, or a bounded older page without changing execution. */

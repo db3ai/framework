@@ -7,12 +7,13 @@ import { AgentToolEvents } from './AgentToolEvents';
 import { AIProviderRetryError } from './AIProviderRetryError';
 import { AIProviderStoppedError } from './AIProviderStoppedError';
 import { aiExecutionContext } from './AiExecutionContext';
-import { Agent as SdkAgent, Runner, generateTraceId, type AgentInputItem, type AgentOutputType, type FunctionCallItem, type FunctionCallResultItem, type ModelRequest, type ModelSettings, type RunStreamEvent, type Usage } from '@openai/agents';
+import { Agent as SdkAgent, Runner, generateTraceId, type AgentInputItem, type AgentOutputType, type ApplyPatchCallItem, type FunctionCallItem, type FunctionCallResultItem, type ShellCallItem, type ShellCallResultItem, type ModelRequest, type ModelSettings, type RunStreamEvent, type Usage } from '@openai/agents';
 import { JobRunStoppedError, isQueueRetryLaterError } from '@db3.ai/app/queue';
 import type * as queue from '@db3.ai/app/queue';
 import type { Serializable, SerializedValueEnvelope } from '@db3.ai/app/serialization';
 import { agentMarkdownWithCitations, normalizedAgentCitations, type AgentCitation } from '@db3.ai/pure';
 import { app } from '../server/appContext';
+import { agentImageIds, agentUserContent, assertAgentImages, resolveAgentImages, savedAgentImages, type AgentUserContent } from './agentImages';
 import { AiConversation } from './AiConversation';
 import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolState } from './AiMessage';
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
@@ -28,8 +29,11 @@ import { withoutOpenAIQuotaRetryMetadata } from './OpenAIQuotaRetry.js';
 import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, rememberAgentCitation } from './agentCitations.js';
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
+import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
+import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
 import type * as agent from './contracts/Agent';
+import type { AgentSteeringMessage } from './contracts/AgentConversationStream';
 
 /**
  * Fully prepared run inputs and persistence state ready for SDK execution.
@@ -39,6 +43,9 @@ interface PreparedAgentRun {
 	serviceTier: AIServiceTier;
 	/** User-visible task message supplied to the agent. */
 	message: string;
+
+	/** Media file ids of images attached to the message. */
+	images: string[];
 
 	/** Provider model selected for this run. */
 	model: string;
@@ -88,6 +95,7 @@ interface PreparedAgentInvocation {
 export interface AgentInputContext {
 	/** Current user or system task message. */
 	message: string;
+	images?: string[];
 
 	/** Previous provider-compatible input items in conversation order. */
 	previousMessages: agent.AgentModelInput;
@@ -99,6 +107,9 @@ export interface AgentInputContext {
 interface AgentRunInputPayload {
 	/** User or system task message to run next. */
 	message: string;
+
+	/** Media file ids of images attached to the message. */
+	images: string[];
 }
 
 /**
@@ -130,6 +141,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Maximum model turns per run; null lets the agent finish without a turn ceiling. */
 	protected readonly maxTurns: number | null = 8;
 	protected readonly maxPreviousMessages: number = 50;
+	/** Recent conversations shown to the agent, with summaries and lookup tools; 0 is off. */
+	protected readonly pastConversations: number = 0;
 	/** Returns a documented context capacity for a concrete provider model, or null when unknown. */
 	protected contextWindowTokens(_model: string): number | null { return null; }
 	/** Provider reasoning effort used for every run of this agent. */
@@ -151,6 +164,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	constructor(protected readonly context: TContext) {}
 
+	/** Aborts when the run stops or loses its worker; pass it to long tools. */
+	protected get runSignal(): AbortSignal | undefined { return this.#recorder?.signal; }
+
 	/**
 	 * Returns the complete constructor context for durable agent reconstruction.
 	 *
@@ -168,10 +184,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * Sets the user or task input for the next stream or queued run.
 	 *
 	 * @param message - User or system task input for the agent.
+	 * @param images - Media file ids to show the model.
 	 * @returns This agent instance for fluent calls.
 	 */
-	input(message: string): this {
-		this.currentInput = { message };
+	input(message: string, images?: string[]): this {
+		this.currentInput = { message, images: agentImageIds(images) };
 
 		return this;
 	}
@@ -196,7 +213,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		};
 
 		try {
-			const prepared = await this.prepareRun(streamInput.message, 'ndjson', traceId);
+			await assertAgentImages(this.currentInput?.images ?? []);
+			const prepared = await this.prepareRun(streamInput.message, 'ndjson', traceId, this.currentInput?.images ?? []);
 
 			state = prepared.state;
 
@@ -213,6 +231,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				id: String(state.metadata.userMessageId),
 				role: 'user',
 				content: streamInput.message,
+				...prepared.images.length ? { images: prepared.images } : {},
 				createdAt: state.metadata.userMessageCreatedAt,
 			});
 
@@ -228,6 +247,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				...(this.exposeProviderCosts() ? { costUSD: result.costUSD } : {}),
 				finalOutput: result.finalOutput,
 			});
+			await this.#summarizeAfterTurn(result.conversationId);
 
 			return result;
 		} catch (error) {
@@ -294,10 +314,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	async queue(messageOrOptions: string | AgentQueueOptions = {}, options: AgentQueueOptions = {}): Promise<agent.QueuedAgentRunResponse> {
 		const queueInput = this.resolveQueueInput(messageOrOptions, options);
 		const serializedAgent = await this.serializeForQueue();
+		await assertAgentImages(this.currentInput?.images ?? []);
 		try {
-			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message } }, async binding => {
+			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message, ...this.currentInput?.images.length ? { images: this.currentInput.images } : {} } }, async binding => {
 				const traceId = generateTraceId();
-				const prepared = await this.prepareRun(queueInput.message, 'queue', traceId);
+				const prepared = await this.prepareRun(queueInput.message, 'queue', traceId, this.currentInput?.images ?? []);
 				if (binding) await prepared.state.rootAiRequest.assign(binding).setDb(app().ai.models.request.getDb()).save();
 				return prepared;
 			}, async prepared => {
@@ -413,14 +434,23 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				if (context) await this.markQueued(restored, context.job.id);
 				await this.beforeQueuedRun(restored.rootAiRequest, restored.conversation);
 			});
-			if (recordValue(prepared.state.rootAiRequest.response)?.providerFinalized === true) return await this.resumeFinalizedTrackedRun(prepared);
-			prepared.invocation.input.push(...await this.queuedRunContinuation(prepared.state));
-			return await this.executePreparedRun(prepared, event => this.#recorder?.emit(event));
+			const finalized = recordValue(prepared.state.rootAiRequest.response)?.providerFinalized === true;
+			if (!finalized) prepared.invocation.input.push(...await this.queuedRunContinuation(prepared.state));
+			const result = finalized ? await this.resumeFinalizedTrackedRun(prepared) : await this.executePreparedRun(prepared, async event => { await this.#recorder?.emit(event); await this.onQueuedEvent(event); });
+			await this.onQueuedEvent({ type: 'run.completed', conversationId: result.conversationId, aiRequestId: result.aiRequestId, traceId: prepared.state.traceId, usage: result.usage, creditCost: result.creditCost, costUSD: result.costUSD, finalOutput: result.finalOutput });
+			await this.#summarizeAfterTurn(result.conversationId);
+			return result;
 		} catch (error) {
 			const stopped = this.#recorder?.signal.reason;
+			/** Tells the application how the queued turn ended without replacing the original failure. */
+			const ended = async (code: string, message: string) => {
+				try { await this.onQueuedEvent({ type: 'run.error', conversationId: state ? String((state as agent.AgentPersistenceState).conversation.id) : null, aiRequestId: payload.aiRequestId ?? null, traceId: state ? (state as agent.AgentPersistenceState).traceId : '', error: { code, message } }); }
+				catch { /* the run's own failure is the one to report */ }
+			};
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
 				const stop = error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
 				if (payload.aiRequestId) await app().ai.conversations.settleQueuedStop(payload.aiRequestId, stop.message, stop.status);
+				await ended('agent_cancelled', stop.message);
 				throw stop;
 			}
 			if (isQueueRetryLaterError(error)) { if (this.#recorder?.claimed) await this.recordRunStatus('waiting'); throw error; }
@@ -430,7 +460,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				if (context && context.willRetry?.(error) !== false && this.#recorder) {
 					await context.assertOwnership?.();
 					await app().ai.conversations.settleQueuedRetry(payload.aiRequestId!, context.job.attempts);
-				} else await this.recordRunStatus('failed', () => this.failTrackedRun(state!, message, providerError.code), message);
+				} else {
+					await this.recordRunStatus('failed', () => this.failTrackedRun(state!, message, providerError.code), message);
+					await ended(providerError.code ?? 'agent_failed', message);
+				}
 			}
 			throw error;
 		} finally {
@@ -439,12 +472,16 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		}
 	}
 
+	/** Sees a queued turn's events, then `run.completed` or `run.error`. */
+	protected async onQueuedEvent(_event: agent.AgentStreamEvent): Promise<void> {}
+
+	/** Sees steering the running turn has read. */
+	protected async onSteered(_messages: AgentSteeringMessage[]): Promise<void> {}
+
 	/**
-	 * Refreshes app context after FIFO ownership is acquired, before instructions,
-	 * history and credit allowance are evaluated. Apps can claim their domain work
-	 * here; retries must recognize the same root request without repeating effects.
-	 * Runs for settlement-only retries too: restore pinned product policy, but skip
-	 * domain activation when root.response.providerFinalized is already true.
+	 * Refreshes app context once the turn owns its conversation, before instructions
+	 * and credit allowance. Retries must recognize the same root request. Skip domain
+	 * work when root.response.providerFinalized is true (a settlement-only retry).
 	 */
 	protected async beforeQueuedRun(_root: AiRequest, _conversation: AiConversation): Promise<void> {}
 
@@ -548,7 +585,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected async buildInput(context: AgentInputContext): Promise<agent.AgentModelInput> {
 		return [
 			...context.previousMessages,
-			this.userMessage(context.message),
+			context.images?.length ? userInputMessage(agentUserContent(context.message, context.images)) : this.userMessage(context.message),
 		];
 	}
 
@@ -647,6 +684,31 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	protected conversationAgentNames(): string[] {
 		return [this.agentName];
+	}
+
+	/** This agent's conversations: same scope, owner, agent names and metadata. */
+	protected conversationFamily(): ConversationFamily {
+		return { scope: this.scopeId(), user: this.userId() || null, agents: this.conversationAgentNames(), metadata: this.conversationMetadata() };
+	}
+
+	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
+	protected memoryScope(): string | null { return null; }
+
+	/** Sees a memory note saved or deleted. */
+	protected async onMemoryChanged(): Promise<void> {}
+
+	/** Sees a conversation after its summary was updated. */
+	protected async onConversationSummarized(_conversation: AiConversation): Promise<void> {}
+
+	/** Updates the conversation's summary after a finished turn; a failure never fails the turn. */
+	async #summarizeAfterTurn(conversationId: string): Promise<void> {
+		if (this.pastConversations <= 0) return;
+		try {
+			const conversation = await summarizeConversation(conversationId, message => this.conversationTitle(message));
+			if (conversation) await this.onConversationSummarized(conversation);
+		} catch (error) {
+			app().log.warn({ action: 'ai:conversation-summary-failed', agent: this.agentName, conversationId }, error instanceof Error ? error.message : 'Unable to summarize the conversation.');
+		}
 	}
 
 	/**
@@ -760,13 +822,21 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	private async prepareAgentInvocation(
 		message: string,
 		previousMessages: agent.AgentModelInput,
+		images: string[] = [],
+		conversationId: string | null = null,
 	): Promise<PreparedAgentInvocation> {
-		const tools = this.tools();
+		const family = this.pastConversations > 0 ? this.conversationFamily() : null;
+		const memory = this.memoryScope();
+		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : []];
+		const sections = [await this.instructions()];
+		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
+		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
 
 		return {
-			instructions: await this.instructions(),
+			instructions: sections.join('\n\n'),
 			input: await this.buildInput({
 				message,
+				images,
 				previousMessages,
 			}),
 			modelSettings: this.modelSettings(),
@@ -913,24 +983,24 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @param traceId - Trace id for the run.
 	 * @returns Prepared run state ready for stream or queue execution.
 	 */
-	private async prepareRun(message: string, transport: string, traceId: string): Promise<PreparedAgentRun> {
+	private async prepareRun(message: string, transport: string, traceId: string, images: string[]): Promise<PreparedAgentRun> {
 		if (app().ai.conversations.enabled && transport !== 'queue') {
 			// Transaction invariant: Avoid a rejected direct/stream turn leaving a pending request, orphan
 			// conversation/messages or partial stream ownership before provider execution.
 			// TODO(transaction-review): Review invocation preparation inside this boundary and nested recorder
 			// savepoints; keep only the writes required by the admission invariant.
-			return app().ai.models.request.getDb().transaction(transaction => ActiveRecord.withDb(transaction, () => this.prepareRunRecords(message, transport, traceId)));
+			return app().ai.models.request.getDb().transaction(transaction => ActiveRecord.withDb(transaction, () => this.prepareRunRecords(message, transport, traceId, images)));
 		}
-		return this.prepareRunRecords(message, transport, traceId);
+		return this.prepareRunRecords(message, transport, traceId, images);
 	}
 
 	/** Prepares admission under the caller's transaction so rejected turns leave no pending rows. */
-	private async prepareRunRecords(message: string, transport: string, traceId: string): Promise<PreparedAgentRun> {
+	private async prepareRunRecords(message: string, transport: string, traceId: string, images: string[]): Promise<PreparedAgentRun> {
 		const model = this.resolvedModel();
 		const conversation = await this.resolveConversation(message, traceId, transport);
 		if (app().ai.conversations.enabled) await app().ai.models.conversation.where('id', conversation.id).forUpdate().firstOrFail();
 		const previousMessages = await this.previousMessages(conversation);
-		const invocation = await this.prepareAgentInvocation(message, previousMessages);
+		const invocation = await this.prepareAgentInvocation(message, previousMessages, images, conversation.id ? String(conversation.id) : null);
 		const state = await this.startTrackedRun({
 			conversation,
 			invocation,
@@ -950,6 +1020,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			metadata: {
 				eventType: 'user_message',
 				traceId,
+				...images.length ? { images } : {},
 			},
 		});
 
@@ -958,6 +1029,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		return {
 			message,
+			images,
 			model,
 			serviceTier: this.serviceTier,
 			traceId,
@@ -991,9 +1063,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		};
 		await activate(state);
 		const previousMessages = await this.previousMessages(conversation, String(aiRequest.id));
-		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages);
+		const images = agentImageIds(payload.images);
+		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages, images, payload.conversationId);
 		state.toolDefinitions = invocation.toolDefinitions;
-		return { message: payload.message, model: payload.model, serviceTier: payload.serviceTier ?? 'default', traceId: payload.traceId, previousMessages, invocation, state };
+		return { message: payload.message, images, model: payload.model, serviceTier: payload.serviceTier ?? 'default', traceId: payload.traceId, previousMessages, invocation, state };
 	}
 
 	/**
@@ -1030,8 +1103,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		}
 		const unresolvedIds = unresolvedToolCallIds(messages);
 		const seen = new Set<string>();
-		return messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && message.role !== AI_MESSAGE_ROLE.user)
-			.flatMap(message => agentInputItemsFromAiMessage(message, seen, unresolvedIds));
+		// Steering read before a retry stays in the resumed input; the turn's own prompt comes from the invocation.
+		return withSavedImages(messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && (message.role !== AI_MESSAGE_ROLE.user || recordValue(message.metadata)?.eventType === 'steering')), seen, unresolvedIds);
 	}
 
 	/**
@@ -1050,6 +1123,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attempts = modelInput.some(item => item.type === 'compaction') ? resolvedAttempts.filter(attempt => attempt.provider === AI_PROVIDER.openai && attempt.model === prepared.model) : resolvedAttempts;
 		for (const attempt of attempts) assertAIServiceTier(attempt.provider, prepared.serviceTier);
 		const attemptFailures: AIProviderAttemptFailure[] = [];
+		/** Messages that joined this run mid-turn, re-inserted on every later model call. */
+		const steered: SteeredInput[] = [];
+		/** Attached images are read here, after admission, never inside its transaction. */
+		const providerInput = await resolveAgentImages(modelInput);
 
 		const savePrompt = () => this.attachPromptRequestPayload(state, {
 			instructions,
@@ -1130,12 +1207,13 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 							if (raw?.type === 'response.output_item.done') return { phase: 'output', item: { rawItem: item } };
 							return null;
 						}, output: item => this.toolOutputEvent(executionState, item) }, emit);
-					const stream = await runner.run(sdkAgent, modelInput, {
+					const stream = await runner.run(sdkAgent, providerInput, {
 						stream: true,
 						signal: AbortSignal.any([toolEvents.signal, ...this.#recorder ? [this.#recorder.signal] : []]),
 						context: sdkContext,
 						maxTurns: this.maxTurns,
 						reasoningItemIdPolicy: 'preserve',
+						...this.#recorder ? { callModelInputFilter: ({ modelData }) => this.steeredModelInput(executionState, modelData, steered) } : {},
 					});
 
 					activeUsage = stream.runContext.usage;
@@ -1796,7 +1874,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	private async toolCalledEvent(state: agent.AgentPersistenceState, item: unknown): Promise<agent.AgentStreamEvent | null> {
 		const rawItem = rawItemFromRunItem(item);
-		const toolName = hostedToolNameFromRawItem(rawItem) ?? stringValue(rawItem?.name) ?? 'unknown_tool';
+		const toolName = hostedToolNameFromRawItem(rawItem) ?? stringValue(rawItem?.name) ?? localToolNameFromRawItem(rawItem) ?? 'unknown_tool';
 		const callId = toolCallId(rawItem, toolName);
 		const argumentsValue = toolArguments(rawItem);
 		const toolDefinition = this.toolDefinition(state, toolName);
@@ -1843,7 +1921,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const rawItem = rawItemFromRunItem(item);
 		const output = outputFromRunItem(item, rawItem);
 		const hostedToolName = hostedToolNameFromRawItem(rawItem);
-		const toolName = hostedToolName ?? stringValue(rawItem?.name) ?? outputToolName(rawItem) ?? 'unknown_tool';
+		const toolName = hostedToolName ?? stringValue(rawItem?.name) ?? outputToolName(rawItem) ?? localToolNameFromRawItem(rawItem) ?? 'unknown_tool';
 		const callId = toolCallId(rawItem, toolName);
 		const argumentsValue = toolOutputArguments(state, callId, toolArguments(rawItem));
 		const parsedOutput = parseToolOutput(output);
@@ -1998,13 +2076,60 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Commits persisted run state and the reconnectable lifecycle event together. */
 	private async recordRunStatus(status: import('./contracts/AgentConversationStream').AgentRunState['status'], save?: () => Promise<unknown>, error?: string): Promise<void> {
 		if (this.#recorder) {
-			try { await this.#recorder.status(status, save, error); }
+			let leftover: import('./contracts/AgentConversationStream').AgentSteeringMessage[] = [];
+			try { leftover = await this.#recorder.status(status, save, error); }
 			catch (failure) {
 				if (status !== 'failed') throw failure;
 				await this.#recorder.fail(error ?? 'Agent run failed.');
 			}
+			if (status === 'completed' || status === 'failed') await this.queueSteeringFollowups(leftover);
 		}
 		else await save?.();
+	}
+
+	/**
+	 * Adds messages sent to the running turn before the model's next call.
+	 *
+	 * The SDK does not keep filter output, so every taken message is re-inserted
+	 * at the position where it first arrived on each later call of this run.
+	 *
+	 * @param state - Attempt persistence state used for the saved user messages.
+	 * @param modelData - Input the SDK is about to send.
+	 * @param steered - Messages already taken by this run.
+	 * @returns Input including every steering message.
+	 */
+	private async steeredModelInput(state: agent.AgentPersistenceState, modelData: { input: AgentInputItem[]; instructions?: string }, steered: SteeredInput[]): Promise<{ input: AgentInputItem[]; instructions?: string }> {
+		const taken = await this.#recorder!.takeSteering();
+		for (const steering of taken) {
+			await this.saveMessage(state, {
+				role: AI_MESSAGE_ROLE.user,
+				content: steering.message,
+				contentJson: null,
+				metadata: { eventType: 'steering', traceId: state.traceId, ...steering.images?.length ? { images: steering.images } : {} },
+			});
+			steered.push({ at: modelData.input.length, item: (await resolveAgentImages([userInputMessage(agentUserContent(steering.message, steering.images))]))[0]! });
+		}
+		if (taken.length) await this.onSteered(taken);
+		if (!steered.length) return modelData;
+		const input = [...modelData.input];
+		for (const [offset, entry] of steered.entries()) input.splice(Math.min(entry.at + offset, input.length), 0, entry.item);
+		return { ...modelData, input };
+	}
+
+	/**
+	 * Queues messages that arrived after the turn's last model call as normal followups.
+	 *
+	 * @param messages - Steering messages the finished turn did not read.
+	 */
+	private async queueSteeringFollowups(messages: import('./contracts/AgentConversationStream').AgentSteeringMessage[]): Promise<void> {
+		if (!messages.length) return;
+		const conversationId = String(this.#recorder!.state.conversation.id);
+		const queue = this.#recorder!.context?.job.queue;
+		const Followup = this.constructor as new (context: TContext) => Agent<TContext>;
+		for (const steering of messages) {
+			await new Followup({ ...this.context, conversationId }).input(steering.message, steering.images).queue({ idempotencyKey: `steer:${steering.idempotencyKey}`, ...queue ? { queue } : {} });
+		}
+		await this.#recorder!.clearSteering(messages.map(steering => steering.idempotencyKey));
 	}
 
 	/** Controls whether streamed events expose provider costs to this viewer. */
@@ -2172,9 +2297,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		// Only this runtime writes the checkpoint; the provider validates its SDK items.
 		const compactedInput = checkpoint?.input as agent.AgentModelInput | undefined;
-		return [...compactedInput ?? [], ...replayMessages
-			.flatMap(message => agentInputItemsFromAiMessage(message, seenToolCallIds, unresolvedCallIds))
-			.slice(-this.maxPreviousMessages)];
+		return [...compactedInput ?? [], ...withSavedImages(replayMessages, seenToolCallIds, unresolvedCallIds, this.maxPreviousMessages)];
 	}
 
 	/**
@@ -2192,6 +2315,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			agentName: this.agentName,
 			agent: serializedAgent,
 			message: prepared.message,
+			...prepared.images.length ? { images: prepared.images } : {},
 			metadata: this.queueMetadata(),
 			conversationId: String(prepared.state.conversation.id),
 			aiRequestId: prepared.state.aiRequest.id ? String(prepared.state.aiRequest.id) : null,
@@ -2282,6 +2406,12 @@ function agentToolDefinitions(tools: agent.AgentTool[]): agent.AgentToolDefiniti
 		title: tool.title,
 		description: tool.description,
 	}));
+}
+
+/** A steering message and the input position where it first reached the model. */
+interface SteeredInput {
+	at: number;
+	item: AgentInputItem;
 }
 
 /**
@@ -2639,7 +2769,7 @@ function toolArguments(rawItem: Record<string, unknown> | null): unknown {
 	const providerData = recordValue(rawItem?.providerData);
 	const providerAction = providerData?.action ?? providerData?.query ?? providerData?.queries;
 
-	return parseToolArguments(rawItem?.arguments ?? providerAction ?? {});
+	return parseToolArguments(rawItem?.arguments ?? rawItem?.action ?? rawItem?.operation ?? providerAction ?? {});
 }
 
 /**
@@ -2735,7 +2865,7 @@ function hostedToolErrorMessage(rawItem: Record<string, unknown> | null): string
 
 	if (status !== 'failed' && status !== 'incomplete') return null;
 
-	return `${stringValue(rawItem?.name) ?? 'Hosted tool'} ${status}.`;
+	return `${stringValue(rawItem?.name) ?? localToolNameFromRawItem(rawItem) ?? 'Hosted tool'} ${status}.`;
 }
 
 /**
@@ -2777,6 +2907,21 @@ function hostedToolNameFromRawItem(item: Record<string, unknown> | null): string
 	if (type === 'web_search_call') return 'web_search_call';
 	if (type === 'image_generation_call') return 'image_generation_call';
 	if (type === 'hosted_tool_call') return stringValue(item?.name);
+
+	return null;
+}
+
+/**
+ * Maps the Responses API's locally executed shell and patch items to the tool names the SDK exposes.
+ *
+ * @param item - Raw call or output item.
+ * @returns Local tool name or null.
+ */
+function localToolNameFromRawItem(item: Record<string, unknown> | null): string | null {
+	const type = stringValue(item?.type);
+
+	if (type === 'shell_call' || type === 'shell_call_output') return 'shell';
+	if (type === 'apply_patch_call' || type === 'apply_patch_call_output') return 'apply_patch';
 
 	return null;
 }
@@ -2940,12 +3085,31 @@ function parseJson(value: string): unknown | null {
  * @param content - Message text to send as user input.
  * @returns Agents SDK user message item.
  */
-function userInputMessage(content: string): Extract<agent.AgentModelInputMessage, { role: 'user' }> {
+function userInputMessage(content: string | AgentUserContent[]): Extract<agent.AgentModelInputMessage, { role: 'user' }> {
 	return {
 		type: 'message',
 		role: AI_MESSAGE_ROLE.user,
 		content,
-	};
+	} as Extract<agent.AgentModelInputMessage, { role: 'user' }>;
+}
+
+/**
+ * Converts saved messages to model input, adding back the images attached to user messages.
+ * Images stay named by media id until the run reads them.
+ *
+ * @param messages - Saved messages in conversation order.
+ * @param seenToolCallIds - Tool calls already converted.
+ * @param unresolvedCallIds - Calls that have no persisted terminal result.
+ * @param limit - Most recent input items to keep.
+ * @returns Provider-compatible input items.
+ */
+function withSavedImages(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): AgentInputItem[] {
+	const items = messages.flatMap(message => {
+		const converted = agentInputItemsFromAiMessage(message, seenToolCallIds, unresolvedCallIds);
+		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentImages(message.metadata) : undefined;
+		return attached ? converted.map(item => userInputMessage(agentUserContent(String((item as { content?: unknown }).content ?? ''), attached))) : converted;
+	});
+	return limit === undefined ? items : items.slice(-limit);
 }
 
 /**
@@ -3088,7 +3252,10 @@ function persistedToolState(message: AiMessage, content: Record<string, unknown>
  * @param argumentsValue - Tool arguments supplied by the model.
  * @returns Function-call input item accepted by the Agents SDK.
  */
-function toolCallInputItem(name: string, callId: string, argumentsValue: unknown): FunctionCallItem {
+function toolCallInputItem(name: string, callId: string, argumentsValue: unknown): AgentInputItem {
+	const local = localToolCallInputItem(name, callId, argumentsValue);
+	if (local) return local;
+
 	return {
 		type: 'function_call',
 		callId,
@@ -3114,7 +3281,14 @@ function toolResultInputItem(
 	state: AiMessageToolState,
 	content: Record<string, unknown> | null,
 	message: AiMessage,
-): FunctionCallResultItem {
+): AgentInputItem {
+	if (isLocalShellCall(name, content?.arguments)) {
+		return shellResultInputItem(callId, state === AI_MESSAGE_TOOL_STATE.error ? null : content?.result, message.content || 'shell failed.');
+	}
+	if (isLocalPatchCall(name, content?.arguments)) {
+		return patchResultInputItem(callId, state === AI_MESSAGE_TOOL_STATE.error ? 'failed' : 'completed', serializedToolValue(content && 'result' in content ? content.result : message.content ?? ''));
+	}
+
 	return {
 		type: 'function_call_result',
 		name,
@@ -3122,6 +3296,57 @@ function toolResultInputItem(
 		status: 'completed',
 		output: serializedToolOutput(name, state, content, message),
 	};
+}
+
+/**
+ * Restores a saved `shell` or `apply_patch` call as the native item the model produced.
+ *
+ * @param name - Saved tool name.
+ * @param callId - Provider call id.
+ * @param argumentsValue - Saved shell action or patch operation.
+ * @returns Native call item, or null for ordinary function tools.
+ */
+function localToolCallInputItem(name: string, callId: string, argumentsValue: unknown): AgentInputItem | null {
+	if (isLocalShellCall(name, argumentsValue)) return { type: 'shell_call', callId, status: 'completed', action: argumentsValue as ShellCallItem['action'] };
+	if (isLocalPatchCall(name, argumentsValue)) return { type: 'apply_patch_call', callId, status: 'completed', operation: argumentsValue as ApplyPatchCallItem['operation'] };
+
+	return null;
+}
+
+/** Recognizes a saved native shell call by its name and command list. */
+function isLocalShellCall(name: string, argumentsValue: unknown): boolean {
+	return name === 'shell' && Array.isArray(recordValue(argumentsValue)?.commands);
+}
+
+/** Recognizes a saved native patch call by its name and operation type. */
+function isLocalPatchCall(name: string, argumentsValue: unknown): boolean {
+	return name === 'apply_patch' && typeof recordValue(argumentsValue)?.type === 'string' && typeof recordValue(argumentsValue)?.path === 'string';
+}
+
+/**
+ * Builds a native shell result, or one failed command when no output was saved.
+ *
+ * @param callId - Provider call id.
+ * @param result - Saved command outputs.
+ * @param failure - Text used when the call failed or has no saved output.
+ * @returns Shell output item.
+ */
+function shellResultInputItem(callId: string, result: unknown, failure: string): AgentInputItem {
+	const output = Array.isArray(result) ? result as ShellCallResultItem['output'] : [{ stdout: '', stderr: failure, outcome: { type: 'exit' as const, exitCode: null } }];
+
+	return { type: 'shell_call_output', callId, output };
+}
+
+/**
+ * Builds a native patch result.
+ *
+ * @param callId - Provider call id.
+ * @param status - Whether the edit was applied.
+ * @param output - Editor message.
+ * @returns Patch output item.
+ */
+function patchResultInputItem(callId: string, status: 'completed' | 'failed', output: string): AgentInputItem {
+	return { type: 'apply_patch_call_output', callId, status, output };
 }
 
 /**
@@ -3134,7 +3359,10 @@ function toolResultInputItem(
  * @param callId - Provider call id that must receive a matching output.
  * @returns Provider-compatible error result for the interrupted call.
  */
-function interruptedToolResultInputItem(name: string, callId: string): FunctionCallResultItem {
+function interruptedToolResultInputItem(name: string, callId: string): AgentInputItem {
+	if (name === 'shell') return shellResultInputItem(callId, null, INTERRUPTED_TOOL_CALL_MESSAGE);
+	if (name === 'apply_patch') return patchResultInputItem(callId, 'failed', INTERRUPTED_TOOL_CALL_MESSAGE);
+
 	return {
 		type: 'function_call_result',
 		name,

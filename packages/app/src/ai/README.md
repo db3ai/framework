@@ -67,6 +67,15 @@ returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
 supplying its ID with matching user, scope and agent identity.
 
+### Show an agent images
+
+`input(message, images)` takes up to eight media file ids and shows the model
+those images with the message. Check the caller may read each file first; the
+agent does not. PNG, JPEG, WebP and GIF are scaled to 1600 px WebP; other types
+are refused before the run starts. The ids are saved on the user message,
+replayed in later turns and returned as `images` by `agentConversationTimeline()`.
+A file deleted later becomes a short note, so the conversation keeps working.
+
 Agents default to a maximum of eight model turns per run. Override the protected
 `maxTurns` property with a number to change that limit, or with `null` to allow
 the agent to finish without a turn ceiling. For example,
@@ -275,6 +284,27 @@ AI conversation does not restore its browser session. See
 [OpenAI's computer-use guide](https://developers.openai.com/api/docs/guides/tools-computer-use)
 for the provider contract.
 
+## Coding agents
+
+`codingTools(workspace)` returns the native Responses `shell` and `apply_patch`
+tools plus a Codex-style `update_plan`. `CODING_AGENT_INSTRUCTIONS` holds coding
+instructions adapted from Codex (Apache-2.0); append your workspace facts. A
+`CodingWorkspace` runs a command and reads, writes or deletes files; paths are
+validated and patches applied by the framework. `LocalCodingWorkspace` is
+unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
+so Stop ends running commands. Saved calls replay as native items.
+
+`app().ai.conversations.steer({ conversationId, message, images?, idempotencyKey })`
+adds an authorized message, with optional media image ids, to a running turn before its next model call. It returns
+`accepted: false` when idle; queue a followup then. Late messages become followups.
+
+## Past conversations
+
+`pastConversations = 10` shows an agent its recent conversations with summaries,
+adds search/read tools and keeps each conversation's `summary` and emoji `icon`.
+`memoryScope()` returning a scope such as `project:<id>` gives an agent notes in
+`ai_memories`, listed in its instructions, with `memory_save`/`memory_read`/`memory_delete`.
+
 ## Images, embeddings and structured output
 
 - `generateImage(input, { store })` returns image bytes and an optional app-owned
@@ -324,6 +354,11 @@ Every provider attempt retains status, input, response, usage and timing.
 without counting the root aggregate twice. Unknown usage and costs remain
 unknown. When `unpricedRequestCount` is nonzero, `totalCostUSD` is only the known
 subtotal. Price estimates are not invoices or a customer credit ledger.
+
+Agent turns never fail over the shape of a provider's usage report. Token
+details keep only their numeric counts (for example `cached_tokens`); nested
+objects a newer model adds, such as `cache_write_tokens_details`, are dropped
+before the Agents SDK validates the response.
 
 Request persistence is enabled by default. Prompts, responses and tool results
 may contain private information. Apply your app's access and retention policy.
@@ -380,8 +415,12 @@ defaults to `'default'`; queued runs preserve the selected tier. Streaming and
 tool turns use the same tier. Separate calls inside tools do not inherit it.
 Nondefault tiers require an entirely OpenAI provider chain.
 
-For the models above, Flex token rates are half Standard and Fast/Priority
-rates are twice Standard. Costs use each response's reported tier and model;
+For supported models, Flex token rates are half Standard and Fast/Priority
+rates are twice Standard. GPT-6.2 Astra and Sol do not have a Flex rate card.
+Ultrafast is 6x Standard for GPT-6 Astra and GPT-6.1 Sol. For GPT-6.2 Astra
+and Sol it is 3x Standard through February 28, 2027, then 6x from March 1,
+2027 (Pacific time). Cache writes with a reported 12-hour lifetime use 2.5x
+the uncached input rate; 30-minute writes use 1.25x. Costs use each response's reported tier and model;
 unconfirmed nonstandard tiers or missing tier rate cards remain unpriced.
 Hosted-tool fees are unchanged. Estimates exclude regional surcharges. OpenRouter and xAI
 use their provider-reported billed costs. Updates affect new estimates and
