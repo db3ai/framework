@@ -23,6 +23,14 @@
 					"comment": null
 				},
 				{
+					"name": "icon",
+					"type": "varchar(16)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "One emoji for scanning lists."
+				},
+				{
 					"name": "id",
 					"type": "char(26)",
 					"nullable": false,
@@ -53,6 +61,14 @@
 					"primary": false,
 					"unique": false,
 					"comment": "Latest run and conditional stream-writer ownership."
+				},
+				{
+					"name": "summary",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "AI-written summary for lists and later conversations."
 				},
 				{
 					"name": "title",

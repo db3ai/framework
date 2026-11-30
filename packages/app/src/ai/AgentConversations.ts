@@ -4,6 +4,7 @@ import { RunnableJob } from '@db3.ai/app/queue';
 import { databaseTransactionCommit } from '../db/databaseTransactionCommit';
 import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
+import { conversationListItem, findConversations, type ConversationFamily, type ConversationListInput, type ConversationListItem } from './pastConversations';
 import type { Ai } from './Ai';
 import type { AiConversation } from './AiConversation';
 import type { AgentConversationTimelineItem } from './contracts/Agent';
@@ -163,6 +164,17 @@ export class AgentConversations {
 		const scopeId = typeof scope === 'string' ? scope : (scope as { id?: string } | null)?.id;
 		if (context.scopeId !== undefined && context.scopeId !== scopeId) return false;
 		return Boolean(await this.options.authorize(context, conversation, view));
+	}
+
+	/**
+	 * One page of a conversation family a reader may see, most recently updated first.
+	 * The host's policy decides each conversation, as for a single read.
+	 */
+	async list(context: stream.AgentReadContext, family: ConversationFamily, input: ConversationListInput = {}): Promise<ConversationListItem[]> {
+		if (!this.options?.authorize || !context.userId || (context.scopeId !== undefined && context.scopeId !== family.scope)) return [];
+		const rows = await findConversations(family, input);
+		const allowed = await Promise.all(rows.map(row => this.options!.authorize!(context, row, 'status')));
+		return rows.filter((_row, index) => allowed[index]).map(conversationListItem);
 	}
 
 	/** Loads a consistent recent baseline, or a bounded older page without changing execution. */
