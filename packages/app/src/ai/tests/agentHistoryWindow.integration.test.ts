@@ -46,7 +46,7 @@ afterAll(async () => {
 
 it('never replays a tool result whose call fell outside the earlier-conversation window', async () => {
 	fetch.mockResolvedValueOnce(textStream('First answer.'));
-	const first = await new HistoryAgent().run('Research everything.');
+	const first = await new HistoryAgent({}).run('Research everything.');
 	const assistant = (await AiMessage.where({ conversation: first.conversationId }).all()).find(message => message.role === 'assistant')!;
 	assistant.assign({ sequence: 1000 });
 	await assistant.save();
