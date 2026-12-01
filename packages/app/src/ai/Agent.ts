@@ -775,6 +775,14 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		return this.agentName.split('.')[0] || this.agentName;
 	}
 
+	/**
+	 * Whether this run may start after its owner ran out of credits, because it finishes work
+	 * already started, such as cleaning up what an earlier run created. It is still charged.
+	 */
+	protected startsWithoutCredits(): boolean {
+		return false;
+	}
+
 	/** The bucket and owner a top-level run spends, or null when this run spends no credits. */
 	#creditAccount(): { bucket: string; ownerId: string; source: string } | null {
 		const bucket = app().ai.credits?.bucket;
@@ -787,7 +795,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Refuses to start a top-level run while its owner has no credits left. */
 	async #assertCredits(): Promise<void> {
 		const account = this.#creditAccount();
-		if (!account || await app().billing.creditsAvailable(account.ownerId, account.bucket)) return;
+		if (!account || this.startsWithoutCredits() || await app().billing.creditsAvailable(account.ownerId, account.bucket)) return;
 		throw new BillingCreditsExhaustedError(account.ownerId, account.bucket, await app().billing.creditBalance(account.ownerId, account.bucket), false);
 	}
 

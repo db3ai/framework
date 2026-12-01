@@ -111,6 +111,17 @@ describe('agent runs spend billing credits', () => {
 		expect(usage!.credits).toBeGreaterThan(0);
 	});
 
+	it('lets cleanup start after the credits ran out, and still charges it', async () => {
+		/** Cleans up after a run that used the last credits. */
+		class CleanupAgent extends PricedHelpAgent {
+			protected override startsWithoutCredits() { return true; }
+		}
+		fetch.mockResolvedValueOnce(answer('Cleaned up.'));
+		const result = await new CleanupAgent({ user: 'ada', scope: 'org_cleanup', guidePath: 'help.md' }).run('Clean up.');
+		expect(result.creditCost).toBeGreaterThan(0);
+		expect(await application.billing.creditBalance('org_cleanup', 'ai')).toBe(-result.creditCost!);
+	});
+
 	it('spends nothing for an agent that charges its own work', async () => {
 		await buyCredits('org_self');
 		/** Charges its own work, such as only when the outcome is the customer's. */

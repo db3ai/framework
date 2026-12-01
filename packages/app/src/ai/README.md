@@ -405,6 +405,8 @@ await new StudioAgent({ user, scope: organization.id }).queue('Add a contact for
   `app().billing.creditsAvailable(scope, bucket)` is true: credits above 0, or a complimentary
   owner. Otherwise it throws `BillingCreditsExhaustedError` before any conversation or provider
   call, so a route can answer 402.
+  Override `startsWithoutCredits()` to return true for a run that finishes work already
+  started, such as cleanup after a run that used the last credits; it is still charged.
 - When the run completes, fails or is stopped, its provider cost (the whole request tree,
   sub-agents included) becomes credits through `creditsForCost`, settled with
   `billing.settleCredits` under the key `ai-run:<root request id>`. A continued or retried run
