@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from '@db3.ai/app/server';
-import { AiMessage, AiRequest, AiRateLimitBucket, AiRateLimitReservation } from '@db3.ai/app/ai';
+import { AgentRunJob, AiMessage, AiRequest, AiRateLimitBucket, AiRateLimitReservation, registerQueuedAgent } from '@db3.ai/app/ai';
+import { FailedJob, QueuedJob } from '@db3.ai/app/queue';
 import { BillingCreditsExhaustedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { HelpAgent } from '../examples/HelpAgent';
@@ -55,9 +56,12 @@ beforeAll(async () => {
 		db: database.db,
 		ai: { apiKey: 'synthetic-test-key', model: 'gpt-6-sol', fetch, models: { conversation: Conversation }, credits: { bucket: 'ai' } },
 		billing: { provider, config: parseBillingConfig(billingConfigJson) },
+		queue: { driver: 'database', queueMonitor: false },
 		storage: { disks: { local: { driver: 'local', root: storageRoot } } },
 	});
-	await application.db.install(Conversation, AiRateLimitBucket, AiRequest, AiMessage, AiRateLimitReservation, ...billingModels);
+	await application.db.install(Conversation, AiRateLimitBucket, AiRequest, AiMessage, AiRateLimitReservation, QueuedJob, FailedJob, ...billingModels);
+	application.queue.registerJob(AgentRunJob);
+	registerQueuedAgent('PricedHelpAgent', PricedHelpAgent);
 	await application.storage.put('help.md', 'Change your password on the settings page.');
 });
 
@@ -120,6 +124,15 @@ describe('agent runs spend billing credits', () => {
 		const result = await new CleanupAgent({ user: 'ada', scope: 'org_cleanup', guidePath: 'help.md' }).run('Clean up.');
 		expect(result.creditCost).toBeGreaterThan(0);
 		expect(await application.billing.creditBalance('org_cleanup', 'ai')).toBe(-result.creditCost!);
+	});
+
+	it('queues only while credits are left, yet a repeated submission still returns its accepted run', async () => {
+		await buyCredits('org_queue');
+		const agent = () => new PricedHelpAgent({ user: 'ada', scope: 'org_queue', guidePath: 'help.md' });
+		const accepted = await agent().queue('Help.', { idempotencyKey: 'submission-1' });
+		await application.billing.spendCredits({ ownerId: 'org_queue', bucket: 'ai', amount: 1000, key: 'all-of-it' });
+		expect((await agent().queue('Help.', { idempotencyKey: 'submission-1' })).conversationId).toBe(accepted.conversationId);
+		await expect(agent().queue('Help again.', { idempotencyKey: 'submission-2' })).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
 	});
 
 	it('spends nothing for an agent that charges its own work', async () => {

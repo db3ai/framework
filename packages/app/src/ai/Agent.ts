@@ -266,6 +266,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 			if (state) {
 				await this.recordRunStatus('failed', () => this.failTrackedRun(state!, payload.message, openAIProviderError(error).code), payload.message);
+				// After the status transaction commits: settling may charge a card (auto top-up).
+				await this.#settleCredits(String(state.rootAiRequest.id));
 			}
 
 			await emitEvent({
@@ -317,11 +319,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	async queue(options?: AgentQueueOptions): Promise<agent.QueuedAgentRunResponse>;
 	async queue(messageOrOptions: string | AgentQueueOptions = {}, options: AgentQueueOptions = {}): Promise<agent.QueuedAgentRunResponse> {
 		const queueInput = this.resolveQueueInput(messageOrOptions, options);
-		await this.#assertCredits();
 		const serializedAgent = await this.serializeForQueue();
 		await assertAgentImages(this.currentInput?.images ?? []);
 		try {
 			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message, ...this.currentInput?.images.length ? { images: this.currentInput.images } : {} } }, async binding => {
+				// Only a new submission is checked: a repeated key returns its accepted run before this.
+				await this.#assertCredits();
 				const traceId = generateTraceId();
 				const prepared = await this.prepareRun(queueInput.message, 'queue', traceId, this.currentInput?.images ?? []);
 				if (binding) await prepared.state.rootAiRequest.assign(binding).setDb(app().ai.models.request.getDb()).save();
@@ -468,6 +471,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 					await app().ai.conversations.settleQueuedRetry(payload.aiRequestId!, context.job.attempts);
 				} else {
 					await this.recordRunStatus('failed', () => this.failTrackedRun(state!, message, providerError.code), message);
+					// Provider work done before the failure still cost money; settled after the status
+					// transaction commits, because settling may charge a card (auto top-up).
+					await this.#settleCredits(String((state as agent.AgentPersistenceState).rootAiRequest.id));
 					await ended(providerError.code ?? 'agent_failed', message);
 				}
 			}
@@ -2293,8 +2299,6 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		});
 
 		await state.aiRequest.setDb(app().ai.models.request.getDb()).save();
-		// Provider work done before the failure still cost money.
-		if (String(state.aiRequest.id) === String(state.rootAiRequest.id)) await this.#settleCredits(String(state.rootAiRequest.id));
 		await this.touchConversation(state, {
 			lastTraceId: state.traceId,
 			lastStatus: AI_REQUEST_STATUS.failed,
