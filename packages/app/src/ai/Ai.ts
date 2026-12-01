@@ -172,6 +172,11 @@ export class Ai {
 		return Boolean(this.apiKey());
 	}
 
+	/** The credit bucket agent runs spend, or null when agents spend nothing. */
+	get credits(): import('./contracts/AI').AICreditsOptions | null {
+		return this.options.credits || null;
+	}
+
 	/**
 	 * Checks application/customer allowance before a provider call starts.
 	 *

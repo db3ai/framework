@@ -53,6 +53,12 @@ await app().billing.creditUsage(org.id); // this month, by bucket and source, fo
 const credits = app().billing.creditsForCost('ai', run.costCents);
 await app().billing.spendCredits({ ownerId: org.id, bucket: 'ai', amount: credits, key: run.id, source: 'studio', overdraw: true });
 
+// Work whose cost grows as it runs (an AI run stopped, retried or continued): bring the key up
+// to a total; only the difference is spent. AI agents do this themselves with ai.credits.
+await app().billing.settleCredits({ ownerId: org.id, bucket: 'ai', key: `ai-run:${run.id}`, total: credits, source: 'studio' });
+// Before starting work: credits above 0, or complimentary, and not suspended.
+if (!await app().billing.creditsAvailable(org.id, 'ai')) throw new AppRouteError(402, 'Out of AI credits.');
+
 // Monthly, from the scheduler: charge last month. Safe to run again.
 await app().billing.invoicePeriod({ start: lastMonthStart, end: thisMonthStart });
 

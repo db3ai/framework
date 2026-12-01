@@ -174,8 +174,16 @@ export class Billing implements BillingService {
 		return account ? this.#balance(account.id, bucket) : 0;
 	}
 
+	async creditsAvailable(ownerId: string, bucket: string): Promise<boolean> {
+		this.#bucket(bucket);
+		const account = await BillingAccount.where('ownerId', ownerId).first();
+		if (!account) return false;
+		if (this.#status(account) === 'suspended') return false;
+		return account.complimentary || await this.#balance(account.id, bucket) > 0;
+	}
+
 	async spendCredits(input: { ownerId: string; bucket: string; amount: number; key: string; source?: string; overdraw?: boolean }): Promise<{ balance: number }> {
-		const config = this.#bucket(input.bucket);
+		this.#bucket(input.bucket);
 		if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Credit spend must be a whole number above 0.');
 		const account = await this.#account(input.ownerId);
 		// The balance check and the spend must not interleave with another spend,
@@ -187,12 +195,28 @@ export class Billing implements BillingService {
 			await BillingCreditEntry.create({ accountId: account.id, bucket: input.bucket, amount: -input.amount, key: `spend:${input.key}`, source: input.source ?? null }).save();
 			return { spent: true, balance: balance - input.amount };
 		});
-		const pack = account.autoTopUp?.[input.bucket];
-		const below = config.autoTopUp?.below ?? 0;
-		let topUpStarted = false;
-		if (pack && outcome.balance < below) topUpStarted = await this.#autoTopUp(account, input.bucket, pack);
+		const topUpStarted = await this.#topUpIfLow(account, input.bucket, outcome.balance);
 		if (!outcome.spent) throw new BillingCreditsExhaustedError(input.ownerId, input.bucket, outcome.balance, topUpStarted);
 		return { balance: outcome.balance };
+	}
+
+	async settleCredits(input: { ownerId: string; bucket: string; key: string; total: number; source?: string }): Promise<{ spent: number; balance: number }> {
+		this.#bucket(input.bucket);
+		if (!Number.isSafeInteger(input.total) || input.total < 0) throw new Error('Credit total must be a whole number, 0 or more.');
+		const account = await this.#account(input.ownerId);
+		const outcome = await this.#locked(account.id, async () => {
+			const balance = await this.#balance(account.id, input.bucket);
+			// Each settlement is keyed by the total it brings the key up to, so a repeat of the same
+			// settlement finds its own row and spends nothing.
+			const earlier = await BillingCreditEntry.where('accountId', account.id).where('key', 'like', `spend:${likeEscaped(input.key)}@%`).all();
+			const spent = -earlier.reduce((sum, entry) => sum + entry.amount, 0);
+			const due = input.total - spent;
+			if (due <= 0) return { spent: 0, balance };
+			await BillingCreditEntry.create({ accountId: account.id, bucket: input.bucket, amount: -due, key: `spend:${input.key}@${input.total}`, source: input.source ?? null }).save();
+			return { spent: due, balance: balance - due };
+		});
+		if (outcome.spent) await this.#topUpIfLow(account, input.bucket, outcome.balance);
+		return outcome;
 	}
 
 	creditsForCost(bucket: string, cost: number): number {
@@ -430,6 +454,13 @@ export class Billing implements BillingService {
 		}
 	}
 
+	/** Starts the owner's automatic top-up when a spend left the bucket below its threshold. */
+	async #topUpIfLow(account: BillingAccount, bucket: string, balance: number): Promise<boolean> {
+		const pack = account.autoTopUp?.[bucket];
+		if (!pack || balance >= (this.#bucket(bucket).autoTopUp?.below ?? 0)) return false;
+		return this.#autoTopUp(account, bucket, pack);
+	}
+
 	async #autoTopUp(account: BillingAccount, bucket: string, pack: string): Promise<boolean> {
 		const pending = await BillingCharge.where('accountId', account.id).where('kind', 'credits').where('bucket', bucket).where('state', 'pending').first();
 		if (pending) return true;
@@ -527,4 +558,9 @@ function monthStart(date: Date): Date {
 
 function nextMonth(date: Date): Date {
 	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
+}
+
+/** A value for a SQL LIKE pattern, with its own wildcards taken literally. */
+function likeEscaped(value: string): string {
+	return value.replace(/[\\%_]/g, character => `\\${character}`);
 }

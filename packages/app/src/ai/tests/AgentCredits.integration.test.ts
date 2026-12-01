@@ -1,0 +1,125 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { App } from '@db3.ai/app/server';
+import { AiMessage, AiRequest, AiRateLimitBucket, AiRateLimitReservation } from '@db3.ai/app/ai';
+import { BillingCreditsExhaustedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
+import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
+import { HelpAgent } from '../examples/HelpAgent';
+import { Conversation } from '../examples/Conversation';
+import { billingConfigJson } from '../../billing/tests/support/billingConfigJson';
+import { FakeBillingProvider } from '../../billing/tests/support/FakeBillingProvider';
+
+let database: GeneratedTestDatabase;
+let application: App;
+let storageRoot: string;
+let provider: FakeBillingProvider;
+let events = 0;
+const fetch = vi.fn<typeof globalThis.fetch>();
+
+/** One completed Responses API stream that answers with `text`, priced as gpt-6-sol. */
+function answer(text: string): Response {
+	const item = { type: 'message', id: 'msg_test', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
+	const response = { id: `resp_${text.length}`, object: 'response', created_at: 1, model: 'gpt-6-sol', status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } };
+	const sse = [
+		{ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+		{ type: 'response.output_item.added', output_index: 0, item },
+		{ type: 'response.output_text.delta', item_id: 'msg_test', output_index: 0, content_index: 0, delta: text },
+		{ type: 'response.output_item.done', output_index: 0, item },
+		{ type: 'response.completed', response },
+	];
+	return new Response(sse.map((event, sequence_number) => `data: ${JSON.stringify({ ...event, sequence_number })}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+}
+
+/** A help agent on a priced model whose runs are charged to its scope. */
+class PricedHelpAgent extends HelpAgent {
+	protected override readonly model = 'gpt-6-sol';
+}
+
+/** Saves a card for `ownerId` and buys the 1,000-credit pack. */
+async function buyCredits(ownerId: string) {
+	await application.billing.cardSetupUrl({ ownerId, name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test/billing' });
+	const customerId = `cus_${provider.calls.filter(call => call.method === 'createCustomer').at(-1)!.input.accountId}`;
+	const event: BillingProviderEvent = { eventId: `evt_${++events}`, type: 'card.saved', customerId, card: { brand: 'visa', last4: '4242', fingerprint: 'fp_1', country: 'GB', expMonth: 12, expYear: 2030 } };
+	await application.billing.handleWebhook(Buffer.from(JSON.stringify(event)), 'ok');
+	await application.billing.buyCredits({ ownerId, bucket: 'ai', pack: 'ai-10' });
+}
+
+beforeAll(async () => {
+	vi.stubEnv('OPENAI_AGENTS_TRACING_DISABLED', 'true');
+	database = await createGeneratedTestDatabase('ai_credits');
+	storageRoot = await mkdtemp(join(tmpdir(), 'db3-ai-credits-'));
+	provider = new FakeBillingProvider();
+	application = new App({
+		db: database.db,
+		ai: { apiKey: 'synthetic-test-key', model: 'gpt-6-sol', fetch, models: { conversation: Conversation }, credits: { bucket: 'ai' } },
+		billing: { provider, config: parseBillingConfig(billingConfigJson) },
+		storage: { disks: { local: { driver: 'local', root: storageRoot } } },
+	});
+	await application.db.install(Conversation, AiRateLimitBucket, AiRequest, AiMessage, AiRateLimitReservation, ...billingModels);
+	await application.storage.put('help.md', 'Change your password on the settings page.');
+});
+
+beforeEach(() => { fetch.mockReset(); });
+
+afterAll(async () => {
+	try { await application?.close(); } finally {
+		await database?.destroy();
+		if (storageRoot) await rm(storageRoot, { recursive: true, force: true });
+		vi.unstubAllEnvs();
+	}
+});
+
+describe('agent runs spend billing credits', () => {
+	it('refuses to start a run for an owner with no credits, before any provider call', async () => {
+		await expect(new PricedHelpAgent({ user: 'ada', scope: 'org_empty', guidePath: 'help.md' }).run('Help.')).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('charges a finished run its provider cost as credits, once, under the agent name', async () => {
+		await buyCredits('org_paid');
+		fetch.mockResolvedValueOnce(answer('Use the settings page.'));
+		const result = await new PricedHelpAgent({ user: 'ada', scope: 'org_paid', guidePath: 'help.md' }).run('Help.');
+		const cost = (await AiRequest.runCostSummary(result.aiRequestId!))!.totalCostUSD;
+		const credits = application.billing.creditsForCost('ai', cost * 100);
+		expect(credits).toBeGreaterThan(0);
+		expect(result.creditCost).toBe(credits);
+		expect(await application.billing.creditBalance('org_paid', 'ai')).toBe(1000 - credits);
+		expect(await application.billing.creditUsage('org_paid')).toEqual([{ bucket: 'ai', source: 'PricedHelpAgent', credits }]);
+	});
+
+	it('runs for a complimentary owner with no credits and still records what it spent', async () => {
+		await application.billing.setComplimentary({ ownerId: 'org_free', complimentary: true });
+		fetch.mockResolvedValueOnce(answer('Done.'));
+		const result = await new PricedHelpAgent({ user: 'ada', scope: 'org_free', guidePath: 'help.md' }).run('Help.');
+		expect(result.creditCost).toBeGreaterThan(0);
+		expect(await application.billing.creditBalance('org_free', 'ai')).toBe(-result.creditCost!);
+	});
+
+	it('charges what a failed run already cost', async () => {
+		await buyCredits('org_failed');
+		fetch.mockResolvedValueOnce(answer('')).mockRejectedValue(new Error('Provider went away.'));
+		/** Fails after its first provider response was recorded. */
+		class FailingAgent extends PricedHelpAgent {
+			protected override creditSource() { return 'help'; }
+			protected override async afterFinalOutput(): Promise<never> { throw new Error('Could not save the answer.'); }
+		}
+		await expect(new FailingAgent({ user: 'ada', scope: 'org_failed', guidePath: 'help.md' }).run('Help.')).rejects.toThrow();
+		const [usage] = await application.billing.creditUsage('org_failed');
+		expect(usage).toMatchObject({ bucket: 'ai', source: 'help' });
+		expect(usage!.credits).toBeGreaterThan(0);
+	});
+
+	it('spends nothing for an agent that charges its own work', async () => {
+		await buyCredits('org_self');
+		/** Charges its own work, such as only when the outcome is the customer's. */
+		class SelfChargingAgent extends PricedHelpAgent {
+			protected override creditSource() { return null; }
+		}
+		fetch.mockResolvedValueOnce(answer('Done.'));
+		const result = await new SelfChargingAgent({ user: 'ada', scope: 'org_self', guidePath: 'help.md' }).run('Help.');
+		expect(result.creditCost).toBeNull();
+		expect(await application.billing.creditBalance('org_self', 'ai')).toBe(1000);
+	});
+});

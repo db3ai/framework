@@ -19,6 +19,7 @@ import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolSt
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
 import { AI_PROVIDER, AIQuotaDeferredError, AIRateLimitDeferredError, isFailoverableFailure, openAIProviderError, responsesRateLimitEndpoint, simulatedProviderOutage, type AIProviderAttempt, type AIProviderAttemptFailure, type AIProviderSelection, type AIRateLimitLease } from './index';
 import { AIAllowanceExceededError } from './AIErrors.js';
+import { BillingCreditsExhaustedError } from '@db3.ai/app/billing';
 import type { AIUsageCharge } from './contracts/AI';
 import { estimateTokensFromText } from './Estimates.js';
 import type { AIServiceTier } from './contracts/AIServiceTier';
@@ -206,6 +207,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const streamInput = this.resolveStreamInput(messageOrEmit, emit);
 		let state: agent.AgentPersistenceState | null = null;
 		const traceId = generateTraceId();
+		// Thrown, not streamed: a route answers it (402) before any conversation or stream exists.
+		await this.#assertCredits();
 		/** Persists progress independently of an optional directly attached transport. */
 		const emitEvent: agent.AgentEventSink = async event => {
 			await this.#recorder?.emit(event);
@@ -255,6 +258,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
 				const stop = error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
 				if (state) await app().ai.conversations.settleQueuedStop(String(state.rootAiRequest.id), stop.message, stop.status);
+				if (state) await this.#settleCredits(String(state.rootAiRequest.id));
 				await streamInput.emit({ type: 'run.error', conversationId: state?.conversation.id ? String(state.conversation.id) : null, aiRequestId: state?.rootAiRequest.id ? String(state.rootAiRequest.id) : null, traceId, error: { code: 'agent_cancelled', message: stop.message } });
 				return null;
 			}
@@ -313,6 +317,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	async queue(options?: AgentQueueOptions): Promise<agent.QueuedAgentRunResponse>;
 	async queue(messageOrOptions: string | AgentQueueOptions = {}, options: AgentQueueOptions = {}): Promise<agent.QueuedAgentRunResponse> {
 		const queueInput = this.resolveQueueInput(messageOrOptions, options);
+		await this.#assertCredits();
 		const serializedAgent = await this.serializeForQueue();
 		await assertAgentImages(this.currentInput?.images ?? []);
 		try {
@@ -450,6 +455,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
 				const stop = error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
 				if (payload.aiRequestId) await app().ai.conversations.settleQueuedStop(payload.aiRequestId, stop.message, stop.status);
+				if (payload.aiRequestId) await this.#settleCredits(payload.aiRequestId);
 				await ended('agent_cancelled', stop.message);
 				throw stop;
 			}
@@ -758,6 +764,51 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	private billableUsageCharge(): AIUsageCharge | null {
 		return this.context.parentAiRequestId ? null : this.usageCharge();
+	}
+
+	/**
+	 * What this agent's credit spends are recorded as (such as an app id) when the app charges
+	 * runs to credits (`AIOptions.credits`); Usage pages group spends by it. Defaults to the agent
+	 * name before its first dot. Return null for an agent that charges its own work.
+	 */
+	protected creditSource(): string | null {
+		return this.agentName.split('.')[0] || this.agentName;
+	}
+
+	/** The bucket and owner a top-level run spends, or null when this run spends no credits. */
+	#creditAccount(): { bucket: string; ownerId: string; source: string } | null {
+		const bucket = app().ai.credits?.bucket;
+		const source = this.creditSource();
+		const ownerId = this.scopeId();
+		if (!bucket || source === null || !ownerId || this.context.parentAiRequestId) return null;
+		return { bucket, ownerId, source };
+	}
+
+	/** Refuses to start a top-level run while its owner has no credits left. */
+	async #assertCredits(): Promise<void> {
+		const account = this.#creditAccount();
+		if (!account || await app().billing.creditsAvailable(account.ownerId, account.bucket)) return;
+		throw new BillingCreditsExhaustedError(account.ownerId, account.bucket, await app().billing.creditBalance(account.ownerId, account.bucket), false);
+	}
+
+	/**
+	 * Settles a top-level run's provider cost so far as credits, however the run ended. Settling
+	 * again later (a continued or retried run) spends only the difference. A billing failure is
+	 * logged and never changes how the run itself ends.
+	 * @returns Credits the run has cost in all, or null when it spends no credits.
+	 */
+	async #settleCredits(rootAiRequestId: string, costUSD?: number): Promise<number | null> {
+		const account = this.#creditAccount();
+		if (!account) return null;
+		try {
+			const cost = costUSD ?? (await app().ai.models.request.runCostSummary(rootAiRequestId))?.totalCostUSD ?? 0;
+			const total = app().billing.creditsForCost(account.bucket, cost * 100);
+			await app().billing.settleCredits({ ownerId: account.ownerId, bucket: account.bucket, key: `ai-run:${rootAiRequestId}`, total, source: account.source });
+			return total;
+		} catch (error) {
+			app().log.error({ err: error, action: 'ai:credits-settle-failed', agent: this.agentName, aiRequestId: rootAiRequestId }, 'AI credits for this run could not be recorded.');
+			return null;
+		}
 	}
 
 	/**
@@ -2153,6 +2204,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	): Promise<{ usage: agent.AgentRunUsage; creditCost: number | null; costUSD: number | null }> {
 		const settlement = await this.settleUsage(state.rootAiRequest, this.billableUsageCharge());
 		const run = settlement.run;
+		const creditCost = settlement.creditCost ?? await this.#settleCredits(String(state.rootAiRequest.id), run.totalCostUSD);
 		const usage: agent.AgentRunUsage = {
 			requests: run.providerRequestCount,
 			inputTokens: run.inputTokens,
@@ -2182,7 +2234,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 					requestCount: run.requestCount,
 					providerRequestCount: run.providerRequestCount,
 					unpricedRequestCount: run.unpricedRequestCount,
-					creditCost: settlement.creditCost,
+					creditCost,
 				},
 			},
 		});
@@ -2201,7 +2253,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		return {
 			usage,
-			creditCost: settlement.creditCost,
+			creditCost,
 			costUSD: run.unpricedRequestCount > 0 ? null : run.totalCostUSD,
 		};
 	}
@@ -2233,6 +2285,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		});
 
 		await state.aiRequest.setDb(app().ai.models.request.getDb()).save();
+		// Provider work done before the failure still cost money.
+		if (String(state.aiRequest.id) === String(state.rootAiRequest.id)) await this.#settleCredits(String(state.rootAiRequest.id));
 		await this.touchConversation(state, {
 			lastTraceId: state.traceId,
 			lastStatus: AI_REQUEST_STATUS.failed,
