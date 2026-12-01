@@ -653,20 +653,11 @@ and events are limited to one MiB of decoded characters; oversized events are
 discarded only by the observer until their blank boundary. Recognized quota
 and transient errors terminate that request's stream with typed diagnostics.
 
-### Earlier-conversation window
-
-A new turn replays the last `maxPreviousMessages` (default 50) input items of
-earlier turns. Tool calls and results are separate items, so the cut can land
-between a call and its result. A result whose call fell outside the window is
-left out with it, because the provider rejects a result without its call
-("No tool call found for function call output"). This applies to function,
-`shell` and `apply_patch` calls.
-
 ### Queued tool continuation
 
 A queued retry restores the current run's persisted tools and results after its
-original task input. The earlier-conversation history limit does not truncate
-that run's research. Completed tools are supplied as history, not executed again.
+original task input. The earlier-conversation history limit (`maxPreviousMessages`)
+does not truncate that run's research, and never keeps a tool result without its call. Completed tools are supplied as history, not executed again.
 Applications can override `recoverQueuedToolCall(message, rootRequest)` to resolve
 an interrupted tool against a durable operation and return its final tool result.
 The runtime persists that result under the original call id before contacting the

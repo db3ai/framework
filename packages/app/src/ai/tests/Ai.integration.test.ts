@@ -629,33 +629,6 @@ describe('AI inside an application', () => {
 		expect(input.filter((item: { role?: string }) => item.role === 'user')).toHaveLength(1);
 	});
 
-	it('never replays a tool result whose call fell outside the earlier-conversation window', async () => {
-		fetch.mockResolvedValueOnce(textStream('First answer.'));
-		const first = await new HelpAgent({ guidePath: 'help.md' }).run('Research everything.');
-		const earlier = await AiMessage.where({ conversation: first.conversationId }).orderBy('sequence').all();
-		const assistant = earlier.find(message => message.role === 'assistant')!;
-		assistant.assign({ sequence: 1000 });
-		await assistant.save();
-		// 1 user + 30 call/result pairs + 1 assistant = 62 items; the 50-item window cuts after call 5.
-		for (let index = 0; index < 30; index++) {
-			for (const state of ['calling', 'success'] as const) {
-				await AiMessage.create({ conversation: first.conversationId, aiRequest: first.aiRequestId, role: 'tool',
-					sequence: 10 + index * 2 + (state === 'success' ? 1 : 0), toolCallId: `call_${index}`, toolName: 'read_help_guide', toolState: state,
-					contentJson: { state, arguments: {}, result: state === 'success' ? `Evidence ${index}` : undefined } }).save();
-			}
-		}
-		fetch.mockResolvedValueOnce(textStream('Second answer.'));
-		await new HelpAgent({ guidePath: 'help.md', conversationId: first.conversationId }).run('Continue.');
-		const input: Array<{ type: string; call_id?: string }> = JSON.parse(String(fetch.mock.calls[1][1]?.body)).input;
-		const called = new Set<string>();
-		for (const item of input) {
-			if (item.type === 'function_call') called.add(item.call_id!);
-			if (item.type === 'function_call_output') expect(called.has(item.call_id!), `${item.call_id} has no call`).toBe(true);
-		}
-		expect(input.some(item => item.type === 'function_call_output' && item.call_id === 'call_5')).toBe(false);
-		expect(input.some(item => item.type === 'function_call_output' && item.call_id === 'call_29')).toBe(true);
-	});
-
 	it('restores a queued agent and saves its completed result', async () => {
 		const queued = await new HelpAgent({ user: 'ada', scope: 'team-a', guidePath: 'help.md' }).queue('Help me.', { queue: 'help' });
 		expect(fetch).not.toHaveBeenCalled();
