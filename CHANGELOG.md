@@ -5,6 +5,9 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: an agent's earlier-conversation window no longer starts with a tool result
+	whose call was cut off. Long tool-heavy conversations failed with OpenAI's
+	"No tool call found for function call output" on the next message.
 - App: the two levels are named main app (`App`, `app()`) and sub app (`apps/<id>`):
 	`AppService` is now `SubApp` (reaching the main app as `this.app`, was `this.host`),
 	and `defineApp`, `AppManifest`, `AppDefinition(s)`, `AppServices`, `AppStartContext`,
