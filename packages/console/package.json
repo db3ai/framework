@@ -6,6 +6,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./markdown": "./src/views/markdownNodes.ts",
 		"./console.css": "./src/console.css"
 	},
 	"scripts": {

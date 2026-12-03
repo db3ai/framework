@@ -9,7 +9,8 @@ An AI reply can link things it made or means, such as
 `[the plan](view:file/01J…)` (see "Showing people what an agent made" in the
 AI README). Three pieces show them, and none knows about the others' data:
 
-- `MarkdownView` (or `markdownNodes(text, { openView, viewIcon })`) renders
+- `MarkdownView` (or `markdownNodes(text, { openView, viewIcon })`, also from
+  `@db3.ai/console/markdown` for code that loads no Vue files) renders
   Markdown as literal Vue nodes: no HTML, no scripts, no images loaded from the
   text. Web links open in a new tab; `view:` links become buttons that emit
   `open-view`.
