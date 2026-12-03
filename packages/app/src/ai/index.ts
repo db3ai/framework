@@ -48,3 +48,4 @@ export type * from './contracts/AgentConversationAttention';
 
 export type * from './contracts/AIProviderBudget';
 export * from './defined';
+export { AGENT_FILE_TYPES, MAX_AGENT_FILES } from './agentFiles';

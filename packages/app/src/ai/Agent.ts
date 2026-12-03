@@ -13,7 +13,8 @@ import type * as queue from '@db3.ai/app/queue';
 import type { Serializable, SerializedValueEnvelope } from '@db3.ai/app/serialization';
 import { agentMarkdownWithCitations, normalizedAgentCitations, type AgentCitation } from '@db3.ai/pure';
 import { app } from '../server/appContext';
-import { agentImageIds, agentUserContent, assertAgentImages, resolveAgentImages, savedAgentImages, type AgentUserContent } from './agentImages';
+import { agentFileIds, agentUserContent, assertAgentFiles, attachedFileIds, resolveAgentFiles, savedAgentFiles, sendsProviderFiles, type AgentUserContent } from './agentFiles';
+import { attachedRowsTool } from './attachedRowsTool';
 import { AiConversation } from './AiConversation';
 import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolState } from './AiMessage';
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
@@ -44,8 +45,8 @@ interface PreparedAgentRun {
 	/** User-visible task message supplied to the agent. */
 	message: string;
 
-	/** Media file ids of images attached to the message. */
-	images: string[];
+	/** Media file ids of files attached to the message. */
+	files: string[];
 
 	/** Provider model selected for this run. */
 	model: string;
@@ -95,7 +96,7 @@ interface PreparedAgentInvocation {
 export interface AgentInputContext {
 	/** Current user or system task message. */
 	message: string;
-	images?: string[];
+	files?: string[];
 
 	/** Previous provider-compatible input items in conversation order. */
 	previousMessages: agent.AgentModelInput;
@@ -108,8 +109,8 @@ interface AgentRunInputPayload {
 	/** User or system task message to run next. */
 	message: string;
 
-	/** Media file ids of images attached to the message. */
-	images: string[];
+	/** Media file ids of files attached to the message. */
+	files: string[];
 }
 
 /**
@@ -143,6 +144,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected readonly maxPreviousMessages: number = 50;
 	/** Recent conversations shown to the agent, with summaries and lookup tools; 0 is off. */
 	protected readonly pastConversations: number = 0;
+	/** Most rows `read_attached_rows` returns per call when a spreadsheet is attached. */
+	protected readonly attachedRowsPerRead: number = 200;
 	/** Returns a documented context capacity for a concrete provider model, or null when unknown. */
 	protected contextWindowTokens(_model: string): number | null { return null; }
 	/** Provider reasoning effort used for every run of this agent. */
@@ -156,6 +159,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected readonly serviceTier: AIServiceTier = 'default';
 	private currentInput: AgentRunInputPayload | null = null;
 	#recorder: AgentStreamRecorder | undefined;
+	/** Files attached in the conversation, which `read_attached_rows` may read; null when the run started without any, so it has no such tool. */
+	#attachedFiles: Set<string> | null = null;
 
 	/**
 	 * Creates a persisted agent runtime for the supplied app context.
@@ -184,11 +189,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * Sets the user or task input for the next stream or queued run.
 	 *
 	 * @param message - User or system task input for the agent.
-	 * @param images - Media file ids to show the model.
+	 * @param files - Media file ids to show the model: images, documents or spreadsheets.
 	 * @returns This agent instance for fluent calls.
 	 */
-	input(message: string, images?: string[]): this {
-		this.currentInput = { message, images: agentImageIds(images) };
+	input(message: string, files?: string[]): this {
+		this.currentInput = { message, files: agentFileIds(files) };
 
 		return this;
 	}
@@ -213,8 +218,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		};
 
 		try {
-			await assertAgentImages(this.currentInput?.images ?? []);
-			const prepared = await this.prepareRun(streamInput.message, 'ndjson', traceId, this.currentInput?.images ?? []);
+			await assertAgentFiles(this.currentInput?.files ?? []);
+			const prepared = await this.prepareRun(streamInput.message, 'ndjson', traceId, this.currentInput?.files ?? []);
 
 			state = prepared.state;
 
@@ -231,7 +236,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				id: String(state.metadata.userMessageId),
 				role: 'user',
 				content: streamInput.message,
-				...prepared.images.length ? { images: prepared.images } : {},
+				...prepared.files.length ? { files: prepared.files } : {},
 				createdAt: state.metadata.userMessageCreatedAt,
 			});
 
@@ -314,11 +319,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	async queue(messageOrOptions: string | AgentQueueOptions = {}, options: AgentQueueOptions = {}): Promise<agent.QueuedAgentRunResponse> {
 		const queueInput = this.resolveQueueInput(messageOrOptions, options);
 		const serializedAgent = await this.serializeForQueue();
-		await assertAgentImages(this.currentInput?.images ?? []);
+		await assertAgentFiles(this.currentInput?.files ?? []);
 		try {
-			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message, ...this.currentInput?.images.length ? { images: this.currentInput.images } : {} } }, async binding => {
+			return await agentAdmission({ key: queueInput.options.idempotencyKey, actor: this.userId(), scope: this.scopeId(), agent: this.agentName, payload: { agent: serializedAgent, message: queueInput.message, ...this.currentInput?.files.length ? { files: this.currentInput.files } : {} } }, async binding => {
 				const traceId = generateTraceId();
-				const prepared = await this.prepareRun(queueInput.message, 'queue', traceId, this.currentInput?.images ?? []);
+				const prepared = await this.prepareRun(queueInput.message, 'queue', traceId, this.currentInput?.files ?? []);
 				if (binding) await prepared.state.rootAiRequest.assign(binding).setDb(app().ai.models.request.getDb()).save();
 				return prepared;
 			}, async prepared => {
@@ -585,7 +590,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected async buildInput(context: AgentInputContext): Promise<agent.AgentModelInput> {
 		return [
 			...context.previousMessages,
-			context.images?.length ? userInputMessage(agentUserContent(context.message, context.images)) : this.userMessage(context.message),
+			context.files?.length ? userInputMessage(agentUserContent(context.message, context.files)) : this.userMessage(context.message),
 		];
 	}
 
@@ -822,12 +827,14 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	private async prepareAgentInvocation(
 		message: string,
 		previousMessages: agent.AgentModelInput,
-		images: string[] = [],
+		files: string[] = [],
 		conversationId: string | null = null,
 	): Promise<PreparedAgentInvocation> {
 		const family = this.pastConversations > 0 ? this.conversationFamily() : null;
 		const memory = this.memoryScope();
-		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : []];
+		const attached = attachedFileIds(previousMessages, files);
+		this.#attachedFiles = attached.size ? attached : null;
+		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : []];
 		const sections = [await this.instructions()];
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
 		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
@@ -836,7 +843,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			instructions: sections.join('\n\n'),
 			input: await this.buildInput({
 				message,
-				images,
+				files,
 				previousMessages,
 			}),
 			modelSettings: this.modelSettings(),
@@ -983,24 +990,24 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @param traceId - Trace id for the run.
 	 * @returns Prepared run state ready for stream or queue execution.
 	 */
-	private async prepareRun(message: string, transport: string, traceId: string, images: string[]): Promise<PreparedAgentRun> {
+	private async prepareRun(message: string, transport: string, traceId: string, files: string[]): Promise<PreparedAgentRun> {
 		if (app().ai.conversations.enabled && transport !== 'queue') {
 			// Transaction invariant: Avoid a rejected direct/stream turn leaving a pending request, orphan
 			// conversation/messages or partial stream ownership before provider execution.
 			// TODO(transaction-review): Review invocation preparation inside this boundary and nested recorder
 			// savepoints; keep only the writes required by the admission invariant.
-			return app().ai.models.request.getDb().transaction(transaction => ActiveRecord.withDb(transaction, () => this.prepareRunRecords(message, transport, traceId, images)));
+			return app().ai.models.request.getDb().transaction(transaction => ActiveRecord.withDb(transaction, () => this.prepareRunRecords(message, transport, traceId, files)));
 		}
-		return this.prepareRunRecords(message, transport, traceId, images);
+		return this.prepareRunRecords(message, transport, traceId, files);
 	}
 
 	/** Prepares admission under the caller's transaction so rejected turns leave no pending rows. */
-	private async prepareRunRecords(message: string, transport: string, traceId: string, images: string[]): Promise<PreparedAgentRun> {
+	private async prepareRunRecords(message: string, transport: string, traceId: string, files: string[]): Promise<PreparedAgentRun> {
 		const model = this.resolvedModel();
 		const conversation = await this.resolveConversation(message, traceId, transport);
 		if (app().ai.conversations.enabled) await app().ai.models.conversation.where('id', conversation.id).forUpdate().firstOrFail();
 		const previousMessages = await this.previousMessages(conversation);
-		const invocation = await this.prepareAgentInvocation(message, previousMessages, images, conversation.id ? String(conversation.id) : null);
+		const invocation = await this.prepareAgentInvocation(message, previousMessages, files, conversation.id ? String(conversation.id) : null);
 		const state = await this.startTrackedRun({
 			conversation,
 			invocation,
@@ -1020,7 +1027,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			metadata: {
 				eventType: 'user_message',
 				traceId,
-				...images.length ? { images } : {},
+				...files.length ? { files } : {},
 			},
 		});
 
@@ -1029,7 +1036,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		return {
 			message,
-			images,
+			files,
 			model,
 			serviceTier: this.serviceTier,
 			traceId,
@@ -1063,10 +1070,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		};
 		await activate(state);
 		const previousMessages = await this.previousMessages(conversation, String(aiRequest.id));
-		const images = agentImageIds(payload.images);
-		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages, images, payload.conversationId);
+		const files = agentFileIds(payload.files);
+		const invocation = await this.prepareAgentInvocation(payload.message, previousMessages, files, payload.conversationId);
 		state.toolDefinitions = invocation.toolDefinitions;
-		return { message: payload.message, images, model: payload.model, serviceTier: payload.serviceTier ?? 'default', traceId: payload.traceId, previousMessages, invocation, state };
+		return { message: payload.message, files, model: payload.model, serviceTier: payload.serviceTier ?? 'default', traceId: payload.traceId, previousMessages, invocation, state };
 	}
 
 	/**
@@ -1104,7 +1111,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const unresolvedIds = unresolvedToolCallIds(messages);
 		const seen = new Set<string>();
 		// Steering read before a retry stays in the resumed input; the turn's own prompt comes from the invocation.
-		return withSavedImages(messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && (message.role !== AI_MESSAGE_ROLE.user || recordValue(message.metadata)?.eventType === 'steering')), seen, unresolvedIds);
+		return withSavedFiles(messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && (message.role !== AI_MESSAGE_ROLE.user || recordValue(message.metadata)?.eventType === 'steering')), seen, unresolvedIds);
 	}
 
 	/**
@@ -1119,14 +1126,15 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const invocation = prepared.invocation;
 		const instructions = invocation.instructions;
 		const modelInput = invocation.input;
+		/** Attached files are read here, after admission, never inside its transaction. */
+		const providerInput = await resolveAgentFiles(modelInput);
 		const resolvedAttempts = app().ai.resolveProviders(this.provider(), prepared.model);
-		const attempts = modelInput.some(item => item.type === 'compaction') ? resolvedAttempts.filter(attempt => attempt.provider === AI_PROVIDER.openai && attempt.model === prepared.model) : resolvedAttempts;
+		/** Compaction items and uploaded documents are only readable by the OpenAI account that made them. */
+		const attempts = modelInput.some(item => item.type === 'compaction') || sendsProviderFiles(providerInput) ? resolvedAttempts.filter(attempt => attempt.provider === AI_PROVIDER.openai && attempt.model === prepared.model) : resolvedAttempts;
 		for (const attempt of attempts) assertAIServiceTier(attempt.provider, prepared.serviceTier);
 		const attemptFailures: AIProviderAttemptFailure[] = [];
 		/** Messages that joined this run mid-turn, re-inserted on every later model call. */
 		const steered: SteeredInput[] = [];
-		/** Attached images are read here, after admission, never inside its transaction. */
-		const providerInput = await resolveAgentImages(modelInput);
 
 		const savePrompt = () => this.attachPromptRequestPayload(state, {
 			instructions,
@@ -2105,9 +2113,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				role: AI_MESSAGE_ROLE.user,
 				content: steering.message,
 				contentJson: null,
-				metadata: { eventType: 'steering', traceId: state.traceId, ...steering.images?.length ? { images: steering.images } : {} },
+				metadata: { eventType: 'steering', traceId: state.traceId, ...steering.files?.length ? { files: steering.files } : {} },
 			});
-			steered.push({ at: modelData.input.length, item: (await resolveAgentImages([userInputMessage(agentUserContent(steering.message, steering.images))]))[0]! });
+			for (const id of steering.files ?? []) this.#attachedFiles?.add(id);
+			steered.push({ at: modelData.input.length, item: (await resolveAgentFiles([userInputMessage(agentUserContent(steering.message, steering.files))], undefined, this.#attachedFiles !== null))[0]! });
 		}
 		if (taken.length) await this.onSteered(taken);
 		if (!steered.length) return modelData;
@@ -2127,7 +2136,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const queue = this.#recorder!.context?.job.queue;
 		const Followup = this.constructor as new (context: TContext) => Agent<TContext>;
 		for (const steering of messages) {
-			await new Followup({ ...this.context, conversationId }).input(steering.message, steering.images).queue({ idempotencyKey: `steer:${steering.idempotencyKey}`, ...queue ? { queue } : {} });
+			await new Followup({ ...this.context, conversationId }).input(steering.message, steering.files).queue({ idempotencyKey: `steer:${steering.idempotencyKey}`, ...queue ? { queue } : {} });
 		}
 		await this.#recorder!.clearSteering(messages.map(steering => steering.idempotencyKey));
 	}
@@ -2297,7 +2306,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		// Only this runtime writes the checkpoint; the provider validates its SDK items.
 		const compactedInput = checkpoint?.input as agent.AgentModelInput | undefined;
-		return [...compactedInput ?? [], ...withSavedImages(replayMessages, seenToolCallIds, unresolvedCallIds, this.maxPreviousMessages)];
+		return [...compactedInput ?? [], ...withSavedFiles(replayMessages, seenToolCallIds, unresolvedCallIds, this.maxPreviousMessages)];
 	}
 
 	/**
@@ -2315,7 +2324,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			agentName: this.agentName,
 			agent: serializedAgent,
 			message: prepared.message,
-			...prepared.images.length ? { images: prepared.images } : {},
+			...prepared.files.length ? { files: prepared.files } : {},
 			metadata: this.queueMetadata(),
 			conversationId: String(prepared.state.conversation.id),
 			aiRequestId: prepared.state.aiRequest.id ? String(prepared.state.aiRequest.id) : null,
@@ -3094,8 +3103,8 @@ function userInputMessage(content: string | AgentUserContent[]): Extract<agent.A
 }
 
 /**
- * Converts saved messages to model input, adding back the images attached to user messages.
- * Images stay named by media id until the run reads them.
+ * Converts saved messages to model input, adding back the files attached to user messages.
+ * Files stay named by media id until the run reads them.
  *
  * @param messages - Saved messages in conversation order.
  * @param seenToolCallIds - Tool calls already converted.
@@ -3103,10 +3112,10 @@ function userInputMessage(content: string | AgentUserContent[]): Extract<agent.A
  * @param limit - Most recent input items to keep.
  * @returns Provider-compatible input items.
  */
-function withSavedImages(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): AgentInputItem[] {
+function withSavedFiles(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): AgentInputItem[] {
 	const items = messages.flatMap(message => {
 		const converted = agentInputItemsFromAiMessage(message, seenToolCallIds, unresolvedCallIds);
-		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentImages(message.metadata) : undefined;
+		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentFiles(message.metadata) : undefined;
 		return attached ? converted.map(item => userInputMessage(agentUserContent(String((item as { content?: unknown }).content ?? ''), attached))) : converted;
 	});
 	return limit === undefined ? items : withoutOrphanedToolResults(items.slice(-limit));

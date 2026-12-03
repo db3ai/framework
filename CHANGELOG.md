@@ -5,6 +5,20 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: upload routes. An app route with `upload` (`types`, `maxBytes`, `library`)
+	takes one file as an `application/octet-stream` body and streams it into media
+	through the new `app.media.storeUpload()`, which checks the extension, the first
+	bytes, the size and UTF-8 text, and reconstructs images. `MEDIA_UPLOAD_TYPES`,
+	`IMAGE_UPLOAD_TYPES` and `DOCUMENT_UPLOAD_TYPES` name the kinds. Other app routes
+	refuse an octet-stream body.
+- App: agents read documents. `agent.input(message, files)` (was `images`) takes
+	PDF, Word, Excel, CSV, TSV, Markdown and text as well as images; documents are
+	uploaded to OpenAI once, streamed, and sent by file id. Message metadata,
+	steering and `agentConversationTimeline()` use `files` (was `images`); images
+	attached before this change are no longer replayed. `read_attached_rows` and
+	`app.media.readRows()` read any rows of a CSV, TSV or `.xlsx`.
+- Console: `AiPrompt` binds `v-model:files` (was `v-model:images`) and accepts every
+	kind an agent reads by default.
 - App: an agent's earlier-conversation window no longer starts with a tool result
 	whose call was cut off. Long tool-heavy conversations failed with OpenAI's
 	"No tool call found for function call output" on the next message.
