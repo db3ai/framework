@@ -468,7 +468,8 @@ Every response carries `x-content-type-options: nosniff` and a
 `content-security-policy` with `sandbox`, so a file never runs as your app,
 even when someone opens its address directly. HTML and SVG may run their own
 scripts and load styles, fonts and images over https, but cannot post forms or
-reach your pages and cookies; every other type cannot run anything. The bytes
+reach your pages and cookies; every other type cannot run anything. Only your
+app's own pages may show a file in a frame. The bytes
 are streamed from storage, never held in memory. Download routes are never
 offered as AI tools.
 

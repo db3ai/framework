@@ -140,6 +140,7 @@ describe('download routes', () => {
 		expect((await get('two/files/not-an-id')).statusCode).toBe(400);
 		const plain = await get(`two/files/${stored.item.id}`);
 		expect(plain.body).toBe('secret');
-		expect(plain.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+		expect(plain.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'self'; sandbox");
+		expect(plain.headers['x-frame-options']).toBe('SAMEORIGIN');
 	});
 });
