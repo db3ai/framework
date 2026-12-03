@@ -83,13 +83,14 @@ export function agentUserContent(text: string, files: readonly string[] | undefi
  *
  * @param input - Model input items.
  * @param cache - Parts already read in this run, by media file id.
+ * @param rowsTool - Whether the run offers `read_attached_rows`.
  * @returns The input with readable parts in place of media names.
  */
-export async function resolveAgentFiles<T>(input: T[], cache = new Map<string, Promise<AgentUserContent[]>>()): Promise<T[]> {
+export async function resolveAgentFiles<T>(input: T[], cache = new Map<string, Promise<AgentUserContent[]>>(), rowsTool = true): Promise<T[]> {
 	return Promise.all(input.map(async item => {
 		const content = (item as { content?: unknown }).content;
 		if (!Array.isArray(content) || !content.some(isMediaFile)) return item;
-		const parts = await Promise.all(content.map(part => isMediaFile(part) ? cached(part.file.id.slice(MEDIA_FILE.length), cache) : [part]));
+		const parts = await Promise.all(content.map(part => isMediaFile(part) ? cached(part.file.id.slice(MEDIA_FILE.length), cache, rowsTool) : [part]));
 		return { ...item, content: parts.flat() };
 	}));
 }
@@ -123,9 +124,9 @@ function isMediaFile(part: unknown): part is { file: { id: string } } {
 }
 
 /** Reads one file once per run. */
-function cached(id: string, cache: Map<string, Promise<AgentUserContent[]>>): Promise<AgentUserContent[]> {
+function cached(id: string, cache: Map<string, Promise<AgentUserContent[]>>, rowsTool: boolean): Promise<AgentUserContent[]> {
 	let parts = cache.get(id);
-	if (!parts) cache.set(id, parts = agentFileParts(id));
+	if (!parts) cache.set(id, parts = agentFileParts(id, rowsTool));
 	return parts;
 }
 
@@ -133,16 +134,17 @@ function cached(id: string, cache: Map<string, Promise<AgentUserContent[]>>): Pr
  * Reads one media file for a model.
  *
  * @param id - Media file id.
+ * @param rowsTool - Whether the run offers `read_attached_rows`, so a spreadsheet's note can point to it.
  * @returns The parts the model reads, or a note when it cannot be read.
  */
-async function agentFileParts(id: string): Promise<AgentUserContent[]> {
+async function agentFileParts(id: string, rowsTool: boolean): Promise<AgentUserContent[]> {
 	const file = await app().media.file(id);
 	const missing: AgentUserContent[] = [{ type: 'input_text', text: `(An attached file, ${file?.name ?? id}, can no longer be shown.)` }];
 	if (!file) return missing;
 	try {
 		if (MODEL_IMAGE_TYPES.has(file.mimeType ?? '')) return [await imagePart(file)];
 		if (!MODEL_DOCUMENT_TYPES.has(file.mimeType ?? '')) return missing;
-		const rows = SPREADSHEET_TYPES.has(file.mimeType ?? '') ? ' Call read_attached_rows with this id to read any of its rows.' : '';
+		const rows = rowsTool && SPREADSHEET_TYPES.has(file.mimeType ?? '') ? ' Call read_attached_rows with this id to read any of its rows.' : '';
 		return [{ type: 'input_text', text: `Attached file ${file.name} (id ${id}).${rows}` }, { type: 'input_file', file: { id: await providerFileId(file) } }];
 	} catch (error) {
 		app().log.warn({ action: 'agent-file:unreadable', mediaFileId: id, err: error }, 'An attached file could not be read for the model.');

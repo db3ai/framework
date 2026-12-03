@@ -42,6 +42,12 @@ describe('reading spreadsheet rows', () => {
 		] });
 	});
 
+	it('keeps a last record of one empty quoted field', async () => {
+		const file = await store('q.csv', 'text/csv', 'header\n""');
+		expect(await app.media.readRows(file, { count: 1 })).toMatchObject({ rows: [{ row: 1, cells: ['header'] }], more: true });
+		expect((await app.media.readRows(file, { from: 2, count: 1 })).rows).toEqual([{ row: 2, cells: [''] }]);
+	});
+
 	it('reads TSV', async () => {
 		const file = await store('t.tsv', 'text/tab-separated-values', 'a\tb\n1\t2\n');
 		expect((await app.media.readRows(file, { count: 10 })).rows).toEqual([{ row: 1, cells: ['a', 'b'] }, { row: 2, cells: ['1', '2'] }]);

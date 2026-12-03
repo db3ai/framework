@@ -38,7 +38,7 @@ export async function xlsxRows(stream: Readable, input: MediaRowsInput): Promise
 		let more = false;
 		let next = 1;
 		for await (const element of elements(await open(zip, part(sheetPath)), 'row')) {
-			const number = Number(attribute(element, 'r')) || next;
+			const number = Number(attribute(element.slice(0, element.indexOf('>')), 'r')) || next;
 			next = number + 1;
 			if (number < from) continue;
 			if (rows.length === input.count) { more = true; break; }
@@ -91,12 +91,16 @@ async function text(zip: ZipFile, entry: Entry | null): Promise<string> {
 	return result + decoder.decode();
 }
 
+/** Where the elements read from a stream start. */
+const ROW_START = /<row[\s>/]/g;
+const SHARED_STRING_START = /<si[\s>/]/g;
+
 /**
  * Yields each `<tag …>…</tag>` or `<tag …/>` element of an XML stream in order, holding only
  * the element being read. Stops reading when the caller stops.
  */
-async function* elements(stream: Readable, tag: string): AsyncGenerator<string> {
-	const start = new RegExp(`<${tag}[\\s>/]`, 'g');
+async function* elements(stream: Readable, tag: 'row' | 'si'): AsyncGenerator<string> {
+	const start = tag === 'row' ? ROW_START : SHARED_STRING_START;
 	const close = `</${tag}>`;
 	const decoder = new TextDecoder('utf-8');
 	let buffer = '';
@@ -155,7 +159,8 @@ function columnIndex(reference: string): number | undefined {
 
 /** One attribute's raw value from a tag's attribute text. */
 function attribute(attributes: string, name: string): string {
-	return attributes.match(new RegExp(`(?:^|\\s)${name.replace(':', '\\:')}="([^"]*)"`))?.[1] ?? '';
+	for (const match of attributes.matchAll(/(?:^|\s)([\w:]+)="([^"]*)"/g)) if (match[1] === name) return match[2]!;
+	return '';
 }
 
 /** Turns XML character references back into text. */

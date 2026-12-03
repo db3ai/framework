@@ -19,6 +19,8 @@ export async function delimitedRows(stream: Readable, delimiter: string, input: 
 	let cell = '';
 	let quoted = false;
 	let quoteSeen = false;
+	/** Whether the current record has begun, so a last record of one empty quoted field is kept. */
+	let started = false;
 	let more = false;
 	/** Ends the current row; false once enough rows are kept and one more was found. */
 	const endRow = (): boolean => {
@@ -29,15 +31,16 @@ export async function delimitedRows(stream: Readable, delimiter: string, input: 
 			rows.push({ row, cells });
 		}
 		cells = [];
+		started = false;
 		row++;
 		return true;
 	};
 	let pendingReturn = false;
-	let started = false;
+	let first = true;
 	try {
 		reading: for await (const chunk of stream) {
 			let text = decoder.decode(chunk as Buffer, { stream: true });
-			if (!started) { text = text.replace(/^﻿/, ''); started = text.length > 0; }
+			if (first && text) { text = text.replace(/^\uFEFF/, ''); first = false; }
 			for (const character of text) {
 				if (pendingReturn) {
 					pendingReturn = false;
@@ -51,16 +54,18 @@ export async function delimitedRows(stream: Readable, delimiter: string, input: 
 					} else if (character === '"') { quoteSeen = true; continue; }
 					else { cell += character; continue; }
 				}
-				if (character === '"' && cell === '') quoted = true;
-				else if (character === delimiter) { cells.push(cell); cell = ''; }
-				else if (character === '\n' || character === '\r') {
+				if (character === '\n' || character === '\r') {
 					pendingReturn = character === '\r';
 					if (!endRow()) break reading;
+					continue;
 				}
+				started = true;
+				if (character === '"' && cell === '') quoted = true;
+				else if (character === delimiter) { cells.push(cell); cell = ''; }
 				else cell += character;
 			}
 		}
-		if (!more && (cell !== '' || cells.length)) endRow();
+		if (!more && started) endRow();
 	} finally {
 		stream.destroy();
 	}

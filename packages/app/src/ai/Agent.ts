@@ -159,6 +159,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected readonly serviceTier: AIServiceTier = 'default';
 	private currentInput: AgentRunInputPayload | null = null;
 	#recorder: AgentStreamRecorder | undefined;
+	/** Files attached in the conversation, which `read_attached_rows` may read; null when the run started without any, so it has no such tool. */
+	#attachedFiles: Set<string> | null = null;
 
 	/**
 	 * Creates a persisted agent runtime for the supplied app context.
@@ -831,6 +833,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const family = this.pastConversations > 0 ? this.conversationFamily() : null;
 		const memory = this.memoryScope();
 		const attached = attachedFileIds(previousMessages, files);
+		this.#attachedFiles = attached.size ? attached : null;
 		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : []];
 		const sections = [await this.instructions()];
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
@@ -2112,7 +2115,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				contentJson: null,
 				metadata: { eventType: 'steering', traceId: state.traceId, ...steering.files?.length ? { files: steering.files } : {} },
 			});
-			steered.push({ at: modelData.input.length, item: (await resolveAgentFiles([userInputMessage(agentUserContent(steering.message, steering.files))]))[0]! });
+			for (const id of steering.files ?? []) this.#attachedFiles?.add(id);
+			steered.push({ at: modelData.input.length, item: (await resolveAgentFiles([userInputMessage(agentUserContent(steering.message, steering.files))], undefined, this.#attachedFiles !== null))[0]! });
 		}
 		if (taken.length) await this.onSteered(taken);
 		if (!steered.length) return modelData;

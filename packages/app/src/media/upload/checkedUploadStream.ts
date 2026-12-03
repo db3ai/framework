@@ -16,25 +16,21 @@ import { matchesUploadSignature, UPLOAD_SIGNATURE_BYTES, type MediaUploadType } 
  * @returns The same bytes, checked as they pass.
  */
 export async function checkedUploadStream(source: Readable, type: MediaUploadType, maxBytes: number, label: string): Promise<Readable> {
-	const chunks = source[Symbol.asyncIterator]();
-	const head: Buffer[] = [];
-	let headLength = 0;
-	while (headLength < UPLOAD_SIGNATURE_BYTES) {
-		const next = await chunks.next();
-		if (next.done) break;
-		const chunk = Buffer.from(next.value);
-		head.push(chunk);
-		headLength += chunk.length;
-	}
-	const start = Buffer.concat(head);
-	if (!start.length) throw new MediaUploadError(`${label} is empty.`);
-	if (!matchesUploadSignature(type, start)) {
-		await chunks.return?.();
-		throw new MediaUploadError(`${label} is not a ${type.label} file.`);
-	}
+	const checked = checkedChunks(source, type, maxBytes, label);
+	// The first chunk is yielded only once the signature matched, so a wrong file is refused here.
+	const first = await checked.next();
+	return Readable.from((async function* () {
+		if (!first.done) yield first.value;
+		yield* checked;
+	})(), { objectMode: false });
+}
+
+/** The upload's chunks: the signature checked first, then every chunk counted and, for text, decoded. */
+async function* checkedChunks(source: Readable, type: MediaUploadType, maxBytes: number, label: string): AsyncGenerator<Buffer> {
 	const decoder = type.signature === 'text' ? new TextDecoder('utf-8', { fatal: true }) : null;
+	let head: Buffer | null = Buffer.alloc(0);
 	let received = 0;
-	/** Passes each chunk on after counting it and, for text, decoding it. */
+	/** Counts and checks one chunk before it is passed on. */
 	const check = (chunk: Buffer) => {
 		received += chunk.length;
 		if (received > maxBytes) throw new MediaUploadError(`${label} is larger than ${formatBytes(maxBytes)}.`);
@@ -44,13 +40,28 @@ export async function checkedUploadStream(source: Readable, type: MediaUploadTyp
 		}
 		return chunk;
 	};
-	return Readable.from((async function* () {
-		yield check(start);
-		for (let next = await chunks.next(); !next.done; next = await chunks.next()) yield check(Buffer.from(next.value));
+	try {
+		for await (const value of source) {
+			const chunk = Buffer.from(value as Uint8Array);
+			if (!head) { yield check(chunk); continue; }
+			head = Buffer.concat([head, chunk]);
+			if (head.length < UPLOAD_SIGNATURE_BYTES) continue;
+			if (!matchesUploadSignature(type, head)) throw new MediaUploadError(`${label} is not a ${type.label} file.`);
+			const start = head;
+			head = null;
+			yield check(start);
+		}
+		if (head) {
+			if (!head.length) throw new MediaUploadError(`${label} is empty.`);
+			if (!matchesUploadSignature(type, head)) throw new MediaUploadError(`${label} is not a ${type.label} file.`);
+			yield check(head);
+		}
 		if (decoder) {
 			try { decoder.decode(); } catch (error) { throw new MediaUploadError(`${label} is not UTF-8 text.`, { cause: error }); }
 		}
-	})(), { objectMode: false });
+	} finally {
+		source.destroy();
+	}
 }
 
 /** A byte count as people read it, such as "20 MB". */
