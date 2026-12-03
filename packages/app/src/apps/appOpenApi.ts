@@ -1,3 +1,4 @@
+import { mediaUploadAccept } from '../media/upload/mediaUploadTypes';
 import { APP_ROUTE_RISKS, type AppRouteRisk } from './contracts';
 import { inputJsonSchema, routeParams, type AppRouteEntry, type AppTool } from './appTools';
 
@@ -50,6 +51,7 @@ export function appOpenApi(entries: readonly AppRouteEntry[], options: AppOpenAp
 			...(route.risk ? { 'x-db3-risk': route.risk } : {}),
 			...(tools.has(route) ? { 'x-db3-tool': tools.get(route) } : {}),
 			...(parameters.length ? { parameters } : {}),
+			...(route.upload ? { parameters: [...parameters, { name: 'x-file-name', in: 'header', required: true, description: 'File name, URI-encoded; its extension decides the kind.', schema: { type: 'string' } }], requestBody: { required: true, description: `One file of at most ${route.upload.maxBytes} bytes: ${mediaUploadAccept(route.upload.types)}`, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } } } : {}),
 			...(route.input?.body ? { requestBody: { required: true, content: { 'application/json': { schema: inputJsonSchema(route.input.body) } } } } : {}),
 			responses: { [String(route.status ?? 200)]: { description: 'Done' }, default: { $ref: '#/components/responses/Error' } },
 		};

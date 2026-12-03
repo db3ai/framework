@@ -6,3 +6,5 @@ export * from './MediaItem';
 export * from './MediaLibrary';
 export * from './MediaManager';
 export * from './types';
+export * from './upload';
+export * from './rows';

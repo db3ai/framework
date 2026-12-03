@@ -408,6 +408,44 @@ registerAppMcp(server, application.apps, {
   messages come back as tool errors the agent can read. Tools are fixed when it is
   registered; register it after the apps it serves have booted.
 
+### Upload routes: one way files come in
+
+A route with `upload` takes one file instead of JSON. Every upload in a db3 app
+goes through it, so each file is checked the same way and stored in
+[media](../media/README.md) with a ULID.
+
+```ts
+import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES } from '@db3.ai/app/media';
+
+{
+	method: 'POST', path: '/teams/:team/files', status: 201,
+	upload: {
+		types: [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES],
+		maxBytes: 20 * 1024 * 1024,
+		folderPath: '/Attachments',
+		library: async ({ service, actor, params }) => service.teamLibrary(actor.id, params.team!),
+	},
+	handle: ({ file }) => ({ id: file!.id, name: file!.name, mimeType: file!.mimeType }),
+}
+```
+
+The browser sends the file itself as the body, with
+`content-type: application/octet-stream` and the name, URI-encoded, in `x-file-name`:
+
+```ts
+await fetch(`/api/apps/notes/teams/${team}/files`, { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) } });
+```
+
+The router signs the caller in and calls `library` before reading any of the
+body; throw `AppRouteError` there to refuse. The body then streams through
+`app.media.storeUpload`, so it is never held in memory: the extension must be one
+of `types`, the first bytes must match it, the file may not pass `maxBytes`, text
+must be UTF-8, and images are decoded and written again. A refused file answers
+400 with `{ message }`, such as `Quote.pdf is not a PDF file.`, and leaves nothing
+stored. `handle` runs after with the stored file as `file`. Upload routes are
+documented in OpenAPI with a binary body and are never offered as AI tools. Other
+routes refuse an `application/octet-stream` body.
+
 To record who changed what, wrap the routes before the app returns them: the
 wrapper sees every HTTP and MCP call, with the actor the main app passed.
 

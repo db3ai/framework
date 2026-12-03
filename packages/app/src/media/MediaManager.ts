@@ -9,7 +9,9 @@ import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, ty
 import { MediaFile } from './MediaFile';
 import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
-import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
+import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError } from './upload';
 
 type MediaFileWriter = (
 	disk: StorageDisk,
@@ -190,6 +192,22 @@ export class MediaManager {
 		const path = requiredString(file.path, 'Managed file path is required.');
 
 		return this.storage.disk(diskName).readStream(path);
+	}
+
+	/**
+	 * Reads some rows of a CSV, TSV or Excel (.xlsx) file, streaming it and stopping once they
+	 * are found, so any part of a large spreadsheet can be read without loading it.
+	 *
+	 * @param fileOrId - Managed file row or ULID.
+	 * @param input - Sheet, first row and row count.
+	 * @returns The rows, the workbook's sheet names and whether more rows follow.
+	 */
+	async readRows(fileOrId: MediaFile | string, input: MediaRowsInput): Promise<MediaRows> {
+		const file = await this.#resolveFile(fileOrId);
+		const delimiter = { 'text/csv': ',', 'text/tab-separated-values': '\t' }[file.mimeType ?? ''];
+		if (delimiter) return delimitedRows(await this.readFileStream(file), delimiter, input);
+		if (file.mimeType === MEDIA_UPLOAD_TYPES.xlsx.mimeType) return xlsxRows(await this.readFileStream(file), input);
+		throw new Error(`${file.name ?? file.id} is not a CSV, TSV or Excel workbook.`);
 	}
 
 	/**
@@ -511,6 +529,39 @@ export class MediaManager {
 			source.unpipe(reconstructed);
 			source.destroy();
 			reconstructed.destroy();
+		}
+	}
+
+	/**
+	 * Stores a file someone uploaded, streaming it to storage. This is the one way untrusted
+	 * uploads enter media: the name's extension must be one of `types`, the first bytes must
+	 * match that kind, the file may not exceed `maxBytes`, text must be UTF-8, and images are
+	 * decoded and written again. The stored MIME type comes from the kind, never from the sender.
+	 *
+	 * @param input - The upload stream, its name, the accepted kinds and where it goes.
+	 * @returns Stored file and browser item rows.
+	 * @throws MediaUploadError with a message for the uploader when the file is refused.
+	 */
+	async storeUpload(input: MediaStoreUploadInput): Promise<MediaStoredVisibleFile> {
+		const name = input.name.replace(/[\\/\x00-\x1f]/g, '').trim().slice(0, 160);
+		const type = mediaUploadType(name, input.types);
+		if (!type) {
+			input.stream.destroy();
+			throw new MediaUploadError(`Attach a ${[...new Set(input.types.map(item => MEDIA_UPLOAD_TYPES[item].label))].join(', ')} file.`);
+		}
+		const stream = await checkedUploadStream(input.stream, type, input.maxBytes, name);
+		/** Storage wraps stream failures in its own errors; the check's own reason is the one to give. */
+		let refused: MediaUploadError | null = null;
+		stream.once('error', error => { if (error instanceof MediaUploadError) refused = error; });
+		const placement = { library: input.library, name, source: input.source ?? 'upload', folderPath: input.folderPath ?? '/', meta: input.meta ?? null };
+		try {
+			return type.image
+				? await this.storeReconstructedVisibleImageStream({ ...placement, stream, mimeType: type.mimeType })
+				: await this.storeVisibleFileStream({ ...placement, stream, mimeType: type.mimeType });
+		} catch (error) {
+			if (refused) throw refused;
+			if (error instanceof ImageReconstructionError) throw new MediaUploadError(`${name} could not be read as a ${type.label} image.`, { cause: error });
+			throw error;
 		}
 	}
 

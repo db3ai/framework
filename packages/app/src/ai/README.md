@@ -67,14 +67,29 @@ returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
 supplying its ID with matching user, scope and agent identity.
 
-### Show an agent images
+### Show an agent files
 
-`input(message, images)` takes up to eight media file ids and shows the model
-those images with the message. Check the caller may read each file first; the
-agent does not. PNG, JPEG, WebP and GIF are scaled to 1600 px WebP; other types
-are refused before the run starts. The ids are saved on the user message,
-replayed in later turns and returned as `images` by `agentConversationTimeline()`.
-A file deleted later becomes a short note, so the conversation keeps working.
+`input(message, files)` takes up to eight media file ids and gives the model those
+files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown and text.
+Store them through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in)
+first (`AGENT_FILE_TYPES` lists the kinds), then check the caller may read each
+file; the agent does not. Other types are refused before the run starts.
+
+- Images are scaled to 1600 px WebP and shown as pictures.
+- Documents are uploaded to the OpenAI account once, streamed from storage, and
+  sent by file id. The id is kept in the media file's `meta.aiFiles` for that
+  account, so later turns do not upload again. OpenAI reads PDFs as text and page
+  images, Word as text, and the first 1,000 rows of each sheet with a summary.
+  A run that sends a document uses only the OpenAI provider, which holds the file.
+- When files are attached, the agent also gets `read_attached_rows`, which reads
+  any rows of an attached CSV, TSV or `.xlsx` through `app().media.readRows()`,
+  so it can look past the first 1,000. Set `attachedRowsPerRead` (200 by default)
+  for the most rows one call returns. It reads only files attached in the
+  conversation.
+
+The ids are saved on the user message as `files`, replayed in later turns and
+returned as `files` by `agentConversationTimeline()`. A file deleted later
+becomes a short note, so the conversation keeps working.
 
 Agents default to a maximum of eight model turns per run. Override the protected
 `maxTurns` property with a number to change that limit, or with `null` to allow
@@ -294,8 +309,8 @@ validated and patches applied by the framework. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
 
-`app().ai.conversations.steer({ conversationId, message, images?, idempotencyKey })`
-adds an authorized message, with optional media image ids, to a running turn before its next model call. It returns
+`app().ai.conversations.steer({ conversationId, message, files?, idempotencyKey })`
+adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
 ## Past conversations and memory
