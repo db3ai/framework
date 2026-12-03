@@ -72,7 +72,7 @@ supplying its ID with matching user, scope and agent identity.
 `input(message, files)` takes up to eight media file ids and gives the model those
 files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown and text.
 Store them through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in)
-first (`AGENT_FILE_TYPES` lists the kinds), then check the caller may read each
+first (`AGENT_FILE_TYPES` lists the kinds, exported from `@db3.ai/app/ai`), then check the caller may read each
 file; the agent does not. Other types are refused before the run starts.
 
 - Images are scaled to 1600 px WebP and shown as pictures.
