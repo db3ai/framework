@@ -9,7 +9,7 @@ import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, ty
 import { MediaFile } from './MediaFile';
 import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
-import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
 import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
 import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError } from './upload';
 
@@ -566,6 +566,67 @@ export class MediaManager {
 	}
 
 	/**
+	 * Stores new bytes for a browser file, keeping the earlier versions. The item keeps its id
+	 * and path and points at the new file, so links to the item show the latest version and
+	 * links to a version's file id keep showing that version.
+	 *
+	 * Two writers at once both store a version; the later save is the current one. Nothing is
+	 * lost, so no transaction is needed.
+	 *
+	 * @param input - The file item, the new bytes and their details.
+	 * @returns The library, the new version and the item.
+	 *
+	 * @example
+	 * const { file } = await app.media.storeVersion({ item, stream: Readable.from(markdown) });
+	 */
+	async storeVersion(input: MediaStoreVersionInput): Promise<MediaStoredVisibleFile> {
+		const item = await this.#resolveItem(input.item);
+		if (item.type !== MEDIA_ITEM_TYPE.file || !item.file?.id) throw new Error(`Media item "${item.id}" is not a file.`);
+		const library = await this.#resolveLibrary(item.library.stringIdOrFail());
+		const previous = await this.#resolveFile(item.file.stringIdOrFail());
+		const file = await this.storeFileStream({
+			library,
+			stream: input.stream,
+			name: input.name ?? previous.name,
+			mimeType: input.mimeType ?? previous.mimeType,
+			source: input.source ?? previous.source,
+			meta: input.meta ?? null,
+		});
+		await MediaFile.where('id', file.id).patch({ item: item.id });
+		if (!previous.item) await MediaFile.where('id', previous.id).patch({ item: item.id });
+		await MediaItem.where('id', item.id).patch({ file: file.id, updatedAt: new Date() });
+		return { library, file: (await MediaFile.find(file.id!))!, item: (await MediaItem.find(item.id!))! };
+	}
+
+	/**
+	 * A browser file's versions, newest first. The first version is included even before a
+	 * second one was stored.
+	 *
+	 * @param itemOrId - Browser file item or id.
+	 */
+	async versions(itemOrId: MediaItem | string): Promise<MediaFile[]> {
+		const item = await this.#resolveItem(itemOrId);
+		const files = await MediaFile.where('item', item.id).orderBy('id', 'desc').all();
+		const current = item.file ? item.file.stringIdOrFail() : null;
+		if (current && !files.some(file => file.id === current)) files.unshift(await this.#resolveFile(current));
+		return files;
+	}
+
+	/**
+	 * Permanently deletes a browser file, every version of it and their stored bytes.
+	 *
+	 * @param itemOrId - Browser file item or id.
+	 */
+	async deleteItem(itemOrId: MediaItem | string): Promise<void> {
+		const item = await this.#resolveItem(itemOrId);
+		if (item.type !== MEDIA_ITEM_TYPE.file) throw new Error(`Media item "${item.id}" is not a file.`);
+		// The current version goes last: deleting it removes the item through its foreign key.
+		const current = item.file ? item.file.stringIdOrFail() : null;
+		const versions = (await this.versions(item)).sort((a, b) => Number(a.id === current) - Number(b.id === current));
+		for (const file of versions) await this.deleteFile(file);
+	}
+
+	/**
 	 * Writes one managed file through the supplied storage operation.
 	 *
 	 * @param input - Shared managed-file metadata and storage options.
@@ -644,6 +705,14 @@ export class MediaManager {
 		}
 
 		return library;
+	}
+
+	/** Resolves a browser item row from a row or id. */
+	async #resolveItem(itemOrId: MediaItem | string): Promise<MediaItem> {
+		if (itemOrId instanceof MediaItem) return itemOrId;
+		const item = await MediaItem.find(itemOrId);
+		if (!item) throw new Error(`Media item "${itemOrId}" was not found.`);
+		return item;
 	}
 
 	/**

@@ -338,6 +338,40 @@ Notes are listed in its instructions and changed with `memory_save`,
 People edit the same notes through `listMemories`, `saveMemory` and
 `deleteMemory`. Register `AiMemory` in your models and generate a migration.
 
+## Showing people what an agent made
+
+An agent shows people things by linking them in its reply:
+`[the booking flow](view:file/01J…)`. A view is a kind and an id, written and
+read by `viewLink()` and `parseViewLink()` from `@db3.ai/app/views`, which is
+safe to import in the browser. The chat turns these links into buttons that
+open a viewer beside it; the agent never pastes the content again.
+
+Return kinds from `views()` to turn this on. Each `AgentViewKind` adds a
+section to the instructions and its own tools, and knows nothing about chat or
+the other kinds. The framework provides one, `fileViewKind`:
+
+```ts
+protected override views(): AgentViewKind[] {
+	return [fileViewKind({
+		library: () => app().media.libraryFor({ scopeType: 'project', scopeId: this.projectId }),
+		changed: async item => broadcastFileChanged(this.projectId, item),
+	})];
+}
+```
+
+It gives `file_write`, `file_read`, `file_list` and `file_delete` over a media
+library: Markdown plans, single-page HTML prototypes, Mermaid (`.mmd`) or SVG
+diagrams, CSV tables, JSON and text. Writing a path that exists stores a new
+[version](../media/README.md#versions), so links keep working. The newest 40
+files and their links are listed in the instructions; files people uploaded to
+the same library are listed too. Send the files with a
+[download route](../apps/README.md#download-routes-one-way-files-go-out).
+
+Other kinds, such as a preview of a website, a todo list or a connected
+inbox, implement `AgentViewKind` the same way. The browser half is a
+`ViewKind` from `@db3.ai/console`: `MarkdownView` renders the links,
+`ViewPanel` shows the open view, and `fileViewKind({ url })` shows files.
+
 ## Images, embeddings and structured output
 
 - `generateImage(input, { store })` returns image bytes and an optional app-owned

@@ -15,6 +15,8 @@ import { agentMarkdownWithCitations, normalizedAgentCitations, type AgentCitatio
 import { app } from '../server/appContext';
 import { agentFileIds, agentUserContent, assertAgentFiles, attachedFileIds, resolveAgentFiles, savedAgentFiles, sendsProviderFiles, type AgentUserContent } from './agentFiles';
 import { attachedRowsTool } from './attachedRowsTool';
+import { viewInstructions } from './agentViews';
+import type { AgentViewKind } from './contracts/AgentViewKind';
 import { AiConversation } from './AiConversation';
 import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolState } from './AiMessage';
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
@@ -696,6 +698,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		return { scope: this.scopeId(), user: this.userId() || null, agents: this.conversationAgentNames(), metadata: this.conversationMetadata() };
 	}
 
+	/**
+	 * Kinds of things this agent can show people by linking them in its reply, such as
+	 * {@link fileViewKind}. Each adds its tools and a section of the instructions.
+	 */
+	protected views(): AgentViewKind[] { return []; }
+
 	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
 	protected memoryScope(): string | null { return null; }
 
@@ -834,8 +842,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const memory = this.memoryScope();
 		const attached = attachedFileIds(previousMessages, files);
 		this.#attachedFiles = attached.size ? attached : null;
-		const tools = [...this.tools(), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : []];
+		const views = this.views();
+		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : []];
 		const sections = [await this.instructions()];
+		if (views.length) sections.push(await viewInstructions(views));
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
 		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
 

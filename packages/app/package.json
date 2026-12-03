@@ -88,6 +88,7 @@
 		"./ssr/vite": "./src/ssr/vite/index.ts",
 		"./storage": "./src/storage/index.ts",
 		"./validation": "./src/validation/index.ts",
+		"./views": "./src/views/index.ts",
 		"./websocket": "./src/websocket/index.ts",
 		"./websocket/fastify": "./src/websocket/fastify.ts",
 		"./websocket/client": "./src/websocket/client/index.ts",

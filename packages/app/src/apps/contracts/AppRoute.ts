@@ -39,6 +39,21 @@ export interface AppRouteUpload<TService = unknown> {
 }
 
 /**
+ * A route that sends one file from framework media. Its path names the file as `:file`: a file
+ * item's id sends the latest version, a version's own id sends that version. The router signs
+ * the caller in, asks `library` which library the file must be in (refuse there to deny access),
+ * then streams the bytes with headers that keep the file from running as the app: HTML and SVG
+ * run only in a sandbox with no access to the app's pages or cookies, everything else not at all.
+ *
+ * `?about` answers JSON instead: `{ id, name, mimeType, size, version, versions }`, versions
+ * newest first. `?download` asks the browser to save the file.
+ */
+export interface AppRouteDownload<TService = unknown> {
+	/** Media library the file must be in. Throw AppRouteError to refuse. */
+	library(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
+}
+
+/**
  * What a route accepts. Each schema checks the request before `handle` runs, so a bad call is
  * refused with 400 and the reason, and the same schema becomes the route's documented input and
  * its AI tool's arguments.
@@ -71,5 +86,8 @@ export interface AppRoute<TService = unknown> {
 	secretInput?: boolean;
 	/** The route takes one uploaded file instead of a JSON body. See {@link AppRouteUpload}. */
 	upload?: AppRouteUpload<TService>;
-	handle(context: AppRouteContext<TService>): unknown | Promise<unknown>;
+	/** The route sends one media file; it needs no `handle`. See {@link AppRouteDownload}. */
+	download?: AppRouteDownload<TService>;
+	/** Answers the request; every route has one except a `download` route. */
+	handle?(context: AppRouteContext<TService>): unknown | Promise<unknown>;
 }

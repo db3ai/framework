@@ -170,6 +170,29 @@ export interface MediaStoreUploadInput {
 }
 
 /**
+ * Input for {@link MediaManager.storeVersion}: new bytes for an existing browser file.
+ */
+export interface MediaStoreVersionInput {
+	/** The browser file item, or its id. */
+	item: MediaItem | string;
+
+	/** The new version's bytes. */
+	stream: Readable;
+
+	/** Display name; defaults to the current version's. */
+	name?: string | null;
+
+	/** MIME type; defaults to the current version's. */
+	mimeType?: string | null;
+
+	/** App-owned source label; defaults to the current version's. */
+	source?: string | null;
+
+	/** App-owned metadata for this version. */
+	meta?: Record<string, unknown> | null;
+}
+
+/**
  * Result returned after a file is written and placed in the browser tree.
  */
 export interface MediaStoredVisibleFile {
