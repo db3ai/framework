@@ -3109,7 +3109,37 @@ function withSavedImages(messages: AiMessage[], seenToolCallIds: Set<string>, un
 		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentImages(message.metadata) : undefined;
 		return attached ? converted.map(item => userInputMessage(agentUserContent(String((item as { content?: unknown }).content ?? ''), attached))) : converted;
 	});
-	return limit === undefined ? items : items.slice(-limit);
+	return limit === undefined ? items : withoutOrphanedToolResults(items.slice(-limit));
+}
+
+/** Input item types that open a tool call. */
+const TOOL_CALL_ITEM_TYPES = new Set(['function_call', 'shell_call', 'apply_patch_call']);
+
+/** Input item types that answer a tool call by its call id. */
+const TOOL_RESULT_ITEM_TYPES = new Set(['function_call_result', 'shell_call_output', 'apply_patch_call_output']);
+
+/**
+ * Drops tool results whose call fell outside the replay window.
+ *
+ * The window keeps the most recent items, so its cut can land between a call
+ * and its result (or between parallel calls and their results). The provider
+ * rejects a result without its call ("No tool call found for function call
+ * output"), so a result is kept only when its call is also in the window.
+ *
+ * @param items - Most recent replay items in conversation order.
+ * @returns Items with every tool result preceded by its call.
+ */
+function withoutOrphanedToolResults(items: AgentInputItem[]): AgentInputItem[] {
+	const calls = new Set<string>();
+
+	return items.filter(item => {
+		const record = item as { type?: unknown; callId?: unknown };
+		const type = typeof record.type === 'string' ? record.type : '';
+		const callId = typeof record.callId === 'string' ? record.callId : '';
+
+		if (TOOL_CALL_ITEM_TYPES.has(type)) calls.add(callId);
+		return !TOOL_RESULT_ITEM_TYPES.has(type) || calls.has(callId);
+	});
 }
 
 /**

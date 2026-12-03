@@ -656,8 +656,8 @@ and transient errors terminate that request's stream with typed diagnostics.
 ### Queued tool continuation
 
 A queued retry restores the current run's persisted tools and results after its
-original task input. The earlier-conversation history limit does not truncate
-that run's research. Completed tools are supplied as history, not executed again.
+original task input. The earlier-conversation history limit (`maxPreviousMessages`)
+does not truncate that run's research, and never keeps a tool result without its call. Completed tools are supplied as history, not executed again.
 Applications can override `recoverQueuedToolCall(message, rootRequest)` to resolve
 an interrupted tool against a durable operation and return its final tool result.
 The runtime persists that result under the original call id before contacting the
