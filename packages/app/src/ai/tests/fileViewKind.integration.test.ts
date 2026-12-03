@@ -94,6 +94,13 @@ describe('file view kind', () => {
 		expect(changes.at(-1)).toEqual({ path: '/prototypes/booking.html', deleted: true });
 	});
 
+	it('reads characters that span the storage stream\'s chunks whole', async () => {
+		// Storage streams 64 KiB at a time, so the 3-byte euro sign lands across the first boundary.
+		const content = `${'a'.repeat(65_535)}€ and € again`;
+		await call('file_write', { path: 'notes/prices.md', content });
+		expect((await call('file_read', { file: 'notes/prices.md', version: null })).text).toBe(content);
+	});
+
 	it('refuses paths outside the files and kinds it cannot show', async () => {
 		for (const path of ['../secret.md', 'notes.exe', 'folder/']) expect(await call('file_write', { path, content: 'x' })).toHaveProperty('error');
 		expect(await call('file_read', { file: 'missing.md', version: null })).toHaveProperty('error');

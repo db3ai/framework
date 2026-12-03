@@ -30,4 +30,6 @@ AI README). Three pieces show them, and none knows about the others' data:
 HTML prototypes and SVG in a sandboxed frame, Mermaid diagrams (Mermaid loads
 only when one is shown), images, CSV tables and text, with versions, Download
 and Open in new tab. Other types are offered as a download. At most 2 MB of a
-text file is read into the page.
+text file is read into the page. A link to an older version opens on that
+version; Latest shows the newest. To build your own file screen, `useFileView(view, url)`
+gives the same state (details, versions, chosen version, text) without the UI.

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSSRApp, h } from 'vue';
+import { createSSRApp, effectScope, h, nextTick, ref } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import type { ViewRef } from '@db3.ai/app/views';
 import { markdownNodes } from '../views/markdownNodes';
 import { csvRows } from '../views/file/csvRows';
 import { fileRenderer } from '../views/file/fileRenderer';
+import { useFileView } from '../views/file/useFileView';
 
 /** Renders Markdown nodes to HTML the way a page would show them. */
 async function html(text: string, open?: (view: ViewRef) => void): Promise<string> {
@@ -33,5 +34,47 @@ describe('file viewer', () => {
 		expect(csvRows('name,note\r\nAda,"says ""hi"", twice"\nBob,"two\nlines"\n')).toEqual([['name', 'note'], ['Ada', 'says "hi", twice'], ['Bob', 'two\nlines']]);
 		expect(csvRows('a\nb\nc\n', 2)).toEqual([['a'], ['b']]);
 		expect(csvRows('a\tb', 10, '\t')).toEqual([['a', 'b']]);
+	});
+});
+
+describe('useFileView', () => {
+	const versions = [{ id: 'v2', createdAt: null }, { id: 'v1', createdAt: null }];
+	/** A download route serving one Markdown item with two versions. */
+	function serve() {
+		const requests: string[] = [];
+		vi.stubGlobal('fetch', vi.fn(async (address: string) => {
+			requests.push(address);
+			if (address.endsWith('?about')) return Response.json({ id: 'item', name: 'plan.md', mimeType: 'text/markdown', size: 3, version: 'v2', versions });
+			return new Response(`text of ${address.split('/').at(-1)}`);
+		}));
+		return requests;
+	}
+	/** Lets the reads in flight finish. */
+	const settle = async () => { for (let index = 0; index < 5; index++) { await new Promise(resolve => setTimeout(resolve)); await nextTick(); } };
+
+	it('opens a link to an older version on that version, and Latest shows the newest', async () => {
+		const requests = serve();
+		const scope = effectScope();
+		const file = scope.run(() => useFileView(ref({ kind: 'file', id: 'item', version: 'v1' }), id => `/files/${id}`))!;
+		await settle();
+		expect(file.version.value).toBe('v1');
+		expect(file.text.value).toBe('text of v1');
+		file.version.value = '';
+		await settle();
+		expect(file.source.value).toBe('/files/item');
+		expect(file.text.value).toBe('text of item');
+		expect(requests).toEqual(['/files/v1?about', '/files/v1', '/files/item']);
+		scope.stop();
+		vi.unstubAllGlobals();
+	});
+
+	it('says when the file is gone', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
+		const scope = effectScope();
+		const file = scope.run(() => useFileView(ref({ kind: 'file', id: 'item' }), id => `/files/${id}`))!;
+		await settle();
+		expect(file.error.value).toBe('This file is no longer available.');
+		scope.stop();
+		vi.unstubAllGlobals();
 	});
 });

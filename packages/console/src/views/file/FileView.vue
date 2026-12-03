@@ -1,62 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, toRef } from 'vue';
 import type { ViewRef } from '@db3.ai/app/views';
 import MarkdownView from '../MarkdownView.vue';
-import { csvRows } from './csvRows';
-import { fileRenderer } from './fileRenderer';
-import { mermaidSvg } from './mermaidSvg';
-import { readText } from './readText';
+import { useFileView } from './useFileView';
 import { useViewPanelTools } from '../viewPanelTools';
-
-/** What a download route answers for `?about`. */
-interface FileAbout { id: string; name: string; mimeType: string; size: number; version: string; versions: { id: string; createdAt: string | null }[] }
 
 /** One file: its versions, Download, Open in new tab, and the renderer its type needs. */
 const props = defineProps<{ view: ViewRef; url: (id: string) => string; viewIcon?: (kind: string) => string | undefined }>();
 const emit = defineEmits<{ title: [title: string]; 'open-view': [view: ViewRef] }>();
 
 const tools = useViewPanelTools();
-const about = ref<FileAbout | null>(null);
-const version = ref('');
-const text = ref('');
-const truncated = ref(false);
-const svg = ref('');
-const error = ref('');
-let loading: AbortController | null = null;
-
-const renderer = computed(() => about.value ? fileRenderer(about.value.mimeType) : null);
-const pinned = computed(() => version.value || props.view.version || props.view.id);
-const source = computed(() => props.url(pinned.value));
-const rows = computed(() => renderer.value === 'table' ? csvRows(text.value, 1000, about.value?.mimeType === 'text/tab-separated-values' ? '\t' : ',') : []);
+const { about, version, text, truncated, svg, error, renderer, source, rows } = useFileView(toRef(props, 'view'), id => props.url(id), name => emit('title', name));
 const versionLabel = (index: number, count: number) => index === 0 ? `Latest (v${count})` : `v${count - index}`;
-
-/** Loads the file's details, then the text its renderer needs; a newer view cancels it. */
-async function load() {
-	loading?.abort();
-	const controller = loading = new AbortController();
-	error.value = ''; text.value = ''; svg.value = ''; truncated.value = false;
-	try {
-		if (!about.value || about.value.id !== props.view.id) {
-			const response = await fetch(`${props.url(props.view.version ?? props.view.id)}?about`, { credentials: 'same-origin', signal: controller.signal });
-			if (!response.ok) throw new Error(response.status === 404 ? 'This file is no longer available.' : 'The file could not be loaded.');
-			about.value = await response.json() as FileAbout;
-			version.value = props.view.version ?? '';
-			emit('title', about.value.name);
-		}
-		if (!['markdown', 'diagram', 'table', 'text'].includes(renderer.value!)) return;
-		const read = await readText(source.value, controller.signal);
-		if (controller.signal.aborted) return;
-		text.value = read.text;
-		truncated.value = read.truncated;
-		if (renderer.value === 'diagram') svg.value = await mermaidSvg(read.text);
-	} catch (problem) {
-		if (!controller.signal.aborted) error.value = problem instanceof Error ? problem.message : 'The file could not be loaded.';
-	}
-}
-
-watch(() => `${props.view.id}@${props.view.version ?? ''}`, () => { about.value = null; void load(); }, { immediate: true });
-watch(version, (next, previous) => { if (previous !== undefined && about.value) void load(); });
-onBeforeUnmount(() => loading?.abort());
 
 /** A diagram's SVG in a page of its own, with no scripts. */
 const diagramPage = computed(() => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;display:grid;place-items:center;background:transparent}svg{max-width:100%;height:auto}</style>${svg.value}`);

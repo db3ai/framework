@@ -71,12 +71,14 @@ async function listFiles(library: MediaLibrary, limit: number): Promise<ListedFi
 
 /** Reads a stored file as text, stopping after the read limit. */
 async function readText(file: MediaFile): Promise<{ text: string; truncated: boolean }> {
+	// One decoder for the whole stream, so a character split across chunks stays whole.
+	const decoder = new TextDecoder();
 	let text = '';
 	for await (const chunk of await app().media.readFileStream(file)) {
-		text += String(chunk);
+		text += decoder.decode(chunk as Uint8Array, { stream: true });
 		if (text.length > MAX_READ_CHARACTERS) return { text: text.slice(0, MAX_READ_CHARACTERS), truncated: true };
 	}
-	return { text, truncated: false };
+	return { text: text + decoder.decode(), truncated: false };
 }
 
 /**
