@@ -14,7 +14,7 @@ const WORD_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data
 export const WORD_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
 /** Pages fit narrow screens instead of keeping Word's paper width. */
-const WORD_STYLE = '<style>html,body{margin:0}.docx-wrapper{min-height:100vh;box-sizing:border-box}@media (max-width:760px){.docx-wrapper{padding:12px!important}.docx-wrapper>section.docx{width:auto!important;min-height:0!important;padding:20px!important}}</style>';
+const WORD_STYLE = '<style>html,body{margin:0}.docx-wrapper{min-height:100vh;box-sizing:border-box;background:#e9ebef!important}@media (max-width:760px){.docx-wrapper{padding:12px!important}.docx-wrapper>section.docx{width:auto!important;min-height:0!important;padding:20px!important}}</style>';
 
 /**
  * Reads a file's bytes, refusing one bigger than {@link MAX_WORD_BYTES} as soon as the stream
