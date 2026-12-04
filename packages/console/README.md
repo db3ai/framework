@@ -31,11 +31,48 @@ HTML prototypes in a sandboxed frame, Mermaid and SVG diagrams (Mermaid loads
 only when one is shown), images, CSV tables and text, with versions, Download
 and Open in new tab. Other types are offered as a download. At most 2 MB of a
 text file is read into the page. A link to an older version opens on that
-version; Latest shows the newest. To build your own file screen, `useFileView(view, url)`
-gives the same state (details, versions, chosen version, text) without the UI.
+version; Latest shows the newest. `useFileView(view, url)` gives the details,
+versions and chosen version without the UI.
+
+## Previewing any file
+
+`FilePreview` is the part that shows one file, and knows nothing about where it
+lives. Give it a name, a media type and a URL to read the bytes from, plus a
+Download address; it emits `open-view` for view links in Markdown.
+
+```vue
+<FilePreview :file="{ name: 'plan.md', mimeType: 'text/markdown', url }" :download-url="url + '&download=1'" />
+```
+
+It reads text itself with `fetch`, so the route only has to send the bytes: a
+route that labels everything `application/octet-stream` or `attachment` still
+previews, and how a route frames a file never decides what runs. HTML pages run
+in a `srcdoc` frame with no origin (`sandbox` without `allow-same-origin`) and
+a Content-Security-Policy set before anything the page holds, so a page may run
+its own scripts and load from https but never reach the app or send anything.
+Images load straight from the URL, so it must show them inline.
+`useFilePreview(file)` gives the same state (renderer, text, table rows, SVG)
+without the UI. Studio's file views and the storage browser both use it.
 
 Diagrams open fitted to the panel. People zoom with the header's −, % and +
 buttons (from small screens up; phones pinch), a pinch, or Ctrl/⌘ with the wheel, pan by dragging or scrolling,
 double-click to zoom in, and press Fit (or `0`) to fit again. The SVG is drawn in
 a frame with no scripts that takes no pointer events, so an SVG's own scripts
 never run; `fitZoom`, `zoomAt` and `svgSize` in `file/zoomPan.ts` hold the maths.
+
+## Storage browser
+
+`StorageBrowser` is the one storage browser every db3 app shares: disks first,
+drawn as drives, then the files inside one in getdom.studio's media browser,
+with uploads, new folders, renames, moves, deletes, Download, and opening a
+file in `FilePreview`. It knows nothing about where files live: each disk is
+`{ key, name, files }`, and `files` is a `StorageFiles` (`list`, `change`,
+`upload`, `url`). A disk whose `files` is null can't be opened; choosing it
+selects it so the `inspector` slot can say why. Slots: `drive` (a disk at the
+root), `inspector` (a selected disk), `toolbar` (inside a disk) and `empty`.
+`canAdd` shows a "+ Disk" tile that emits `add`; `listed` reports each folder
+read, for usage.
+
+`StorageScreen` is the console's Storage tab: the app's own disks through
+`consoleStorageFiles(source, disk)`. db3 Cloud passes its own `StorageFiles`
+for a hosted app's disks.

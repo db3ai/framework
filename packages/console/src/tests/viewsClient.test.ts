@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSSRApp, effectScope, h, nextTick, ref } from 'vue';
+import { computed, createSSRApp, effectScope, h, nextTick, ref } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import type { ViewRef } from '@db3.ai/app/views';
 import { markdownNodes } from '../views/markdownNodes';
 import { csvRows } from '../views/file/csvRows';
 import { fileRenderer } from '../views/file/fileRenderer';
 import { useFileView } from '../views/file/useFileView';
+import { useFilePreview } from '../views/file/useFilePreview';
+import { pageDocument } from '../views/file/pageFrame';
 import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
 import { useZoomPan } from '../views/file/useZoomPan';
 
@@ -57,14 +59,18 @@ describe('useFileView', () => {
 	it('opens a link to an older version on that version, and Latest shows the newest', async () => {
 		const requests = serve();
 		const scope = effectScope();
-		const file = scope.run(() => useFileView(ref({ kind: 'file', id: 'item', version: 'v1' }), id => `/files/${id}`))!;
+		const [file, preview] = scope.run(() => {
+			const opened = useFileView(ref({ kind: 'file', id: 'item', version: 'v1' }), id => `/files/${id}`);
+			const shown = computed(() => opened.about.value ? { name: opened.about.value.name, mimeType: opened.about.value.mimeType, url: opened.source.value } : null);
+			return [opened, useFilePreview(shown)] as const;
+		})!;
 		await settle();
 		expect(file.version.value).toBe('v1');
-		expect(file.text.value).toBe('text of v1');
+		expect(preview.text.value).toBe('text of v1');
 		file.version.value = '';
 		await settle();
 		expect(file.source.value).toBe('/files/item');
-		expect(file.text.value).toBe('text of item');
+		expect(preview.text.value).toBe('text of item');
 		expect(requests).toEqual(['/files/v1?about', '/files/v1', '/files/item']);
 		scope.stop();
 		vi.unstubAllGlobals();
@@ -76,6 +82,21 @@ describe('useFileView', () => {
 		const file = scope.run(() => useFileView(ref({ kind: 'file', id: 'item' }), id => `/files/${id}`))!;
 		await settle();
 		expect(file.error.value).toBe('This file is no longer available.');
+		scope.stop();
+		vi.unstubAllGlobals();
+	});
+});
+
+describe('useFilePreview', () => {
+	it('reads a page itself and puts its network policy before anything the page holds', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('<script>fetch("/api/me")</script>', { headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' } })));
+		const scope = effectScope();
+		const preview = scope.run(() => useFilePreview(ref({ name: 'mock.html', mimeType: 'text/html', url: '/storage/file?path=/mock.html' })))!;
+		for (let index = 0; index < 5; index++) { await new Promise(resolve => setTimeout(resolve)); await nextTick(); }
+		expect(preview.renderer.value).toBe('page');
+		const page = pageDocument(preview.text.value);
+		expect(page.startsWith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
+		expect(page.endsWith('<script>fetch("/api/me")</script>')).toBe(true);
 		scope.stop();
 		vi.unstubAllGlobals();
 	});
