@@ -49,8 +49,25 @@ duplicate recipients, then stores in-app content before submitting email for
 each user. A stable notification `key()` deduplicates inbox retries and supplies
 a stable mail-provider idempotency key.
 
-The coordinator does not yet persist a generic per-channel delivery log, resolve
-notification preferences, or discover notification classes automatically.
+## Push, holds and each user's level
+
+Channels are `inApp`, `push` and `mail`. `toPush()` returns `{ title, body, href,
+tag, urgency }` for [web push](../push/README.md) to every device the user turned on.
+
+`holdUntilUnread(channel)` returns seconds: push or email then waits as a delayed
+`NotificationFollowUpJob` and goes out only if the in-app item is still unread,
+so someone already looking at the thing is not pinged. A `subject()` on the
+notification names that thing; opening it calls `app().inApp.readSubject()`.
+
+Each user has a level, saved in `notification_preferences` (install
+`NotificationPreference`): `everything` (default), `important` (push and email
+only when `important()` returns true) or `inApp` (no push or email). In-app items
+are always stored. Read and change it with `app().notifications.level(userId)`
+and `setLevel(userId, level)`.
+
+When the in-app item already exists (a retry with the same `key()`), no second
+push or email is sent. The coordinator does not keep a per-channel delivery log
+or discover notification classes automatically.
 
 ## Error reporting
 

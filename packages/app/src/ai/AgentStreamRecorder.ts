@@ -5,6 +5,7 @@ import { JobRunStoppedError, QueueRetryLaterError, RunnableJob, type QueueableJo
 import { databaseTransactionCommit } from '../db/databaseTransactionCommit';
 import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
+import { endRunAttention, runRequester } from './agentAttention';
 import { AgentConversationReadError } from './AgentConversations';
 import type { AiConversation } from './AiConversation';
 import type { AiMessage } from './AiMessage';
@@ -61,7 +62,7 @@ export class AgentStreamRecorder {
 			const run: stream.AgentRunState = { aiRequestId: id, status, attempt: this.#attempt, startedAt: status === 'running' ? (prior?.run.aiRequestId === id ? prior.run.startedAt : null) ?? new Date().toISOString() : null, completedAt: null, error: null };
 			// A retry keeps its unread steering and receipts; another turn's leftovers were queued as followups.
 			const steering = prior?.run.aiRequestId === id ? { ...prior.steering?.length ? { steering: prior.steering } : {}, ...prior.steered?.length ? { steered: prior.steered } : {} } : {};
-			conversation.streamState = { owner: this.#owner, run, pending: pending.filter(requestId => requestId !== id), attention: prior?.attention, context: prior?.context, contextCheckpoint: prior?.contextCheckpoint, ...steering, activity: { code: status === 'running' ? 'thinking' : 'queued', label: status === 'running' ? 'Thinking…' : 'Queued' } };
+			conversation.streamState = { owner: this.#owner, run, pending: pending.filter(requestId => requestId !== id), attention: prior?.attention, ...prior?.notice?.aiRequestId === id ? { notice: prior.notice } : {}, context: prior?.context, contextCheckpoint: prior?.contextCheckpoint, ...steering, activity: { code: status === 'running' ? 'thinking' : 'queued', label: status === 'running' ? 'Thinking…' : 'Queued' } };
 			this.#claimed = true;
 		}, false);
 		if (status === 'running') {
@@ -160,13 +161,13 @@ export class AgentStreamRecorder {
 		return this.#serialize(() => this.#write(async conversation => {
 			await save?.();
 			const previous = conversation.streamState!;
-			const code = error ? (await app().ai.models.request.findOrFail(this.state.rootAiRequest.id)).errorCode ?? undefined : undefined;
+			const ends = status === 'completed' || status === 'failed' || status === 'blocked';
+			const root = error || ends ? await app().ai.models.request.findOrFail(this.state.rootAiRequest.id) : null;
+			const code = error ? root?.errorCode ?? undefined : undefined;
 			const terminal = ['completed', 'failed', 'cancelled', 'blocked'].includes(status);
 			conversation.streamState = { ...previous, owner: terminal ? null : this.#owner, run: { ...previous.run, status, completedAt: terminal ? new Date().toISOString() : null, error: error ? { code, message: error.slice(0, 512) } : null }, activity: { code: status, label: status === 'waiting' ? 'Waiting to retry' : status.charAt(0).toUpperCase() + status.slice(1) } };
-			if (status === 'completed' || status === 'failed' || status === 'blocked') {
-				const id = `${previous.run.aiRequestId}:${status}`;
-				if (previous.attention?.id !== id) conversation.streamState.attention = { id, kind: status, createdAt: new Date().toISOString(), readBy: [] };
-			}
+			if (ends) endRunAttention(conversation.streamState, previous.run.aiRequestId, status, runRequester(root?.metadata));
+			else if (status === 'cancelled') delete conversation.streamState.notice;
 			// Messages that arrived after the last model call stay durable until the
 			// agent has queued them as followups and calls clearSteering().
 			return terminal ? previous.steering ?? [] : [];

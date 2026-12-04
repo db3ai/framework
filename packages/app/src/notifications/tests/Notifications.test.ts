@@ -1,7 +1,7 @@
 import { UserIdentity, type UserIdentityModel } from '../../auth';
 import { describe, expect, it, vi } from 'vitest';
 import { Notifications } from '../Notifications';
-import type { Notification } from '../contracts';
+import type { Notification, NotificationLevel } from '../contracts';
 
 class TestUser extends UserIdentity {}
 
@@ -23,14 +23,32 @@ function notification(): Notification<TestUser> {
 }
 
 /** Creates a coordinator with isolated channel and identity doubles. */
-function service(users: TestUser[] = [user()]) {
+function service(users: TestUser[] = [user()], level: NotificationLevel = 'everything', status: 'created' | 'existing' = 'created') {
 	const calls: string[] = [];
-	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `message-${userId}`, status: 'created' as const }]; }) };
+	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `message-${userId}`, status }]; }) };
 	const mail = { send: vi.fn(async () => { calls.push('mail'); return { id: 'mail-1', transport: 'test', accepted: ['owner@example.test'], rejected: [] }; }) };
+	const push = { send: vi.fn(async () => { calls.push('push'); return 2; }) };
+	const queue = { dispatch: vi.fn(async (job: { data: unknown }, options: unknown) => { calls.push('held'); held.push({ data: job.data, options }); return 1; }) };
+	const held: Array<{ data: unknown; options: unknown }> = [];
+	const preferences = { level: vi.fn(async () => level), setLevel: vi.fn(async (_id: string, next: NotificationLevel) => next) };
 	const byId = new Map(users.map(resolved => [String(resolved.id), resolved]));
 	const identityModel = { find: vi.fn(async (id: string) => byId.get(id) ?? null) } as unknown as UserIdentityModel<TestUser>;
+	const notifications = new Notifications({ inApp: () => inApp as never, mail: () => mail as never, push: () => push as never, queue: () => queue as never, preferences: () => preferences }, identityModel);
 
-	return { calls, inApp, mail, identityModel, notifications: new Notifications(inApp as never, mail as never, identityModel) };
+	return { calls, inApp, mail, push, queue, held, preferences, identityModel, notifications };
+}
+
+/** A notification on every channel that holds push and mail until the item stays unread. */
+function loud(important: boolean): Notification<TestUser> {
+	return {
+		...notification(),
+		type: 'chat.finished',
+		via: () => ['inApp', 'push', 'mail'],
+		subject: () => 'chat:1',
+		important: () => important,
+		holdUntilUnread: channel => channel === 'push' ? 15 : 600,
+		toPush: () => ({ title: 'Done', body: 'Your chat finished.', href: '/chats/1', urgency: 'high' }),
+	};
 }
 
 describe('Notifications', () => {
@@ -81,5 +99,41 @@ describe('Notifications', () => {
 		await expect(runtime.notifications.send(['01ARZ3NDEKTSV4RRFFQ69G5FAV', 'missing'], notification())).rejects.toThrow('recipient is unavailable');
 		expect(runtime.inApp.send).not.toHaveBeenCalled();
 		expect(runtime.mail.send).not.toHaveBeenCalled();
+	});
+
+	it('holds push and mail behind the unread in-app item, carrying its subject', async () => {
+		const runtime = service();
+
+		const [delivery] = await runtime.notifications.send(user(), loud(false));
+
+		expect(runtime.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
+		expect(runtime.inApp.send).toHaveBeenCalledWith('01ARZ3NDEKTSV4RRFFQ69G5FAV', expect.anything(), expect.objectContaining({ subject: 'chat:1' }));
+		expect(runtime.held).toEqual([
+			{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', push: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }, options: { delaySeconds: 15 } },
+			{ data: expect.objectContaining({ inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', mail: expect.objectContaining({ subject: 'Ready' }) }), options: { delaySeconds: 600 } },
+		]);
+		expect(delivery).toMatchObject({ push: 'held', mail: 'held' });
+	});
+
+	it('keeps notifications in the app for users who chose so, and lets important ones through at the important level', async () => {
+		const quiet = service([user()], 'inApp');
+		await quiet.notifications.send(user(), loud(true));
+		expect(quiet.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+
+		const important = service([user()], 'important');
+		await important.notifications.send(user(), loud(false));
+		expect(important.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+		await important.notifications.send(user(), loud(true));
+		expect(important.calls.slice(1)).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
+	});
+
+	it('sends push at once without a hold and never twice for a retried occurrence', async () => {
+		const runtime = service();
+		const now = { ...loud(false), holdUntilUnread: undefined };
+		expect((await runtime.notifications.send(user(), now))[0]).toMatchObject({ push: 2, mail: { id: 'mail-1' } });
+
+		const retry = service([user()], 'everything', 'existing');
+		expect((await retry.notifications.send(user(), now))[0]).toMatchObject({ push: null, mail: null });
+		expect(retry.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
 	});
 });

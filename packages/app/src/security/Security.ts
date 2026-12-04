@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { app } from '../server/appContext';
 import type * as security from './contracts';
 import { SecurityError } from './SecurityError';
@@ -57,6 +57,19 @@ export class Security {
 	 */
 	static generateKey(): string {
 		return `base64:${randomBytes(ENCRYPTION_KEY_BYTES).toString('base64')}`;
+	}
+
+	/**
+	 * Derives stable secret bytes for one named purpose from the app key (HKDF-SHA256),
+	 * so features such as web push signing need no extra secret. Different purposes
+	 * give unrelated bytes; never expose the result.
+	 *
+	 * @param purpose - Fixed feature name, such as `push.vapid`.
+	 * @param length - Bytes to return, at most 64.
+	 */
+	derive(purpose: string, length = 32): Buffer {
+		if (!purpose.trim() || length < 1 || length > 64) throw new SecurityError('Key derivation needs a purpose and 1 to 64 bytes.');
+		return Buffer.from(hkdfSync('sha256', this.#key(), Buffer.alloc(0), `db3:${purpose}`, length));
 	}
 
 	/**

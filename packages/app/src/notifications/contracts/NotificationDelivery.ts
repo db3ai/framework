@@ -6,6 +6,8 @@ export interface NotificationDelivery {
 	userId: string;
 	/** Durable in-app acceptance, or null when the notification omitted the channel. */
 	inApp: InAppAcceptance | null;
-	/** Mail transport acceptance, or null when the renderer omitted the channel. */
-	mail: MailDelivery | null;
+	/** Mail transport acceptance, `held` when it waits for the in-app item to stay unread, or null when not sent. */
+	mail: MailDelivery | 'held' | null;
+	/** Devices that accepted the push, `held` when it waits for the in-app item to stay unread, or null when not sent. */
+	push: number | 'held' | null;
 }

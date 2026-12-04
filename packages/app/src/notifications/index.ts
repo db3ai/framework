@@ -1,2 +1,5 @@
 export * from './contracts';
-export { Notifications } from './Notifications';
+export { Notifications, type NotificationServices } from './Notifications';
+export { NotificationPreference } from './NotificationPreference';
+export { NotificationPreferences, NOTIFICATION_LEVELS } from './NotificationPreferences';
+export { NotificationFollowUpJob, type NotificationFollowUp } from './NotificationFollowUpJob';

@@ -10,7 +10,9 @@ import type { Ai } from './Ai';
 import type { AiConversation } from './AiConversation';
 import type { AgentConversationTimelineItem } from './contracts/Agent';
 import type * as stream from './contracts/AgentConversationStream';
-import type { AgentConversationAttention } from './contracts/AgentConversationAttention';
+import type { AgentConversationAttention, AgentConversationNotice } from './contracts/AgentConversationAttention';
+import { endRunAttention, runRequester } from './agentAttention';
+import { AiConversationNotification } from './AiConversationNotification';
 
 /** Saved conversation history, execution control and best-effort live publication. */
 export class AgentConversations {
@@ -28,18 +30,19 @@ export class AgentConversations {
 	/** Whether conversation lifecycle and live delivery are enabled. */
 	get enabled(): boolean { return this.options?.enabled === true; }
 
-	/** Projects attention for a trusted reader after the host has authorized the conversation. */
-	attentionFor(context: stream.AgentReadContext, conversation: AiConversation): stream.AgentConversationSnapshot['attention'] {
+	/** The attention a reader sees in snapshots; unread state lives in the in-app inbox. */
+	attentionFor(conversation: AiConversation): stream.AgentConversationSnapshot['attention'] {
 		const attention = conversation.streamState?.attention;
-		return attention ? { id: attention.id, kind: attention.kind, unread: !attention.readBy.includes(context.userId) } : null;
+		return attention ? { id: attention.id, kind: attention.kind, urgency: attention.urgency ?? 'normal', note: attention.note ?? null } : null;
 	}
 
 	/**
-	 * Records a trusted producer's occurrence under the conversation lock. Duplicate
-	 * keys preserve receipts; reading an occurrence never approves or resumes work.
+	 * Records a trusted producer's occurrence, such as an approval a workflow waits on,
+	 * and notifies its recipients. A repeated key notifies nobody again; reading the
+	 * notification never approves or resumes work.
 	 */
-	async requestAttention(conversationId: string, input: { id: string; kind: AgentConversationAttention['kind'] }): Promise<void> {
-		if (!input.id || input.id.length > 160 || !['completed', 'failed', 'blocked', 'approval', 'input'].includes(input.kind)) throw new AgentConversationReadError(400, 'Invalid attention occurrence.');
+	async requestAttention(conversationId: string, input: { id: string; kind: AgentConversationAttention['kind']; recipients: string[]; urgency?: AgentConversationAttention['urgency']; note?: string }): Promise<void> {
+		if (!input.id || input.id.length > 160 || !['completed', 'failed', 'blocked', 'approval', 'input'].includes(input.kind) || input.recipients.length > 100) throw new AgentConversationReadError(400, 'Invalid attention occurrence.');
 		const committed = databaseTransactionCommit(this.ai.models.conversation.getDb());
 		// Transaction invariant: Avoid replacing attention while losing concurrent run/queue state stored in
 		// the same conversation JSON.
@@ -49,35 +52,40 @@ export class AgentConversations {
 			const conversation = await this.ai.models.conversation.where('id', conversationId).forUpdate().firstOrFail();
 			if (!conversation.streamState) throw new AgentConversationReadError(409, 'Conversation has no admitted run.');
 			if (conversation.streamState.attention?.id === input.id) return false;
-			conversation.streamState.attention = { ...input, createdAt: new Date().toISOString(), readBy: [] };
+			conversation.streamState.attention = { id: input.id, kind: input.kind, createdAt: new Date().toISOString(), recipients: [...new Set(input.recipients)], urgency: input.urgency ?? 'normal', ...input.note ? { note: input.note.slice(0, 500) } : {} };
 			await this.ai.models.conversation.where('id', conversationId).patch({ streamState: conversation.streamState });
 			return true;
 		});
 		if (changed) this.notifyAttention(conversationId, committed);
 	}
 
-	/** Acknowledges only the occurrence actually rendered; stale tabs cannot clear newer output. */
-	async markRead(context: stream.AgentReadContext, input: { conversationId: string; attentionId: string }): Promise<void> {
-		const committed = databaseTransactionCommit(this.ai.models.conversation.getDb());
-		// Transaction invariant: Avoid acknowledging a newer attention occurrence by mistake or losing another
-		// reader's acknowledgement in the shared JSON state.
-		// TODO(transaction-review): This patches one row; assess an attention-id-conditional JSON update that
-		// preserves run state and deduplicates readBy.
-		const changed = await this.#transaction(async () => {
-			const conversation = await this.ai.models.conversation.where('id', input.conversationId).forUpdate().first();
-			await this.#authorize(context, input.conversationId, 'conversation');
-			const attention = conversation?.streamState?.attention;
-			if (!attention || attention.id !== input.attentionId || attention.readBy.includes(context.userId)) return false;
-			attention.readBy.push(context.userId);
-			await this.ai.models.conversation.where('id', input.conversationId).patch({ streamState: conversation!.streamState });
-			return true;
+	/**
+	 * Saves what the AI asked for with `notify_user` on the running turn. The run's
+	 * end turns it into attention, so one run notifies once.
+	 */
+	async requestNotice(conversationId: string, notice: AgentConversationNotice): Promise<void> {
+		// Transaction invariant: Avoid losing concurrent run/queue state stored in the same conversation JSON.
+		await this.#transaction(async () => {
+			const conversation = await this.ai.models.conversation.where('id', conversationId).forUpdate().firstOrFail();
+			if (conversation.streamState?.run.aiRequestId !== notice.aiRequestId) return;
+			conversation.streamState.notice = { ...notice, note: notice.note.slice(0, 500) };
+			await this.ai.models.conversation.where('id', conversationId).patch({ streamState: conversation.streamState });
 		});
-		if (changed) this.notifyAttention(input.conversationId, committed);
 	}
 
-	/** Delivers an invalidation outside the transaction; durable state survives delivery failure. */
+	/** Sends the current attention to its recipients after commit; saved state survives delivery failure. */
 	notifyAttention(conversationId: string, committed?: Promise<boolean>): void {
-		this.#notifyChange(conversationId, this.options?.onAttentionChanged, committed);
+		const options = this.options?.attention;
+		if (!options) return;
+		this.#notifyChange(conversationId, async conversation => {
+			const attention = conversation.streamState?.attention;
+			if (!attention?.recipients?.length) return;
+			try {
+				const target = await options.target(conversation);
+				if (target) await app().notifications.send(attention.recipients, new AiConversationNotification(conversation, attention, target, options));
+			}
+			catch (error) { app().log.warn({ action: 'ai:attention-notify-failed', conversationId, err: error }, 'Could not notify about an AI conversation'); }
+		}, committed);
 	}
 
 	/** Publishes aggregate activity invalidation after commit, independent of conversation viewers. */
@@ -209,7 +217,7 @@ export class AgentConversations {
 			const entries = timeline.map(item => this.#filterItem(item, input.view)).filter((item): item is stream.AgentTimelineEntry => item !== null);
 			const first = messages[0]?.sequence;
 			const older = first !== undefined && first !== null && await this.ai.models.message.where('conversation', input.conversationId).where('sequence', '<', first).first() ? first : null;
-			return { conversationId: input.conversationId, view: input.view, context: conversation.streamState?.context ?? null, timeline: entries, run: this.#publicRun(conversation.streamState?.run ?? null, input.view), activity: conversation.streamState?.activity ?? null, older, queued: conversation.streamState?.pending?.length ?? 0, attention: this.attentionFor(context, conversation) };
+			return { conversationId: input.conversationId, view: input.view, context: conversation.streamState?.context ?? null, timeline: entries, run: this.#publicRun(conversation.streamState?.run ?? null, input.view), activity: conversation.streamState?.activity ?? null, older, queued: conversation.streamState?.pending?.length ?? 0, attention: this.attentionFor(conversation) };
 		});
 	}
 
@@ -337,7 +345,8 @@ export class AgentConversations {
 		if (status === 'cancelled') await this.#cancelRequest(aiRequestId);
 		else await this.ai.models.request.where('id', aiRequestId).where('status', 'pending').patch({ status: 'failed', completedAt: new Date(), errorMessage: message });
 		conversation.streamState = { ...previous, owner: null, run: { ...previous.run, status, completedAt: new Date().toISOString(), error: status === 'cancelled' ? null : { code: root.errorCode ?? undefined, message: message.slice(0, 512) } }, activity: { code: status, label: status === 'cancelled' ? 'Stopped' : status.charAt(0).toUpperCase() + status.slice(1) } };
-		if (status !== 'cancelled' && previous.attention?.id !== `${aiRequestId}:${status}`) conversation.streamState.attention = { id: `${aiRequestId}:${status}`, kind: status, createdAt: new Date().toISOString(), readBy: [] };
+		if (status === 'cancelled') delete conversation.streamState.notice;
+		else endRunAttention(conversation.streamState, aiRequestId, status, runRequester(root.metadata));
 		await conversation.save();
 	}
 

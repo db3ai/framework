@@ -14,6 +14,7 @@ export class InAppRecord extends ActiveRecord {
 			scopeType: field.string({ column: 'scope_type', required: true, length: 80, maxLength: 80 }),
 			scopeId: field.string({ column: 'scope_id', required: true, length: 255, maxLength: 255 }),
 			type: field.string({ required: true, length: 120, maxLength: 120 }),
+			subject: field.string({ length: 255, maxLength: 255, indexes: [{ name: 'in_app_recipient_subject', columns: ['user_id', 'subject'] }], comment: 'What the item is about; opening it marks the item read.' }),
 			message: field.json<InAppMessage>({ required: true }),
 			deduplicationHash: field.string({ column: 'deduplication_hash', length: 64, maxLength: 64, unique: true, hidden: true }),
 			contentHash: field.string({ column: 'content_hash', required: true, length: 64, maxLength: 64, hidden: true }),
@@ -30,6 +31,7 @@ export class InAppRecord extends ActiveRecord {
 	declare scopeType: string;
 	declare scopeId: string;
 	declare type: string;
+	declare subject: string | null;
 	declare message: InAppMessage;
 	declare deduplicationHash: string | null;
 	declare contentHash: string;

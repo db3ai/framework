@@ -1837,6 +1837,14 @@
 					"comment": null
 				},
 				{
+					"name": "subject",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "What the item is about; opening it marks the item read."
+				},
+				{
 					"name": "type",
 					"type": "varchar(120)",
 					"nullable": false,
@@ -1865,6 +1873,19 @@
 						},
 						{
 							"name": "scope_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "in_app_recipient_subject",
+					"columns": [
+						{
+							"name": "user_id"
+						},
+						{
+							"name": "subject"
 						}
 					],
 					"unique": false,

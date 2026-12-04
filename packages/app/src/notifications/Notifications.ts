@@ -2,25 +2,48 @@ import { createHash } from 'node:crypto';
 import type { UserIdentity, UserIdentityModel } from '../auth';
 import type { InApp } from '../in-app';
 import type { Mail, MailMessage } from '../mail';
+import type { Push } from '../push';
+import type { Queue } from '../queue';
+import { NotificationFollowUpJob, type NotificationFollowUp } from './NotificationFollowUpJob';
+import { NotificationPreferences } from './NotificationPreferences';
 import type * as notifications from './contracts';
+
+/** Framework channels and stores used by notifications, resolved on first use. */
+export interface NotificationServices {
+	inApp: () => InApp;
+	mail: () => Mail;
+	push: () => Push;
+	queue: () => Queue;
+	preferences?: () => Pick<NotificationPreferences, 'level' | 'setLevel'>;
+}
 
 /** Coordinates application-owned notification classes with framework channels. */
 export class Notifications<TUser extends UserIdentity = UserIdentity> {
+	readonly #preferences: () => Pick<NotificationPreferences, 'level' | 'setLevel'>;
+
 	/**
 	 * Creates the notification coordinator used by app().notifications.
 	 *
-	 * @param inApp - Durable framework inbox service.
-	 * @param mail - Provider-neutral framework mail service.
+	 * @param services - In-app inbox, mail, push, queue and preference stores.
 	 * @param identityModel - Application identity model used to resolve ID recipients.
 	 */
 	constructor(
-		private readonly inApp: InApp,
-		private readonly mail: Mail,
+		private readonly services: NotificationServices,
 		private readonly identityModel: UserIdentityModel<TUser>,
-	) {}
+	) {
+		const preferences = new NotificationPreferences();
+		this.#preferences = services.preferences ?? (() => preferences);
+	}
+
+	/** The user's chosen level: `everything` (default), `important` or `inApp`. */
+	level(userId: string): Promise<notifications.NotificationLevel> { return this.#preferences().level(userId); }
+
+	/** Saves the user's chosen level. */
+	setLevel(userId: string, level: notifications.NotificationLevel): Promise<notifications.NotificationLevel> { return this.#preferences().setLevel(userId, level); }
 
 	/**
-	 * Delivers one notification to one or more users through its `via()` channels.
+	 * Delivers one notification to one or more users through its `via()` channels,
+	 * filtered by each user's level.
 	 *
 	 * @param recipients - User model, ID, or an array mixing both forms.
 	 * @param notification - Application-owned routing and channel renderers.
@@ -40,32 +63,52 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	}
 
 	/**
-	 * Delivers selected channels for one canonical user.
-	 *
-	 * @param user - Resolved application identity.
-	 * @param notification - Application-owned routing and content definition.
-	 * @returns Accepted in-app and mail outcomes for the recipient.
+	 * Delivers selected channels for one canonical user. A retry that finds its in-app
+	 * item already stored sends no second push or email.
 	 */
 	async #deliver(user: TUser, notification: notifications.Notification<TUser>): Promise<notifications.NotificationDelivery> {
 		const userId = String(user.id);
-		const channels = [...new Set(notification.via(user))];
-		if (!channels.length) return { userId, inApp: null, mail: null };
-		if (channels.some(channel => !['inApp', 'mail'].includes(channel))) throw new Error(`Notification "${notification.type}" selected an unsupported channel.`);
+		const result: notifications.NotificationDelivery = { userId, inApp: null, mail: null, push: null };
+		let channels = [...new Set(notification.via(user))];
+		if (channels.some(channel => !['inApp', 'mail', 'push'].includes(channel))) throw new Error(`Notification "${notification.type}" selected an unsupported channel.`);
+		if (channels.some(channel => channel !== 'inApp')) {
+			const level = await this.level(userId);
+			if (level === 'inApp' || level === 'important' && !notification.important?.(user)) channels = channels.filter(channel => channel === 'inApp');
+		}
+		if (!channels.length) return result;
 		const scope = notification.scope?.(user) ?? { type: 'account' as const };
 		const key = notification.key?.(user);
-		let inApp = null;
-		let mail = null;
 
 		if (channels.includes('inApp')) {
 			if (!notification.toInApp) throw new Error(`Notification "${notification.type}" selected inApp without a toInApp() renderer.`);
-			[inApp] = await this.inApp.send(userId, notification.toInApp(user), { scope, type: notification.type, key });
+			const subject = notification.subject?.(user);
+			[result.inApp] = await this.services.inApp().send(userId, notification.toInApp(user), { scope, type: notification.type, ...key === undefined ? {} : { key }, ...subject ? { subject } : {} });
+			if (result.inApp?.status === 'existing') return result;
 		}
-		if (channels.includes('mail')) {
-			if (!notification.toMail) throw new Error(`Notification "${notification.type}" selected mail without a toMail() renderer.`);
-			mail = await this.mail.send(withDeliveryKey(notification.toMail(user), notification.type, key, userId));
+		const held: Record<'push' | 'mail', NotificationFollowUp> = { push: { userId, inAppId: result.inApp?.id ?? '' }, mail: { userId, inAppId: result.inApp?.id ?? '' } };
+		for (const channel of ['push', 'mail'] as const) {
+			if (!channels.includes(channel)) continue;
+			const hold = result.inApp ? Math.max(0, Math.trunc(notification.holdUntilUnread?.(channel, user) ?? 0)) : 0;
+			if (channel === 'push') {
+				if (!notification.toPush) throw new Error(`Notification "${notification.type}" selected push without a toPush() renderer.`);
+				const { ttlSeconds, urgency, ...message } = notification.toPush(user);
+				const options = { ...ttlSeconds === undefined ? {} : { ttlSeconds }, ...urgency ? { urgency } : {} };
+				if (hold) { held.push.push = { message, options }; await this.#hold(held.push, hold); result.push = 'held'; }
+				else result.push = await this.services.push().send(userId, message, options);
+			} else {
+				if (!notification.toMail) throw new Error(`Notification "${notification.type}" selected mail without a toMail() renderer.`);
+				const mail = withDeliveryKey(notification.toMail(user), notification.type, key, userId);
+				if (hold) { held.mail.mail = mail; await this.#hold(held.mail, hold); result.mail = 'held'; }
+				else result.mail = await this.services.mail().send(mail);
+			}
 		}
 
-		return { userId, inApp, mail };
+		return result;
+	}
+
+	/** Queues a follow-up that sends only if the in-app item is still unread after `seconds`. */
+	async #hold(followUp: NotificationFollowUp, seconds: number): Promise<void> {
+		await this.services.queue().dispatch(new NotificationFollowUpJob(followUp), { delaySeconds: seconds });
 	}
 
 	/**
