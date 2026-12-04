@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { toRef } from 'vue';
+import { computed, toRef } from 'vue';
 import type { ViewRef } from '@db3.ai/app/views';
-import MarkdownView from '../MarkdownView.vue';
-import DiagramView from './DiagramView.vue';
+import FilePreview from './FilePreview.vue';
 import { useFileView } from './useFileView';
 import { useViewPanelTools } from '../viewPanelTools';
 
-/** One file: its versions, Download, Open in new tab, and the renderer its type needs. */
+/** One file from a view link: its versions, Download, Open in new tab, and its preview. */
 const props = defineProps<{ view: ViewRef; url: (id: string) => string; viewIcon?: (kind: string) => string | undefined }>();
 const emit = defineEmits<{ title: [title: string]; 'open-view': [view: ViewRef] }>();
 
 const tools = useViewPanelTools();
-const { about, version, text, truncated, svg, error, renderer, source, rows } = useFileView(toRef(props, 'view'), id => props.url(id), name => emit('title', name));
+const { about, version, error, source } = useFileView(toRef(props, 'view'), id => props.url(id), name => { emit('title', name); });
+const file = computed(() => about.value ? { name: about.value.name, mimeType: about.value.mimeType, url: source.value } : null);
 const versionLabel = (index: number, count: number) => index === 0 ? `Latest (v${count})` : `v${count - index}`;
-
 </script>
 
 <template>
-	<div class="file-view flex min-h-0 flex-1 flex-col" :data-renderer="renderer ?? 'loading'">
+	<div class="file-view flex min-h-0 flex-1 flex-col">
 		<Teleport v-if="about && tools" :to="tools">
 			<select v-if="about.versions.length > 1" v-model="version" aria-label="Version" class="min-h-8 rounded-lg border border-border bg-canvas px-2 text-sm">
 				<option value="">Latest (v{{ about.versions.length }})</option>
@@ -27,16 +26,7 @@ const versionLabel = (index: number, count: number) => index === 0 ? `Latest (v$
 			<a class="grid size-8 place-items-center rounded-lg border border-border bg-canvas text-sm hover:bg-muted" :href="source" target="_blank" rel="noopener" aria-label="Open in new tab" title="Open in new tab">↗</a>
 		</Teleport>
 		<p v-if="error" role="alert" class="m-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{{ error }}</p>
-		<template v-else-if="about">
-			<div v-if="renderer === 'markdown'" class="min-h-0 flex-1 overflow-auto px-6 py-5 sm:px-10"><MarkdownView class="mx-auto max-w-3xl" :text="text" :view-icon="viewIcon" @open-view="emit('open-view', $event)" /></div>
-			<iframe v-else-if="renderer === 'page'" class="min-h-0 w-full flex-1 border-0 bg-white" :src="source" :title="about.name" sandbox="allow-scripts allow-forms allow-popups allow-modals" referrerpolicy="no-referrer" />
-			<div v-else-if="renderer === 'image'" class="grid min-h-0 flex-1 place-items-center overflow-auto bg-muted/40 p-4"><img class="max-h-full max-w-full" :src="source" :alt="about.name"></div>
-			<DiagramView v-else-if="renderer === 'diagram' && svg" :svg="svg" :title="about.name" />
-			<div v-else-if="renderer === 'table'" class="min-h-0 flex-1 overflow-auto"><table class="w-full border-collapse text-sm"><tbody><tr v-for="(row, index) in rows" :key="index" class="border-b border-border"><component :is="index === 0 ? 'th' : 'td'" v-for="(cell, column) in row" :key="column" class="px-3 py-1.5 text-left align-top whitespace-pre-wrap" :class="index === 0 ? 'sticky top-0 bg-muted font-semibold' : ''">{{ cell }}</component></tr></tbody></table></div>
-			<pre v-else-if="renderer === 'text'" class="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap">{{ text }}</pre>
-			<div v-else-if="renderer === 'download'" class="m-6 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-fg"><p>{{ about.name }} can't be shown here.</p><a class="inline-flex min-h-8 items-center rounded-lg border border-border bg-canvas px-3 font-medium text-canvas-fg hover:bg-muted" :href="`${source}?download`">Download</a></div>
-			<p v-if="truncated" class="border-t border-border px-4 py-2 text-xs text-muted-fg">Showing the start of this file. Download it to see all of it.</p>
-		</template>
+		<FilePreview v-else-if="file" :file="file" :download-url="`${source}?download`" :view-icon="viewIcon" @open-view="emit('open-view', $event)" />
 		<p v-else class="m-4 text-sm text-muted-fg" role="status">Loading…</p>
 	</div>
 </template>
