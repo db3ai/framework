@@ -3,6 +3,10 @@ import type { AppRoute, AppRouteContext } from './contracts';
 import { Readable } from 'node:stream';
 import { AppRouteError } from './AppRouteError';
 import { MediaUploadError } from '../media/upload/MediaUploadError';
+import { MediaFile } from '../media/MediaFile';
+import { MediaItem } from '../media/MediaItem';
+import { MEDIA_ITEM_TYPE } from '../media/constants';
+import { AppRouteFile } from './AppRouteFile';
 import { app } from '../server/appContext';
 
 /**
@@ -31,12 +35,36 @@ export async function callAppRoute<TService>(route: AppRoute<TService>, context:
 		params: parse(input?.params, context.params, 'params') as AppRouteContext<TService>['params'],
 		query: parse(input?.query, context.query, 'query') as AppRouteContext<TService>['query'],
 	};
+	if (route.download) return sendRouteFile(route, checked);
+	if (!route.handle) throw new Error(`${route.method} ${route.path} has no handle.`);
 	if (route.upload) return route.handle({ ...checked, body: undefined, file: await storeRouteUpload(route, checked, fileName) });
 	if (context.body instanceof Readable) {
 		context.body.destroy();
 		throw new AppRouteError(400, 'Send JSON.');
 	}
 	return route.handle({ ...checked, body: parse(input?.body, context.body, 'body') });
+}
+
+/**
+ * The file a download route sends, or its details when asked `?about`. The id is looked up only
+ * in the route's library, as an item (latest version) or as one of an item's versions.
+ */
+async function sendRouteFile<TService>(route: AppRoute<TService>, context: AppRouteContext<TService>): Promise<AppRouteFile | Record<string, unknown>> {
+	if (context.body instanceof Readable) context.body.destroy();
+	const id = context.params.file;
+	if (!id || !/^[0-9A-Z]{26}$/.test(id)) throw new AppRouteError(400, 'Name the file by its id.');
+	const library = await route.download!.library({ service: context.service, actor: context.actor, params: context.params, query: context.query });
+	const item = await MediaItem.where({ library, id, type: MEDIA_ITEM_TYPE.file }).first();
+	const file = item
+		? await MediaFile.find(item.file!.stringIdOrFail())
+		: await MediaFile.where({ library, id }).first();
+	if (!file) throw new AppRouteError(404, 'That file is no longer available.');
+	const owner = item ?? (file.item ? await MediaItem.where({ library, id: file.item }).first() : null);
+	if ('about' in context.query) {
+		const versions = owner ? await app().media.versions(owner) : [file];
+		return { id: owner?.id ?? file.id, name: file.name, mimeType: file.mimeType, size: Number(file.size), version: file.id, versions: versions.map(version => ({ id: version.id, createdAt: version.get('createdAt') })) };
+	}
+	return new AppRouteFile(file, await app().media.readFileStream(file), !item, 'download' in context.query);
 }
 
 /** Stores the file an upload route receives, once the route has chosen its library. */

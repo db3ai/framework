@@ -2,6 +2,7 @@ export * from './contracts';
 export { defineSubApp } from './defineSubApp';
 export { Apps } from './Apps';
 export { AppRouteError } from './AppRouteError';
+export { AppRouteFile } from './AppRouteFile';
 export { SubApp } from './SubApp';
 export { Plugins, PluginChanged, type PluginActivationRequest, type PluginScopeParent } from './Plugins';
 export { discoverApps } from './discoverApps';

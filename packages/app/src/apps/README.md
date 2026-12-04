@@ -446,6 +446,33 @@ stored. `handle` runs after with the stored file as `file`. Upload routes are
 documented in OpenAPI with a binary body and are never offered as AI tools. Other
 routes refuse an `application/octet-stream` body.
 
+### Download routes: one way files go out
+
+A route with `download` sends one file from media. Its path names the file as
+`:file`, and it has no `handle`:
+
+```ts
+{
+	method: 'GET', path: '/teams/:team/files/:file',
+	download: { library: async ({ service, actor, params }) => service.teamLibrary(actor.id, params.team!) },
+}
+```
+
+The router signs the caller in and calls `library`; throw `AppRouteError` there
+to refuse. The id is looked up only in that library: a file item's id sends its
+latest version, a version's own id sends that version (cached as immutable).
+`?about` answers `{ id, name, mimeType, size, version, versions }` as JSON, and
+`?download` asks the browser to save the file.
+
+Every response carries `x-content-type-options: nosniff` and a
+`content-security-policy` with `sandbox`, so a file never runs as your app,
+even when someone opens its address directly. HTML and SVG may run their own
+scripts and load styles, fonts and images over https, but cannot post forms or
+reach your pages and cookies; every other type cannot run anything. Only your
+app's own pages may show a file in a frame. The bytes
+are streamed from storage, never held in memory. Download routes are never
+offered as AI tools.
+
 To record who changed what, wrap the routes before the app returns them: the
 wrapper sees every HTTP and MCP call, with the actor the main app passed.
 

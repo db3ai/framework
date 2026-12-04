@@ -68,6 +68,25 @@ describe('MediaManager', () => {
 		}
 	});
 
+	it('keeps every version of a browser file under one item id', async () => {
+		const { app } = await createMediaTestApp('file_versions');
+		const library = await app.media.libraryFor({ scopeType: 'test.versions', scopeId: 'one' });
+		const first = await app.media.storeVisibleFile({ library, name: 'plan.md', contents: Buffer.from('# One'), mimeType: 'text/markdown' });
+		const second = await app.media.storeVersion({ item: first.item, stream: Readable.from(['# Two']) });
+		const third = await app.media.storeVersion({ item: first.item.id!, stream: Readable.from(['# Three']) });
+		expect(third.item.id).toBe(first.item.id);
+		expect(third.item.file?.stringIdOrFail()).toBe(third.file.id);
+		expect(third.file.name).toBe('plan.md');
+		expect(third.file.mimeType).toBe('text/markdown');
+		expect((await app.media.versions(first.item.id!)).map(file => file.id)).toEqual([third.file.id, second.file.id, first.file.id]);
+		expect((await app.media.readFile(second.file.id!)).toString()).toBe('# Two');
+		expect((await app.media.versions((await app.media.storeVisibleFile({ library, name: 'new.md', contents: Buffer.from('x') })).item)).length).toBe(1);
+
+		await app.media.deleteItem(first.item.id!);
+		expect(await MediaItem.find(first.item.id!)).toBeNull();
+		for (const file of [first.file, second.file, third.file]) expect(await MediaFile.find(file.id!)).toBeNull();
+	});
+
 	it('stores managed files without creating browser items', async () => {
 		const { app, root } = await createMediaTestApp('hidden_file');
 		const library = await app.media.libraryFor({

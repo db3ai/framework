@@ -48,6 +48,15 @@ export class MediaFile extends ActiveRecord {
 				comment: 'Media library that owns this file.',
 			}),
 
+			item: field.string({
+				column: 'item_id',
+				length: 26,
+				maxLength: 26,
+				index: true,
+				// A plain id, not a foreign key: media_items already links here, and a link back would make the two tables depend on each other.
+				comment: 'Id of the browser item this file is a version of; empty until a second version is stored. MediaManager.deleteItem removes every version.',
+			}),
+
 			disk: field.string({
 				required: true,
 				length: 120,
@@ -119,6 +128,7 @@ export class MediaFile extends ActiveRecord {
 
 	declare id: string | null;
 	declare library: EntityRef<MediaLibrary>;
+	declare item: string | null;
 	declare disk: string | null;
 	declare path: string | null;
 	declare name: string | null;

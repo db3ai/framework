@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { App } from '@db3.ai/app/server';
 import { defineSubApp, AppRouteError } from '@db3.ai/app/apps';
 import { registerAppRoutes } from '@db3.ai/app/apps/fastify';
@@ -32,6 +33,15 @@ const files = defineSubApp({
 				},
 			},
 			handle: ({ file }) => ({ id: file!.id, name: file!.name, mimeType: file!.mimeType, size: file!.size }),
+		},
+		{
+			method: 'GET', path: '/boxes/:box/files/:file',
+			download: {
+				async library({ actor, params }) {
+					if (actor.id !== 'owner') throw new AppRouteError(403, 'Not your box.');
+					return application.media.libraryFor({ scopeType: 'test.box', scopeId: params.box! });
+				},
+			},
 		},
 		{ method: 'POST', path: '/notes', handle: ({ body }) => body },
 	],
@@ -97,5 +107,40 @@ describe('upload routes', () => {
 		expect(refused.json()).toEqual({ message: 'Send JSON.' });
 		expect((await server.inject({ method: 'POST', url: '/api/apps/files/notes', headers: { authorization: 'owner' }, payload: { text: 'hi' } })).json()).toEqual({ text: 'hi' });
 		expect((await server.inject({ method: 'POST', url: '/api/apps/files/boxes/one/files', headers: { authorization: 'owner' }, payload: { text: 'hi' } })).json()).toEqual({ message: 'Send the file as application/octet-stream.' });
+	});
+});
+
+describe('download routes', () => {
+	/** Reads a file the way a viewer does. */
+	const get = (url: string, actor = 'owner') => server.inject({ method: 'GET', url: `/api/apps/files/boxes/${url}`, headers: { authorization: actor } });
+
+	it('sends the latest version by item id and one version by its own id, sandboxed', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
+		const first = await application.media.storeVisibleFile({ library, name: 'proto.html', contents: Buffer.from('<h1>One</h1>'), mimeType: 'text/html' });
+		const second = await application.media.storeVersion({ item: first.item, stream: Readable.from(['<h1>Two</h1>']) });
+		const latest = await get(`one/files/${first.item.id}`);
+		expect(latest.statusCode).toBe(200);
+		expect(latest.body).toBe('<h1>Two</h1>');
+		expect(latest.headers['content-type']).toBe('text/html; charset=utf-8');
+		expect(latest.headers['content-security-policy']).toMatch(/^sandbox allow-scripts /);
+		expect(latest.headers['x-content-type-options']).toBe('nosniff');
+		expect(latest.headers['cache-control']).toBe('private, no-cache');
+		const pinned = await get(`one/files/${first.file.id}?download`);
+		expect(pinned.body).toBe('<h1>One</h1>');
+		expect(pinned.headers['cache-control']).toContain('immutable');
+		expect(pinned.headers['content-disposition']).toBe("attachment; filename*=UTF-8''proto.html");
+		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id }, { id: first.file.id }] });
+	});
+
+	it('finds files only in the library the route allows', async () => {
+		const other = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'two' });
+		const stored = await application.media.storeVisibleFile({ library: other, name: 'a.txt', contents: Buffer.from('secret'), mimeType: 'text/plain' });
+		expect((await get(`one/files/${stored.item.id}`)).statusCode).toBe(404);
+		expect((await get(`two/files/${stored.item.id}`, 'stranger')).json()).toEqual({ message: 'Not your box.' });
+		expect((await get('two/files/not-an-id')).statusCode).toBe(400);
+		const plain = await get(`two/files/${stored.item.id}`);
+		expect(plain.body).toBe('secret');
+		expect(plain.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'self'; sandbox");
+		expect(plain.headers['x-frame-options']).toBe('SAMEORIGIN');
 	});
 });

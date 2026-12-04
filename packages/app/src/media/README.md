@@ -222,6 +222,26 @@ remove every browser placement that points at the file. Application references
 such as article content remain app-owned and must be checked before calling this
 framework method.
 
+## Versions
+
+A browser file can keep every version. `storeVersion()` streams new bytes into
+a new managed file and points the item at it; the item's id and path stay the
+same, so a link to the item always shows the latest version and a link to a
+version's own file id keeps showing that version.
+
+```ts
+const { file } = await app.media.storeVersion({ item, stream: Readable.from([markdown]) });
+const versions = await app.media.versions(item); // newest first
+await app.media.deleteItem(item); // every version and its bytes
+```
+
+Each version records its item in `media_files.item_id` (a plain id, not a
+foreign key, because `media_items` already links to the file). Name, type and
+source default to the current version's. Two writers at once both store a
+version and the later one is current. Delete a versioned file with
+`deleteItem()`; `deleteFile()` on its current version would leave the older
+versions behind.
+
 ## Visibility And Public Delivery
 
 `media_files.visibility` records the storage visibility used when the file was

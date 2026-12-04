@@ -19,7 +19,7 @@ export interface AppTool extends AppRouteEntry {
 
 /** Chooses which routes become tools and how they are named. */
 export interface AppToolOptions {
-	/** Risks offered; defaults to `read`. A route without a risk or summary, or one taking an upload, is never offered. */
+	/** Risks offered; defaults to `read`. A route without a risk or summary, or one taking an upload or sending a file, is never offered. */
 	risks?: readonly AppRouteRisk[];
 	/**
 	 * Path parameters the host fills from the agent's sign-in, such as `organization`. They are left
@@ -61,7 +61,7 @@ export function inputJsonSchema(schema: z.ZodType): Record<string, unknown> {
 export function appTools(entries: readonly AppRouteEntry[], options: AppToolOptions = {}): AppTool[] {
 	const risks = options.risks ?? ['read'];
 	const fixed = options.fixed ?? [];
-	const tools = entries.filter(entry => !entry.route.upload && entry.route.risk && entry.route.summary && risks.includes(entry.route.risk) && (options.include?.(entry) ?? true)).map(entry => {
+	const tools = entries.filter(entry => !entry.route.upload && !entry.route.download && entry.route.risk && entry.route.summary && risks.includes(entry.route.risk) && (options.include?.(entry) ?? true)).map(entry => {
 		const { route } = entry;
 		const params = routeParams(route.path).filter(name => !fixed.includes(name));
 		const declared = route.input?.params ? (inputJsonSchema(route.input.params).properties ?? {}) as Record<string, unknown> : {};
