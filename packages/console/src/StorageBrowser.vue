@@ -69,9 +69,9 @@ const items = computed<StorageItem[]>(() => {
 		...props.disks.map(item => ({ ulid: `/${item.key}`, type: 'dir' as const, path: `/${item.key}`, name: item.name, file: null })),
 		...props.canAdd ? [{ ulid: ADD_KEY, type: 'dir' as const, path: ADD_KEY, name: 'Add storage', file: null }] : [],
 	];
-	if (!listing.value || !files.value) return [];
-	const prefix = `/${disk.value!.key}`;
 	const source = files.value;
+	if (!listing.value || !source || !disk.value) return [];
+	const prefix = `/${disk.value.key}`;
 	return storageItems(listing.value, (at, version) => source.url(at, { version })).map(item => ({ ...item, ulid: `${prefix}${item.path}`, path: `${prefix}${item.path}` }));
 });
 const breadcrumbs = computed(() => {
@@ -86,15 +86,15 @@ const chosen = computed(() => items.value.filter(item => selected.value.includes
 const chosenFiles = computed(() => chosen.value.filter(item => item.type === 'file'));
 const preview = computed(() => previewing.value && files.value ? { name: previewing.value.name, mimeType: mimeType(previewing.value.name), url: files.value.url(split(previewing.value.path).inner, { version: previewing.value.file?.updatedAt }) } : null);
 const message = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
-const downloadUrl = (item: StorageItem) => files.value!.url(split(item.path).inner, { download: true });
+const downloadUrl = (item: StorageItem) => files.value?.url(split(item.path).inner, { download: true }) ?? '';
 
 /** Reads the open folder. */
 async function load() {
-	if (atRoot.value || !files.value) { listing.value = null; return; }
-	const shown = disk.value!;
+	const shown = disk.value;
+	if (atRoot.value || !shown?.files) { listing.value = null; return; }
 	loading.value = true;
 	try {
-		listing.value = await files.value.list(inner.value);
+		listing.value = await shown.files.list(inner.value);
 		emit('listed', shown, listing.value);
 		error.value = '';
 		selected.value = selected.value.filter(key => items.value.some(item => item.ulid === key));
@@ -111,7 +111,11 @@ async function change(work: () => Promise<unknown>) {
 	await load();
 }
 
-const changeStorage = (input: StorageChange) => files.value!.change(input);
+/** Changes files on the open disk; only called inside one. */
+function changeStorage(input: StorageChange) {
+	if (!files.value) throw new Error('Open a disk first.');
+	return files.value.change(input);
+}
 
 /** Opens a folder, a disk, or the disk list. A disk that can't be opened is selected instead, so its inspector says why. */
 function navigate(event: { path: string }) {
@@ -131,7 +135,7 @@ function navigate(event: { path: string }) {
 async function createFolder() {
 	const name = newFolderName(listing.value?.entries.map(entry => entry.name) ?? []);
 	await change(() => changeStorage({ action: 'mkdir', path: joinPath(inner.value, name) }));
-	selected.value = [`/${disk.value!.key}${joinPath(inner.value, name)}`];
+	selected.value = [`/${split(path.value).key}${joinPath(inner.value, name)}`];
 }
 
 async function rename(event: { item: StorageItem; name: string }) {
@@ -158,7 +162,8 @@ async function upload(event: { files: Array<{ file: File; relativePath?: string;
 	const large = event.files.filter(item => item.file.size > MAX_FILE_BYTES);
 	const accepted = event.files.filter(item => !large.includes(item));
 	const folder = split(event.target?.path ?? event.path ?? path.value).inner;
-	const source = files.value!;
+	const source = files.value;
+	if (!source) return;
 	progress.value = 0;
 	await change(async () => {
 		for (const [index, item] of accepted.entries()) {

@@ -10,7 +10,7 @@ const props = defineProps<{ view: ViewRef; url: (id: string) => string; viewIcon
 const emit = defineEmits<{ title: [title: string]; 'open-view': [view: ViewRef] }>();
 
 const tools = useViewPanelTools();
-const { about, version, error, source } = useFileView(toRef(props, 'view'), id => props.url(id), name => emit('title', name));
+const { about, version, error, source } = useFileView(toRef(props, 'view'), id => props.url(id), name => { emit('title', name); });
 const file = computed(() => about.value ? { name: about.value.name, mimeType: about.value.mimeType, url: source.value } : null);
 const versionLabel = (index: number, count: number) => index === 0 ? `Latest (v${count})` : `v${count - index}`;
 </script>
