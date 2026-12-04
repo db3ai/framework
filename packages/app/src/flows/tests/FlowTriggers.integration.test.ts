@@ -143,7 +143,7 @@ describe('Flow triggers', () => {
 		const names = await flows.triggers.schedule(app!.scheduler);
 		expect(names).toEqual(['lead-intake/nightly']);
 		const definition = app!.scheduler.definitions().find(item => item.name === 'flows.lead-intake.nightly');
-		expect(definition).toBeTruthy();
+		expect(definition).toMatchObject({ kind: 'job', frequency: { type: 'daily' } });
 	});
 
 	it('refuses a webhook without a token setting when the flow is checked', async () => {

@@ -8,6 +8,7 @@ export * from './errors';
 export * from './FlowBlockRegistry';
 export * from './FlowDefinitionError';
 export * from './Flows';
+export * from './FlowStartJob';
 export * from './FlowStepJob';
 export * from './graph';
 export * from './triggers';

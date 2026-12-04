@@ -5,6 +5,28 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: each scheduled run records its timing in words in a new nullable
+	`scheduled_occurrences.timing` column (`describeScheduleTiming()`, also on
+	`ScheduledTaskDefinition.timing`), so tools can list an app's schedules from its
+	database. `scheduler:list` prints the timing instead of the raw frequency and timezone.
+- App: schedules run as delayed queue jobs; there is no scheduler process. The first
+	worker a process starts calls `app().scheduler.keep()`, which queues each schedule's
+	next run (one per schedule and minute, however many processes do it); each run queues
+	the next as it starts, and a late run is followed by the next one from now, not by
+	every missed minute. Removed `SchedulerWorker`, `SchedulerCheckpointRecord`
+	(`scheduler_checkpoints`), `runDue()`, inline `call()` schedules (flow schedule
+	triggers queue a `flow.start` job), `runSchedulerConsole` and the `scheduler` /
+	`scheduler:work` commands. `scheduler:run <name>` queues one run now
+	(`scheduler.runNow()`).
+- App: changing an app cancels its waiting scheduled runs (`scheduler.cancelWaiting()`)
+	before the outstanding-jobs check, and queues them again if the change is refused;
+	an upgrade keeps those of jobs it still declares. `queue.cancel(id)` removes a job no
+	worker has claimed yet, on the database and Redis drivers.
+- App: `queue.startWorker()` without a selection takes the queues in `DB3_QUEUES`
+	(Cloud sets it from a process's `queues` in db3.app.json), or every queue, so one
+	app process runs requests, jobs and schedules by default; `DB3_QUEUES=""` or
+	`startWorker(null)` starts none. `db3 queue` reads `DB3_QUEUES` too. The Starter
+	runs as one process.
 - App: upload routes. An app route with `upload` (`types`, `maxBytes`, `library`)
 	takes one file as an `application/octet-stream` body and streams it into media
 	through the new `app.media.storeUpload()`, which checks the extension, the first

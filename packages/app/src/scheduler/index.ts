@@ -1,10 +1,7 @@
 export * from './contracts';
-export * from './console';
 export * from './Scheduler';
-export * from './ScheduledCall';
 export * from './ScheduledEvent';
 export * from './ScheduledJob';
 export * from './ScheduledOccurrence';
 export * from './ScheduledOccurrenceRecorder';
-export * from './SchedulerWorker';
-export * from './SchedulerCheckpointRecord';
+export { describeScheduleTiming } from './scheduleTime';

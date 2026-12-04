@@ -129,7 +129,7 @@ export default { createApp() { throw new Error('Help must not boot'); }, command
 			expect(help.stdout).toContain('db3 repl');
 			expect(help.stdout).toContain('aliases: queue');
 			expect(execute(directory, 'queue', '--help').stdout).toContain('--pool=<string>');
-			expect(execute(directory, 'scheduler', '--help').stdout).toContain('db3 scheduler');
+			expect(execute(directory, 'scheduler:run', '--help').stdout).toContain('db3 scheduler:run');
 			const catalogue = JSON.parse(execute(directory, 'list', '--json').stdout);
 			expect(catalogue.formatVersion).toBe(1);
 			expect(catalogue.commands.find((item: { name: string }) => item.name === 'queue:work')).toMatchObject({ aliases: ['queue'], execution: 'worker' });

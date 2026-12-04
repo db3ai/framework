@@ -1,8 +1,8 @@
 import type * as scheduler from './contracts';
-import { dailyScheduleIsDue, normalizeDailyTime, normalizeScheduleTimezone } from './scheduleTime';
+import { describeScheduleTiming, nextScheduledMinute, normalizeDailyTime, normalizeScheduleTimezone } from './scheduleTime';
 
 /**
- * Shared fluent timing configuration for scheduled jobs and calls.
+ * Fluent timing configuration shared by scheduled jobs.
  */
 export abstract class ScheduledEvent {
 	abstract readonly kind: scheduler.ScheduledTaskKind;
@@ -95,22 +95,13 @@ export abstract class ScheduledEvent {
 	}
 
 	/**
-	 * Returns whether this event is due at one canonical UTC minute.
+	 * Returns the first UTC minute after an instant on which this event is due.
 	 *
-	 * @param instant - UTC minute being evaluated.
-	 * @returns True when the configured frequency matches a valid minute.
+	 * @param after - Instant the next run must follow.
+	 * @returns The next due UTC minute.
 	 */
-	isDue(instant: Date): boolean {
-		const frequency = this.frequency();
-
-		if (frequency.type === 'minute') return Number.isFinite(instant.getTime()) && instant.getUTCMinutes() % (frequency.interval ?? 1) === 0;
-		if (frequency.type === 'hourly') return Number.isFinite(instant.getTime()) && instant.getUTCMinutes() === 0;
-
-		return dailyScheduleIsDue(
-			instant,
-			frequency.time,
-			this.configuredTimezone,
-		);
+	nextAfter(after: Date): Date {
+		return nextScheduledMinute(this.frequency(), this.configuredTimezone, after);
 	}
 
 	/**
@@ -126,6 +117,7 @@ export abstract class ScheduledEvent {
 			kind: this.kind,
 			frequency: this.frequency(),
 			timezone: this.configuredTimezone,
+			timing: describeScheduleTiming(this.frequency(), this.configuredTimezone),
 			...(jobName ? {
 				jobName,
 			} : {}),

@@ -87,6 +87,8 @@ export interface QueueOptions {
 	 * Enables or disables worker startup unless startWorker() is called with force.
 	 */
 	workerEnabled?: boolean;
+	/** Runs once, when this process starts its first worker; App keeps its schedules queued from then on. */
+	onWorkerStart?: () => void | Promise<void>;
 	/**
 	 * Configures queue lifecycle telemetry for development panels and tests.
 	 */
@@ -119,6 +121,8 @@ export interface QueueService {
 	registerJobs(owner: string, jobs: readonly QueueableJobClass[], run?: QueueJobRunner): () => void;
 	/** Checks all active storage, including chained work; unsupported drivers reject rather than assume empty. Jobs named in `except` don't count. */
 	hasPendingJobs(jobPrefix: string, except?: readonly string[]): Promise<boolean>;
+	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
+	cancel(id: QueueJobId): Promise<boolean>;
 	/**
 	 * Always-on asynchronous queue lifecycle event dispatcher.
 	 */
@@ -232,9 +236,12 @@ export interface QueueService {
 	/**
 	 * Starts a worker with backend-owned idle waiting for a named queue or round-robin selection.
 	 *
-	 * @param queue - Exact queue name or named-queue selection the worker should consume.
+	 * Starting the first worker in a process also keeps the app's schedules queued.
+	 *
+	 * @param queue - Exact queue name or selection; omitted, the queues this process is given
+	 * (`DB3_QUEUES`) or every queue; null starts nothing.
 	 * @param options - Worker lifecycle and SQL polling options.
 	 * @returns Worker lifecycle controls, or null when worker startup is disabled.
 	 */
-	startWorker(queue?: string | QueueSelection, options?: QueueWorkerOptions): QueueWorkerLifecycle | null;
+	startWorker(queue?: string | QueueSelection | null, options?: QueueWorkerOptions): QueueWorkerLifecycle | null;
 }

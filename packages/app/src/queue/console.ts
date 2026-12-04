@@ -417,7 +417,7 @@ export function queueConsoleSelection(parsed: ParsedQueueConsoleArgs, workers: Q
 		return workers[pool]!;
 	}
 	if (queues !== undefined && single !== undefined) throw new Error('Use --queues or --queue, not both.');
-	const names = queues ?? single ?? process.env.QUEUE_NAME ?? 'default';
+	const names = queues ?? single ?? (process.env.DB3_QUEUES || undefined) ?? process.env.QUEUE_NAME ?? 'default';
 	return {
 		queues: names === '*' ? '*' : names.split(',').map(name => name.trim()),
 		excludeQueues: excluded === undefined ? [] : excluded.split(',').map(name => name.trim()),

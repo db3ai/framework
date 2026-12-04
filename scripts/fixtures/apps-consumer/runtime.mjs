@@ -37,8 +37,10 @@ try {
 	assert.deepEqual(owner.unavailable, []);
 	assert.equal(owner.apps[0].badge.count, 1);
 	assert.equal(stranger.apps[0].badge.count, 0);
-	assert.equal((await host.scheduler.runDue(new Date('2026-01-01T10:00:00Z'))).dispatched, 1);
-	await assert.rejects(host.apps.manage('uninstall', 'social'), /outstanding jobs/);
+	// Taking jobs keeps the next hourly run waiting; a run can also be queued now.
+	await host.scheduler.keep();
+	assert.equal(await ScheduledOccurrence.where({ name: 'social.review-saved-opportunities', status: 'queued' }).count(), 1);
+	await host.scheduler.runNow('social.review-saved-opportunities');
 	await host.close();
 	host = new App({ db: database.db });
 	await host.apps.boot();

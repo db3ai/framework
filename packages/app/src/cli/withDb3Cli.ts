@@ -34,7 +34,7 @@ export async function withDb3Cli<T>(options: cli.CliOptions, use: (runner: Cli) 
 				context.write(context.options.json ? JSON.stringify({ formatVersion: 1, commands }, null, 2) : commands.map(command => `${command.name}  ${command.description}${command.aliases.length ? ` (aliases: ${command.aliases.join(', ')})` : ''}`).join('\n'));
 			},
 		};
-		runner = new Cli({ ...config, commands: [repl, list, ...agents, createBuildServerCommand(), ...queueCommands, ...createQueueCommands(config.queue), ...createSchedulerCommands(config.scheduler), ...config.commands] }, { ...options, directory });
+		runner = new Cli({ ...config, commands: [repl, list, ...agents, createBuildServerCommand(), ...queueCommands, ...createQueueCommands(config.queue), ...createSchedulerCommands(), ...config.commands] }, { ...options, directory });
 		return await use(runner);
 	} finally {
 		await loader.unregister();

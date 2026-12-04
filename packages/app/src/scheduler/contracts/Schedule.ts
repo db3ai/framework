@@ -1,13 +1,10 @@
 import type { ScheduledJob } from '../ScheduledJob';
-import type { ScheduledCall } from '../ScheduledCall';
-import type { ScheduledJobSource, ScheduledCallHandler, ScheduledTaskDefinition } from './Scheduler';
+import type { ScheduledJobSource, ScheduledTaskDefinition } from './Scheduler';
 
 /** Fluent declaration surface shared by the host scheduler and app-owned schedule.ts files. */
 export interface Schedule {
-	/** Declares queued work; workers execute the expensive operation. */
+	/** Declares a job that runs on the queue at the declared times. */
 	job(source: ScheduledJobSource): ScheduledJob;
-	/** Declares a short inline operation executed by the scheduler. */
-	call(handler: ScheduledCallHandler): ScheduledCall;
 }
 
 /** Ownership handle for one group's registrations. Closing removes only that group. */
@@ -18,5 +15,5 @@ export interface ScheduleRegistration {
 	close(): void;
 }
 
-/** Wraps one complete occurrence, including claiming and dispatch, in the owner's lifecycle gate. */
+/** Wraps queueing one run, including its claim and dispatch, in the owner's lifecycle gate. */
 export type ScheduleRunner = (operation: () => Promise<void>) => Promise<void>;
