@@ -441,6 +441,34 @@ the error deliberately omits the SQL exception because bindings may contain the
 input text. This is separate from a provider rejection or a terminal usage-save
 failure after provider execution.
 
+## Charging agent runs to credits
+
+Pass `credits: { bucket }` to bill agent runs through `app().billing` credits. The agent's
+scope is the billing owner (an organization, say), so give every agent a `scope`:
+
+```ts
+new App({ ai: { credits: { bucket: 'ai' } }, billing: { provider: stripeBillingProvider() } });
+
+await new StudioAgent({ user, scope: organization.id }).queue('Add a contact form.');
+```
+
+- A top-level run (`run`, `stream`, `queue`) starts only while
+  `app().billing.creditsAvailable(scope, bucket)` is true: credits above 0, or a complimentary
+  owner. Otherwise it throws `BillingCreditsExhaustedError` before any conversation or provider
+  call, so a route can answer 402.
+  Override `startsWithoutCredits()` to return true for a run that finishes work already
+  started, such as cleanup after a run that used the last credits; it is still charged.
+- When the run completes, fails or is stopped, its provider cost (the whole request tree,
+  sub-agents included) becomes credits through `creditsForCost`, settled with
+  `billing.settleCredits` under the key `ai-run:<root request id>`. A continued or retried run
+  spends only the difference. The work already happened, so it is charged past zero.
+- `run.completed` events and results carry the credits as `creditCost`.
+- Spends are recorded under `creditSource()`: the agent name before its first dot
+  (`studio.coding` is `studio`). Override it to name an app; return `null` for an agent that
+  charges its own work, for example only when the outcome is the customer's.
+- Nested agents and direct `ai.generate*` calls are not charged on their own; a nested agent's
+  cost is part of its root run.
+
 ## Models and cost estimates
 
 Select `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol` or `gpt-6-luna` through a per-call `model`

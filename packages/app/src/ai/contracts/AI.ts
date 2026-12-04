@@ -147,6 +147,19 @@ export interface AIOptions {
 	allowance?: AIAllowanceChecker | false;
 	/** Durable cumulative spending reservation at each provider HTTP boundary. */
 	providerBudget?: import('./AIProviderBudget').AIProviderBudgetHook | false;
+	/**
+	 * Charges agent runs to `app().billing` credits. The agent's scope is the billing owner (such as
+	 * an organization). A top-level run starts only while `creditsAvailable` says yes, and its
+	 * provider cost is settled as credits (`creditsForCost`) when it completes, fails or is stopped.
+	 * Omit it, or pass false, and agents spend nothing.
+	 */
+	credits?: AICreditsOptions | false;
+}
+
+/** Which billing credit bucket agent runs spend; see `AIOptions.credits`. */
+export interface AICreditsOptions {
+	/** A `credits` bucket in `db3/billing.json` that has `fromCost`. */
+	bucket: string;
 }
 
 /**
