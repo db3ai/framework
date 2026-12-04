@@ -49,7 +49,7 @@ export function useFileView(view: Ref<ViewRef>, url: (id: string) => string, nam
 			if (controller.signal.aborted) return;
 			text.value = read.text;
 			truncated.value = read.truncated;
-			if (renderer.value === 'diagram') svg.value = await mermaidSvg(read.text);
+			if (renderer.value === 'diagram') svg.value = about.value.mimeType === 'image/svg+xml' ? read.text : await mermaidSvg(read.text);
 		} catch (problem) {
 			if (!controller.signal.aborted) error.value = problem instanceof Error ? problem.message : 'The file could not be loaded.';
 		}

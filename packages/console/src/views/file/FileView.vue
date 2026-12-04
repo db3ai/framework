@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue';
+import { toRef } from 'vue';
 import type { ViewRef } from '@db3.ai/app/views';
 import MarkdownView from '../MarkdownView.vue';
+import DiagramView from './DiagramView.vue';
 import { useFileView } from './useFileView';
 import { useViewPanelTools } from '../viewPanelTools';
 
@@ -13,8 +14,6 @@ const tools = useViewPanelTools();
 const { about, version, text, truncated, svg, error, renderer, source, rows } = useFileView(toRef(props, 'view'), id => props.url(id), name => emit('title', name));
 const versionLabel = (index: number, count: number) => index === 0 ? `Latest (v${count})` : `v${count - index}`;
 
-/** A diagram's SVG in a page of its own, with no scripts. */
-const diagramPage = computed(() => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;display:grid;place-items:center;background:transparent}svg{max-width:100%;height:auto}</style>${svg.value}`);
 </script>
 
 <template>
@@ -32,7 +31,7 @@ const diagramPage = computed(() => `<!doctype html><meta charset="utf-8"><style>
 			<div v-if="renderer === 'markdown'" class="min-h-0 flex-1 overflow-auto px-6 py-5 sm:px-10"><MarkdownView class="mx-auto max-w-3xl" :text="text" :view-icon="viewIcon" @open-view="emit('open-view', $event)" /></div>
 			<iframe v-else-if="renderer === 'page'" class="min-h-0 w-full flex-1 border-0 bg-white" :src="source" :title="about.name" sandbox="allow-scripts allow-forms allow-popups allow-modals" referrerpolicy="no-referrer" />
 			<div v-else-if="renderer === 'image'" class="grid min-h-0 flex-1 place-items-center overflow-auto bg-muted/40 p-4"><img class="max-h-full max-w-full" :src="source" :alt="about.name"></div>
-			<iframe v-else-if="renderer === 'diagram' && svg" class="min-h-0 w-full flex-1 border-0" :srcdoc="diagramPage" :title="about.name" sandbox="" />
+			<DiagramView v-else-if="renderer === 'diagram' && svg" :svg="svg" :title="about.name" />
 			<div v-else-if="renderer === 'table'" class="min-h-0 flex-1 overflow-auto"><table class="w-full border-collapse text-sm"><tbody><tr v-for="(row, index) in rows" :key="index" class="border-b border-border"><component :is="index === 0 ? 'th' : 'td'" v-for="(cell, column) in row" :key="column" class="px-3 py-1.5 text-left align-top whitespace-pre-wrap" :class="index === 0 ? 'sticky top-0 bg-muted font-semibold' : ''">{{ cell }}</component></tr></tbody></table></div>
 			<pre v-else-if="renderer === 'text'" class="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap">{{ text }}</pre>
 			<div v-else-if="renderer === 'download'" class="m-6 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-fg"><p>{{ about.name }} can't be shown here.</p><a class="inline-flex min-h-8 items-center rounded-lg border border-border bg-canvas px-3 font-medium text-canvas-fg hover:bg-muted" :href="`${source}?download`">Download</a></div>

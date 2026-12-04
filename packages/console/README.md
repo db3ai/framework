@@ -27,9 +27,15 @@ AI README). Three pieces show them, and none knows about the others' data:
 ```
 
 `fileViewKind({ url })` shows files from an app's download route: Markdown,
-HTML prototypes and SVG in a sandboxed frame, Mermaid diagrams (Mermaid loads
+HTML prototypes in a sandboxed frame, Mermaid and SVG diagrams (Mermaid loads
 only when one is shown), images, CSV tables and text, with versions, Download
 and Open in new tab. Other types are offered as a download. At most 2 MB of a
 text file is read into the page. A link to an older version opens on that
 version; Latest shows the newest. To build your own file screen, `useFileView(view, url)`
 gives the same state (details, versions, chosen version, text) without the UI.
+
+Diagrams open fitted to the panel. People zoom with the header's −, % and +
+buttons (from small screens up; phones pinch), a pinch, or Ctrl/⌘ with the wheel, pan by dragging or scrolling,
+double-click to zoom in, and press Fit (or `0`) to fit again. The SVG is drawn in
+a frame with no scripts that takes no pointer events, so an SVG's own scripts
+never run; `fitZoom`, `zoomAt` and `svgSize` in `file/zoomPan.ts` hold the maths.
