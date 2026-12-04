@@ -36,7 +36,7 @@ export function fileViewKind(options: FileViewKindOptions): ViewKind {
 			name: 'FileViewKind',
 			props: { view: { type: Object as PropType<ViewRef>, required: true } },
 			emits: ['title', 'open-view'],
-			setup: (props, { emit }) => () => h(FileView, { view: props.view, url: options.url, viewIcon: options.viewIcon, describeVersion: options.describeVersion, onShown: options.shown, onTitle: (title: string) => { emit('title', title); }, onOpenView: (view: ViewRef) => { emit('open-view', view); } }),
+			setup: (props, { emit }) => () => h(FileView, { view: props.view, url: (id: string) => options.url(id), viewIcon: options.viewIcon, describeVersion: options.describeVersion, onShown: options.shown, onTitle: (title: string) => { emit('title', title); }, onOpenView: (view: ViewRef) => { emit('open-view', view); } }),
 		}),
 	};
 }
