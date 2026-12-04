@@ -16,7 +16,7 @@ export interface FileAbout { id: string; name: string; mimeType: string; size: n
  * @param describe - Extra words for a version, or nothing.
  */
 export function versionLabel(versions: FileVersion[], index: number, describe?: (version: FileVersion) => string | undefined): string {
-	const version = versions[index];
+	const version = versions.at(index);
 	if (!version) return '';
 	const number = `v${versions.length - index}`;
 	const when = version.createdAt ? new Date(version.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -42,7 +42,7 @@ export function useFileView(view: Ref<ViewRef>, url: (id: string) => string, nam
 	/** The id whose bytes are shown: the picked version, or the item itself for Latest. */
 	const source = computed(() => url(version.value || view.value.id));
 	/** The version shown, once the details have loaded. */
-	const shown = computed(() => about.value ? about.value.versions.find(entry => entry.id === version.value) ?? about.value.versions[0] ?? null : null);
+	const shown = computed(() => about.value ? about.value.versions.find(entry => entry.id === version.value) ?? about.value.versions.at(0) ?? null : null);
 
 	/** Loads the file's details and versions. */
 	async function load(): Promise<void> {
