@@ -415,8 +415,9 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	 * (a daily check) doesn't block every deploy; disable and uninstall strand every job.
 	 */
 	async #assertNoPendingWork(id: string, upgrade = false): Promise<void> {
-		if (!(this.#definitions[id]?.jobs?.length || this.#records.get(id)?.description.jobs?.length)) return;
-		const kept = upgrade ? (this.#definitions[id]?.jobs ?? []).map(queueableJobName) : [];
+		const declared = (this.#definitions[id]?.jobs ?? []).map(queueableJobName);
+		if (!(declared.length || this.#records.get(id)?.description.jobs?.length)) return;
+		const kept = upgrade ? declared : [];
 		if (await this.#host.queue.hasPendingJobs(`${id}.`, kept)) throw new AppRouteError(409, upgrade
 			? `App "${id}" has outstanding jobs its new version no longer declares. Stop scheduling and drain its queue before upgrading.`
 			: `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
