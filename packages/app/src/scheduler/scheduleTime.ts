@@ -1,3 +1,5 @@
+import type { ScheduleFrequency } from './contracts';
+
 const DAILY_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /**
@@ -75,4 +77,32 @@ export function utcMinute(instant: Date): Date {
 	}
 
 	return new Date(Math.floor(time / 60_000) * 60_000);
+}
+
+/**
+ * Returns the first UTC minute strictly after `after` on which a schedule is due.
+ * Daily times are looked up in their timezone; a local time skipped by a clock change
+ * (such as 01:30 when clocks go forward) is skipped that day, as before.
+ *
+ * @param frequency - Minute, hourly or daily cadence.
+ * @param timezone - IANA timezone used for daily times.
+ * @param after - Instant the next run must follow.
+ * @returns The next due UTC minute.
+ * @example nextScheduledMinute({ type: 'daily', time: '05:00' }, 'UTC', new Date('2026-12-04T06:00:00Z')) // 2026-12-05T05:00Z
+ */
+export function nextScheduledMinute(frequency: ScheduleFrequency, timezone: string, after: Date): Date {
+	const first = utcMinute(after).getTime() + 60_000;
+	if (frequency.type === 'minute') {
+		const step = (frequency.interval ?? 1) * 60_000;
+		return new Date(Math.ceil(first / step) * step);
+	}
+	if (frequency.type === 'hourly') return new Date(Math.ceil(first / 3_600_000) * 3_600_000);
+	// Every timezone offset is a whole number of quarter hours, so only minutes matching the
+	// local minute modulo 15 can be due. Three days covers clock changes that skip a day's time.
+	const localMinute = Number(frequency.time.slice(3));
+	for (let time = first; time < first + 3 * 86_400_000; time += 60_000) {
+		if (new Date(time).getUTCMinutes() % 15 !== localMinute % 15) continue;
+		if (dailyScheduleIsDue(new Date(time), frequency.time, timezone)) return new Date(time);
+	}
+	throw new Error(`No ${frequency.time} ${timezone} in the next three days.`);
 }

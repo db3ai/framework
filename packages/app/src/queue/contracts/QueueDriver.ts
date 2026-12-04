@@ -63,6 +63,8 @@ export interface QueueDriver {
 
 	/** Inspects pending, delayed, reserved and chained work for maintenance; callers must quiesce producers first. Jobs named in `except` don't count. */
 	hasPendingJobs?(jobPrefix: string, except?: readonly string[]): Promise<boolean>;
+	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
+	cancel?(id: QueueJobId): Promise<boolean>;
 	/** Optionally stores worker presence beside the jobs so hosting tools can read it; failures are isolated by the reporter. */
 	reportWorker?(snapshot: QueueWorkerSnapshot): Promise<void>;
 	/** Driver name stored on failed job records and shown in diagnostics. */

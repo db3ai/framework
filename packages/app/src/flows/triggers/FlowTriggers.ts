@@ -8,6 +8,7 @@ import { resolveReferences } from '../graph/references';
 import { FlowTriggerDelivery } from '../models';
 import { renderFlowForm, renderFlowFormDone } from './flowForm';
 import { FLOW_TRIGGER } from './triggerProblems';
+import { FlowStartJob } from '../FlowStartJob';
 
 const BEARER = /^Bearer\s+(\S+)$/i;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,128}$/;
@@ -47,7 +48,7 @@ export interface FlowFormResponse {
  *   holds the flow inputs. An `Idempotency-Key` header makes retries return the first run.
  * - `trigger.form`: a hosted form at `/_db3/flows/<flow>/<trigger>/form` built from the flow
  *   inputs, embeddable in an iframe, with an optional Cloudflare Turnstile check.
- * - `trigger.schedule`: runs on the app scheduler: `every` minute, hour or day, optionally `at`
+ * - `trigger.schedule`: a scheduled `flow.start` job: `every` minute, hour or day, optionally `at`
  *   a time, with fixed `input` values.
  *
  * Programmatic starts use `app().flows.start(name, input)` and need no trigger.
@@ -151,8 +152,8 @@ export class FlowTriggers {
 	}
 
 	/**
-	 * Registers every schedule trigger in the app's flows with the scheduler.
-	 * Call it once while the scheduler process starts.
+	 * Registers every schedule trigger in the app's flows with the scheduler. Each run is a
+	 * `flow.start` job, queued by whichever process takes jobs; call it once at boot.
 	 *
 	 * @param scheduler - The app scheduler.
 	 * @returns Names of the scheduled triggers, as `flow/trigger`.
@@ -169,7 +170,7 @@ export class FlowTriggers {
 		scheduler.register('flows', schedule => {
 			for (const { flow, name, trigger } of found) {
 				const input = (trigger.config?.input ?? {}) as FlowValues;
-				const event = schedule.call(async () => { await this.flows.start(flow.id, input); }).name(`${flow.name}.${name}`);
+				const event = schedule.job(() => new FlowStartJob({ flow: flow.id, input })).name(`${flow.name}.${name}`);
 				const every = trigger.config?.every;
 				const at = trigger.config?.at;
 				if (typeof trigger.config?.timezone === 'string') event.timezone(trigger.config.timezone);

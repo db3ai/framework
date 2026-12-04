@@ -105,8 +105,8 @@ it('loads schedule.ts, queues an hourly review and deduplicates app-owned inbox 
 	const id = (await server.inject({ url: '/api/me', headers })).json().user.id;
 	await application.social!.save(id, { title: 'A discussion to review', url: 'https://example.test/question', notes: 'Prepare a useful answer.' });
 	expect((await application.apps.describe())[0].schedules[0]).toMatchObject({ name: 'social.review-saved-opportunities', frequency: { type: 'hourly' } });
-	for (const hour of ['10', '11']) {
-		expect((await application.scheduler.runDue(new Date(`2026-01-01T${hour}:00:00Z`))).dispatched).toBe(1);
+	for (let run = 0; run < 2; run++) {
+		await application.scheduler.runNow('social.review-saved-opportunities');
 		expect((await application.queue.workNextJob())?.status).toBe('succeeded');
 	}
 	const reminders = await InAppRecord.where({ userId: id, type: 'social.saved-opportunity' }).all();

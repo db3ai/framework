@@ -211,6 +211,9 @@ one available job and returns `null` when idle. Its statuses are `succeeded`,
 `released`, `deferred`, `failed` and `lease_lost`.
 `processNextJob()` returns whether any job was processed, not whether it succeeded.
 
+`queue.cancel(id)` removes a job no worker has claimed yet, such as a delayed one,
+and returns false when it is running or gone.
+
 `startWorker()` starts a claim/wait loop. `workerEnabled: false` or
 `QUEUE_WORKER=false` disables it unless forced. `maxJobsPerTick` bounds sequential
 work per tick; it is not concurrency. Set selection `concurrency` for bounded asynchronous slots within one process,
@@ -236,7 +239,12 @@ await Promise.all([general?.stopAndDrain(), shared?.stopAndDrain()]);
 
 Exclusions win before claiming. Names are exact, without patterns; duplicates
 are removed. Empty names/arrays and fully excluded explicit selections fail.
-Omitting selection retains the configured default. Each execution slot runs one
+Omitting the selection takes the queues this process is given in `DB3_QUEUES` (Cloud
+sets it from the process's `queues` in db3.app.json; a comma list or `*`), or every
+queue when it is unset, so one app process runs all jobs and schedules by default.
+`DB3_QUEUES=""` starts no worker, for a process whose jobs run elsewhere, and so does
+`startWorker(null)`. Starting the first worker in a process also keeps the app's
+schedules queued ([Scheduler](../scheduler/README.md)). Each execution slot runs one
 job at a time, rotates after a claim and skips unavailable queues. Round-robin
 shares claim opportunities, not processing time; running jobs are not preempted.
 

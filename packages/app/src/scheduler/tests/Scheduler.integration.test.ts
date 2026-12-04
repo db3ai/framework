@@ -1,20 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActiveRecord, Database } from '../../db';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '../../db/test/db';
-import {
-	type JobEnvelope,
-	FailedJob,
-	Queue,
-	QueueableJob,
-	type QueueDriver,
-	type QueueDriverPopOptions,
-	type QueueDriverPushInput,
-	type QueueJob,
-	type QueueJobId,
-	type QueueableJobContext,
-	QueuedJob,
-} from '../../queue';
+import { FailedJob, Queue, QueueableJob, type QueueableJobContext, QueuedJob } from '../../queue';
+import { App } from '../../server';
 import { ScheduledOccurrence, Scheduler } from '..';
 
 /**
@@ -56,155 +45,6 @@ class ScheduledFailingJob extends QueueableJob {
 	 */
 	async handle(): Promise<void> {
 		throw new Error('Scheduled failure.');
-	}
-}
-
-/**
- * In-memory queue persistence used while occurrence state remains in SQL.
- */
-class SchedulerMemoryQueueDriver implements QueueDriver {
-	readonly name = 'scheduler-memory';
-	readonly jobs: QueueJob[] = [];
-	readonly failed: QueueJob[] = [];
-	private nextId = 1;
-
-	/**
-	 * Persists one queued job.
-	 *
-	 * @param input - Queue push payload.
-	 * @returns Incrementing queue id.
-	 */
-	async push<TData extends Record<string, unknown>>(
-		input: QueueDriverPushInput<TData>,
-	): Promise<QueueJobId> {
-		const id = this.nextId;
-
-		this.nextId += 1;
-		this.jobs.push({
-			id,
-			queue: input.queue,
-			attempts: 0,
-			payload: input.payload as JobEnvelope<Record<string, unknown>>,
-		});
-
-		return id;
-	}
-
-	/**
-	 * Claims the first queued job.
-	 *
-	 * @param queue - Named queue to inspect.
-	 * @param _options - Unused queue claim options.
-	 * @returns Claimed job or null.
-	 */
-	async pop(
-		queue: string,
-		_options: QueueDriverPopOptions,
-	): Promise<QueueJob | null> {
-		const job = this.jobs.find(candidate => candidate.queue === queue);
-
-		if (!job) return null;
-
-		job.attempts += 1;
-
-		return {
-			...job,
-			payload: {
-				...job.payload,
-				data: {
-					...job.payload.data,
-				},
-			},
-		};
-	}
-
-	/**
-	 * Renews an owned in-memory scheduler job.
-	 *
-	 * @param job - Claimed queue job.
-	 * @returns True when the attempt still owns the job.
-	 */
-	async touch(job: QueueJob): Promise<boolean> {
-		return this.jobs.some(candidate => (
-			candidate.id === job.id
-			&& candidate.attempts === job.attempts
-		));
-	}
-
-	/**
-	 * Removes a completed queue job.
-	 *
-	 * @param job - Completed queue job.
-	 * @returns True when the attempt owned and deleted the job.
-	 */
-	async delete(job: QueueJob): Promise<boolean> {
-		const index = this.jobs.findIndex(candidate => (
-			candidate.id === job.id
-			&& candidate.attempts === job.attempts
-		));
-
-		if (index < 0) return false;
-
-		this.jobs.splice(index, 1);
-
-		return true;
-	}
-
-	/**
-	 * Stores a retry attempt for immediate test reprocessing.
-	 *
-	 * @param job - Released queue job.
-	 * @returns True when the attempt owned and released the job.
-	 */
-	async release(job: QueueJob): Promise<boolean> {
-		const stored = this.jobs.find(candidate => (
-			candidate.id === job.id
-			&& candidate.attempts === job.attempts
-		));
-
-		if (!stored) return false;
-
-		stored.attempts = job.attempts;
-
-		return true;
-	}
-
-	/**
-	 * Restores the consumed attempt for a deferred job.
-	 *
-	 * @param job - Deferred queue job.
-	 * @returns True when the attempt owned and deferred the job.
-	 */
-	async defer(job: QueueJob): Promise<boolean> {
-		const stored = this.jobs.find(candidate => (
-			candidate.id === job.id
-			&& candidate.attempts === job.attempts
-		));
-
-		if (!stored) return false;
-
-		stored.attempts = Math.max(0, job.attempts - 1);
-
-		return true;
-	}
-
-	/**
-	 * Moves a terminal failure out of the active test queue.
-	 *
-	 * @param job - Terminally failed queue job.
-	 * @returns True when the attempt owned and failed the job.
-	 */
-	async fail(job: QueueJob): Promise<boolean> {
-		const owned = this.jobs.some(candidate => (
-			candidate.id === job.id
-			&& candidate.attempts === job.attempts
-		));
-
-		if (!owned) return false;
-
-		this.failed.push(job);
-
-		return await this.delete(job);
 	}
 }
 
@@ -252,200 +92,137 @@ describe('Scheduler SQL occurrence lifecycle', () => {
 		await generatedDatabase?.destroy();
 	});
 
-	it('deduplicates competing minute schedules and dispatches the following minute independently', async () => {
+	afterEach(() => { vi.useRealTimers(); });
+
+	/** Pins the clock (Date only, so database drivers keep their own timers). */
+	function at(iso: string): void {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(iso));
+	}
+
+	/** Reads occurrences as compact `minute status` lines. */
+	async function runs(): Promise<string[]> {
+		return (await occurrences()).map(item => `${item.scheduledFor!.toISOString().slice(11, 16)} ${item.status}`).sort();
+	}
+
+	it('keeps one delayed run queued however many processes keep the schedule', async () => {
+		at('2026-07-23T00:30:10Z');
 		const queue = new Queue(database, { driver: 'database' });
 		const first = new Scheduler(database, queue);
-		const second = new Scheduler(database, queue);
+		const second = new Scheduler(database, new Queue(database, { driver: 'database' }));
 		try {
-			first.job(ScheduledRecordingJob).everyMinute();
-			second.job(ScheduledRecordingJob).everyMinute();
-			const instant = new Date('2026-09-25T13:45:00Z');
-			const results = await Promise.all([first.runDue(instant), second.runDue(instant)]);
-			expect(results.reduce((total, result) => total + result.dispatched, 0)).toBe(1);
-			expect(results.reduce((total, result) => total + result.skipped, 0)).toBe(1);
-			expect(await first.runDue(new Date('2026-09-25T13:46:00Z'))).toMatchObject({ dispatched: 1 });
+			first.job(ScheduledRecordingJob).dailyAt('02:00').timezone('Europe/London');
+			second.job(ScheduledRecordingJob).dailyAt('02:00').timezone('Europe/London');
+			await Promise.all([first.keep(), second.keep(), first.keep()]);
+			expect(await runs()).toEqual(['01:00 queued']);
+			const queued = await ActiveRecord.withDb(generatedDatabase.db, () => QueuedJob.query().all());
+			expect(queued).toHaveLength(1);
+			expect(queued[0]!.payload?.origin).toEqual({ type: 'scheduled-occurrence', id: expect.any(String) });
+			// Due at 01:00 UTC (02:00 in London in summer): 29 minutes 50 seconds from now.
+			expect(Number(queued[0]!.availableAt) - Math.floor(Date.now() / 1000)).toBe(1790);
+			queue.registerJob(ScheduledRecordingJob);
+			await expect(queue.workNextJob()).resolves.toBeNull();
 		} finally { first.close(); second.close(); }
 	});
 
-	it('dispatches a due job and records queue success against its occurrence', async () => {
-		const dispatchQueue = new Queue(database, {
-			driver: 'database',
-		});
-		const scheduler = new Scheduler(database, dispatchQueue);
-
-		scheduler.job(ScheduledRecordingJob)
-			.dailyAt('02:00')
-			.timezone('Europe/London');
-
-		const result = await scheduler.runDue(
-			new Date('2026-07-23T01:00:45.000Z'),
-		);
-
-		expect(result).toMatchObject({
-			due: 1,
-			claimed: 1,
-			dispatched: 1,
-			skipped: 0,
-			failures: [],
-		});
-		const queuedJob = await ActiveRecord.withDb(generatedDatabase.db, () => {
-			return QueuedJob.query().firstOrFail();
-		});
-
-		expect(queuedJob.payload?.origin).toEqual({
-			type: 'scheduled-occurrence',
-			id: expect.any(String),
-		});
-		expect((await occurrences())[0]).toMatchObject({
-			name: 'ScheduledRecordingJob',
-			status: 'queued',
-			queueJobId: String(queuedJob.id),
-			attempts: 0,
-			maxTries: 3,
-		});
-
-		const workerQueue = new Queue(database, {
-			driver: 'database',
-		});
-		const workerScheduler = new Scheduler(database, workerQueue);
-
-		workerQueue.registerJob(ScheduledRecordingJob);
-
-		await expect(workerQueue.workNextJob()).resolves.toMatchObject({
-			status: 'succeeded',
-		});
-
-		expect(ScheduledRecordingJob.handled).toBe(1);
-		expect((await occurrences())[0]).toMatchObject({
-			status: 'succeeded',
-			attempts: 1,
-			finishedAt: expect.any(Date),
-		});
-
-		scheduler.close();
-		workerScheduler.close();
-	});
-
-	it('allows only one scheduler process to claim the same named minute', async () => {
-		const firstDriver = new SchedulerMemoryQueueDriver();
-		const secondDriver = new SchedulerMemoryQueueDriver();
-		const first = new Scheduler(database, new Queue(database, {
-			driver: firstDriver,
-		}));
-		const second = new Scheduler(database, new Queue(database, {
-			driver: secondDriver,
-		}));
-		const dueAt = new Date('2026-07-23T02:00:00.000Z');
-
-		first.job(ScheduledRecordingJob).dailyAt('02:00');
-		second.job(ScheduledRecordingJob).dailyAt('02:00');
-
-		const [firstResult, secondResult] = await Promise.all([
-			first.runDue(dueAt),
-			second.runDue(dueAt),
-		]);
-
-		expect(firstResult.claimed + secondResult.claimed).toBe(1);
-		expect(firstResult.skipped + secondResult.skipped).toBe(1);
-		expect(firstDriver.jobs.length + secondDriver.jobs.length).toBe(1);
-		expect(await occurrences()).toHaveLength(1);
-
-		first.close();
-		second.close();
-	});
-
-	it('records queue retries and terminal failure from a separate worker', async () => {
-		const dispatchQueue = new Queue(database, {
-			driver: 'database',
-			retryDelaySeconds: 0,
-		});
-		const scheduler = new Scheduler(database, dispatchQueue);
-
-		scheduler.job(ScheduledFailingJob).dailyAt('05:00');
-		await scheduler.runDue(new Date('2026-07-23T05:00:00.000Z'));
-
-		const workerQueue = new Queue(database, {
-			driver: 'database',
-		});
-		const workerScheduler = new Scheduler(database, workerQueue);
-
-		workerQueue.registerJob(ScheduledFailingJob);
-
-		await expect(workerQueue.workNextJob()).resolves.toMatchObject({
-			status: 'released',
-		});
-		expect((await occurrences())[0]).toMatchObject({
-			status: 'retrying',
-			attempts: 1,
-			lastError: expect.stringContaining('Scheduled failure.'),
-			nextAttemptAt: expect.any(Date),
-		});
-
-		await expect(workerQueue.workNextJob()).resolves.toMatchObject({
-			status: 'released',
-		});
-		await expect(workerQueue.workNextJob()).resolves.toMatchObject({
-			status: 'failed',
-		});
-		expect((await occurrences())[0]).toMatchObject({
-			status: 'failed',
-			attempts: 3,
-			lastError: expect.stringContaining('Scheduled failure.'),
-			finishedAt: expect.any(Date),
-		});
-		await expect(ActiveRecord.withDb(generatedDatabase.db, () => {
-			return FailedJob.query().all();
-		})).resolves.toHaveLength(1);
-
-		scheduler.close();
-		workerScheduler.close();
-	});
-
-	it('continues after an inline call fails and records both terminal states', async () => {
-		const queue = new Queue(database, {
-			driver: new SchedulerMemoryQueueDriver(),
-		});
+	it('queues the next run as each run starts, and follows a late run with the next from now', async () => {
+		at('2026-09-25T13:45:10Z');
+		const queue = new Queue(database, { driver: 'database' });
 		const scheduler = new Scheduler(database, queue);
-		const successfulCall = vi.fn(async () => {});
+		queue.registerJob(ScheduledRecordingJob);
+		try {
+			scheduler.job(ScheduledRecordingJob).everyMinute();
+			await scheduler.keep();
+			at('2026-09-25T13:46:00Z');
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'succeeded' });
+			expect(await runs()).toEqual(['13:46 succeeded', '13:47 queued']);
+			// The app was down from 13:47 to 13:50:30: the late run runs once, then 13:51 waits.
+			at('2026-09-25T13:50:30Z');
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'succeeded' });
+			await scheduler.keep();
+			expect(await runs()).toEqual(['13:46 succeeded', '13:47 succeeded', '13:51 queued']);
+			expect(ScheduledRecordingJob.handled).toBe(2);
+		} finally { scheduler.close(); }
+	});
 
-		scheduler.call(() => {
-			throw new Error('Cleanup failed.');
-		})
-			.name('failing-cleanup')
-			.dailyAt('04:30');
-		scheduler.call(successfulCall)
-			.name('successful-cleanup')
-			.dailyAt('04:30');
+	it('queues a schedule declared after the process started keeping schedules', async () => {
+		at('2026-09-25T13:45:10Z');
+		const scheduler = new Scheduler(database, new Queue(database, { driver: 'database' }));
+		try {
+			await scheduler.keep();
+			scheduler.register('reports', schedule => { schedule.job(ScheduledRecordingJob).name('hourly').hourly(); });
+			await vi.waitFor(async () => expect(await runs()).toEqual(['14:00 queued']));
+			expect((await occurrences())[0]!.name).toBe('reports.hourly');
+		} finally { scheduler.close(); }
+	});
 
-		const result = await scheduler.runDue(
-			new Date('2026-07-23T04:30:00.000Z'),
-		);
-		const records = await occurrences();
+	it('records queue retries and terminal failure of a run queued now', async () => {
+		const queue = new Queue(database, { driver: 'database', retryDelaySeconds: 0 });
+		const scheduler = new Scheduler(database, queue);
+		queue.registerJob(ScheduledFailingJob);
+		try {
+			scheduler.job(ScheduledFailingJob).dailyAt('05:00');
+			const occurrence = await scheduler.runNow('ScheduledFailingJob');
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'released' });
+			const find = () => ActiveRecord.withDb(generatedDatabase.db, () => ScheduledOccurrence.findOrFail(occurrence.id!));
+			expect(await find()).toMatchObject({ status: 'retrying', attempts: 1, lastError: expect.stringContaining('Scheduled failure.') });
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'released' });
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'failed' });
+			expect(await find()).toMatchObject({ status: 'failed', attempts: 3, finishedAt: expect.any(Date) });
+			await expect(ActiveRecord.withDb(generatedDatabase.db, () => FailedJob.query().all())).resolves.toHaveLength(1);
+			// Starting the run also queued the regular 05:00 run.
+			expect((await runs()).filter(line => line === '05:00 queued')).toHaveLength(1);
+			await expect(scheduler.runNow('missing')).rejects.toThrow('no schedule named');
+		} finally { scheduler.close(); }
+	});
 
-		expect(result).toMatchObject({
-			due: 2,
-			claimed: 2,
-			completed: 1,
-			failures: [{
-				name: 'failing-cleanup',
-				error: expect.stringContaining('Cleanup failed.'),
-			}],
-		});
-		expect(successfulCall).toHaveBeenCalledOnce();
-		expect(records.map(record => ({
-			name: record.name,
-			status: record.status,
-		}))).toEqual([
-			{
-				name: 'failing-cleanup',
-				status: 'failed',
-			},
-			{
-				name: 'successful-cleanup',
-				status: 'succeeded',
-			},
-		]);
+	it('cancels waiting runs by job prefix, keeping excepted jobs and runs already started', async () => {
+		// Cancelled runs never ran, so their rows go and the same minute can be queued again.
+		at('2026-09-25T13:45:10Z');
+		const queue = new Queue(database, { driver: 'database' });
+		const scheduler = new Scheduler(database, queue);
+		queue.registerJob(ScheduledRecordingJob);
+		queue.registerJob(ScheduledFailingJob);
+		try {
+			scheduler.job(ScheduledRecordingJob).hourly();
+			scheduler.job(ScheduledFailingJob).hourly();
+			await scheduler.keep();
+			expect(await scheduler.cancelWaiting('Scheduled', ['ScheduledFailingJob'])).toBe(1);
+			expect((await occurrences()).map(item => `${item.jobName} ${item.status}`)).toEqual(['ScheduledFailingJob queued']);
+			await expect(ActiveRecord.withDb(generatedDatabase.db, () => QueuedJob.query().count())).resolves.toBe(1);
+			// A reserved (running) job is not cancelled.
+			at('2026-09-25T14:00:00Z');
+			const running = await ActiveRecord.withDb(generatedDatabase.db, () => QueuedJob.query().firstOrFail());
+			await generatedDatabase.db(QueuedJob.table).where('id', running.id).update({ reserved_at: Math.floor(Date.now() / 1000) });
+			expect(await scheduler.cancelWaiting('Scheduled')).toBe(0);
+			await scheduler.queueNextRuns('ScheduledRecording');
+			expect(await runs()).toEqual(['14:00 queued', '15:00 queued']);
+			await expect(scheduler.cancelWaiting(' ')).rejects.toThrow('non-empty');
+		} finally { scheduler.close(); }
+	});
 
-		scheduler.close();
+	it('keeps the schedules queued once the app starts taking jobs, with no scheduler process', async () => {
+		const application = new App({ db: generatedDatabase.db, log: { level: 'silent' }, queue: { workerIntervalMs: 100 } });
+		try {
+			application.queue.registerJob(ScheduledRecordingJob);
+			application.scheduler.job(ScheduledRecordingJob).hourly();
+			expect(await runs()).toEqual([]);
+			const worker = application.queue.startWorker({ queues: ['default'] });
+			await vi.waitFor(async () => expect((await runs()).map(line => line.slice(6))).toEqual(['queued']));
+			await worker?.stopAndDrain();
+		} finally { await application.close(); }
+	});
+
+	it('records a run whose job could not be made as failed and reports it', async () => {
+		at('2026-09-25T13:45:10Z');
+		const log = vi.fn();
+		const scheduler = new Scheduler(database, new Queue(database, { driver: 'database' }), log);
+		try {
+			scheduler.job(() => { throw new Error('Invalid job configuration.'); }).name('broken').hourly();
+			await scheduler.keep();
+			expect(await runs()).toEqual(['14:00 failed']);
+			expect((await occurrences())[0]!.lastError).toContain('Invalid job configuration.');
+			expect(log).toHaveBeenCalledWith('The next run of "broken" could not be queued', expect.any(Error));
+		} finally { scheduler.close(); }
 	});
 });

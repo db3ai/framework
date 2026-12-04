@@ -8,6 +8,7 @@ import {
 import type { Database } from '../../db';
 import {
 	Queue,
+	processQueues,
 	QueueRetryLaterError,
 	QueueableJob,
 	type JobEnvelope,
@@ -1078,5 +1079,28 @@ describe('Queue', () => {
 		expect(driver.deferred).toHaveLength(2);
 		expect(driver.failed).toHaveLength(0);
 		expect(driver.jobs[0].attempts).toBe(0);
+	});
+});
+
+describe('processQueues', () => {
+	it('takes every queue unless the process is given some, and none for an empty value', () => {
+		expect(processQueues(undefined)).toEqual({ queues: '*' });
+		expect(processQueues('*')).toEqual({ queues: '*' });
+		expect(processQueues('flows, default')).toEqual({ queues: ['flows', 'default'] });
+		expect(processQueues('')).toBeNull();
+		expect(processQueues(' , ')).toBeNull();
+	});
+});
+
+describe('Queue worker start', () => {
+	it('tells the app once, when this process starts its first worker', async () => {
+		const onWorkerStart = vi.fn();
+		const queue = queueWith(new MemoryQueueDriver(), { onWorkerStart, workerIntervalMs: 100 });
+		const first = queue.startWorker({ queues: ['default'] });
+		const second = queue.startWorker({ queues: ['other'] });
+		await vi.waitFor(() => expect(onWorkerStart).toHaveBeenCalledTimes(1));
+		expect(queue.startWorker(null)).toBeNull();
+		await Promise.all([first?.stopAndDrain(), second?.stopAndDrain()]);
+		expect(onWorkerStart).toHaveBeenCalledTimes(1);
 	});
 });

@@ -161,6 +161,20 @@ describeRedis('RedisQueueDriver', () => {
 		} finally { await driver.close(); await clearRedisPrefix(keyPrefix); }
 	});
 
+	it('cancels a delayed job that no worker has reserved, and never a reserved one', async () => {
+		const keyPrefix = testKeyPrefix(); const driver = testDriver(keyPrefix);
+		try {
+			const waiting = await driver.push({ queue: 'default', payload: testPayload('host.later', {}), delaySeconds: 3600, createdAt: unixTimestamp() });
+			const ready = await driver.push({ queue: 'default', payload: testPayload('host.now', {}), delaySeconds: 0, createdAt: unixTimestamp() });
+			const job = await driver.pop('default', { retryAfterSeconds: 90 });
+			expect(String(job!.id)).toBe(String(ready));
+			expect(await driver.cancel(job!.id)).toBe(false);
+			expect(await driver.cancel(waiting)).toBe(true);
+			expect(await driver.cancel(waiting)).toBe(false);
+			expect(await driver.hasPendingJobs('host.later')).toBe(false);
+		} finally { await driver.close(); await clearRedisPrefix(keyPrefix); }
+	});
+
 	it('pushes and claims immediate jobs', async () => {
 		const keyPrefix = testKeyPrefix();
 		const driver = testDriver(keyPrefix);

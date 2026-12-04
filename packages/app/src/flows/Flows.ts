@@ -4,6 +4,7 @@ import { FLOW_REPLAY_DEFINITION, FLOW_RUN_STATUS } from './constants';
 import type { FlowBlockMetadata, FlowDefinitionSummary, FlowDefinitionWriteOptions, FlowGraphDefinition, FlowReplayOptions, FlowRunOptions, FlowValues, FlowsOptions, StoredFlowDefinition } from './contracts';
 import { FlowBlockRegistry } from './FlowBlockRegistry';
 import { FlowDefinitionError } from './FlowDefinitionError';
+import { FlowStartJob } from './FlowStartJob';
 import { FlowStepJob } from './FlowStepJob';
 import { FlowGraphCompiler } from './graph/FlowGraphCompiler';
 import { FLOW_RUN_BLOCK_TYPE } from './blocks/flowCall';
@@ -65,6 +66,7 @@ export class Flows {
 			},
 		});
 		this.options.queue.registerJob(FlowStepJob);
+		this.options.queue.registerJob(FlowStartJob);
 	}
 
 	/**

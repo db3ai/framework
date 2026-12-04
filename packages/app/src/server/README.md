@@ -253,7 +253,7 @@ framework-owned default database, and clears cached service instances.
 Application subclasses remain responsible for closing any additional resources
 they introduce.
 
-It does not stop a `SchedulerWorker`, drain Queue workers, or close a Redis
+It does not drain Queue workers or close a Redis
 queue driver. Stop accepting work, finish or deliberately terminate workers,
 and close their owned transports before closing the App, while running jobs
 can still resolve `app()`. An injected database remains caller-owned.

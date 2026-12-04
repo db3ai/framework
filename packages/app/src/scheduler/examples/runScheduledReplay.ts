@@ -26,11 +26,10 @@ export async function runScheduledReplay() {
 			await application.db.install(QueuedJob, FailedJob, ScheduledOccurrence);
 			application.queue.registerJob(RecoverableSummaryJob);
 			application.scheduler.job(RecoverableSummaryJob).dailyAt('09:00').timezone('UTC');
-			const minute = new Date('2026-01-01T09:00:00Z');
-			await application.scheduler.runDue(minute);
+			await application.scheduler.runNow(RecoverableSummaryJob.jobName);
 			// Default maxTries is three. Bound the drain so a regression cannot hang.
 			for (let attempt = 0; attempt < 3; attempt++) await application.queue.workNextJob();
-			const original = await ScheduledOccurrence.where('name', RecoverableSummaryJob.jobName).firstOrFail();
+			const original = await ScheduledOccurrence.where({ name: RecoverableSummaryJob.jobName, status: 'failed' }).firstOrFail();
 			const [failure] = await application.queue.failedJobs();
 			if (!failure || original.status !== 'failed') throw new Error('Expected the missing source to reach terminal failure.');
 			await application.storage.write('summary-source.txt', 'Recovered');
@@ -43,9 +42,10 @@ export async function runScheduledReplay() {
 				originalStatus: retained.status, replacementStatus: result?.status, linked,
 				newIdentity: replacement.payload?.uuid !== failure.payload.uuid,
 				text: await application.storage.readToString('reports/recovered.txt'),
-				duplicateSkipped: (await application.scheduler.runDue(minute)).skipped,
+				// Starting the run queued the next 09:00 run; it waits as a delayed job.
+				nextRunWaiting: await ScheduledOccurrence.where({ name: RecoverableSummaryJob.jobName, status: 'queued' }).count(),
 				retainedFailures: (await application.queue.failedJobs()).length,
-				activeJobs: await QueuedJob.query().count(),
+				waitingJobs: await QueuedJob.query().count(),
 			};
 		} finally {
 			try { await application.close(); } finally { await database.destroy(); }

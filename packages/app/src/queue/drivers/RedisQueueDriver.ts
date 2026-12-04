@@ -143,6 +143,22 @@ redis.call('LREM', KEYS[4], 0, ARGV[1])
 return redis.call('HDEL', KEYS[1], ARGV[1])
 `;
 
+const CANCEL_SCRIPT = `
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw then
+	return 0
+end
+
+local record = cjson.decode(raw)
+if record.reservedAt ~= cjson.null and record.reservedAt ~= nil then
+	return 0
+end
+
+redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('LREM', KEYS[3], 0, ARGV[1])
+return redis.call('HDEL', KEYS[1], ARGV[1])
+`;
+
 const FAIL_SCRIPT = `
 local raw = redis.call('HGET', KEYS[1], ARGV[1])
 if not raw then
@@ -409,6 +425,20 @@ export class RedisQueueDriver implements queue.QueueDriver {
 		]);
 
 		return Number(deleted) === 1;
+	}
+
+	/**
+	 * Removes a job no worker has reserved, such as a delayed one.
+	 *
+	 * @param id - Queue job id.
+	 * @returns True when the waiting job was removed.
+	 */
+	async cancel(id: queue.QueueJobId): Promise<boolean> {
+		const raw = await this.#command<string | null>(['HGET', this.#jobsKey(), String(id)]);
+		if (!raw) return false;
+		const { queue: name } = JSON.parse(raw) as RedisQueuedJobRecord;
+		const cancelled = await this.#command<number>(['EVAL', CANCEL_SCRIPT, 3, this.#jobsKey(), this.#delayedKey(name), this.#readyKey(name), String(id)]);
+		return Number(cancelled) === 1;
 	}
 
 	/**

@@ -277,6 +277,18 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 	}
 
 	/**
+	 * Deletes a job no worker has reserved, such as a delayed one.
+	 *
+	 * @param id - Queue job id.
+	 * @returns True when the waiting job was removed.
+	 */
+	async cancel(id: queue.QueueJobId): Promise<boolean> {
+		return await withQueueQueryCategory(() => ActiveRecord.withDb(this.db.knex, async () => {
+			return await QueuedJob.where('id', id).whereNull('reservedAt').delete() === 1;
+		}));
+	}
+
+	/**
 	 * Returns recent terminal failures for queue monitoring and diagnostics.
 	 *
 	 * @param limit - Maximum number of recent failed jobs to return.

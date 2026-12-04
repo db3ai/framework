@@ -403,7 +403,6 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 					return job;
 				});
 			},
-			call: handler => scope.call(handler),
 		}, service), operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation)));
 		this.#cleanup.push(registration.close);
 		this.#schedules.set(id, registration.definitions);
@@ -411,14 +410,19 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 
 	/**
 	 * Refuses to strand active, delayed or chained jobs. All producers and workers must be quiesced for CLI maintenance.
-	 * An upgrade strands only the jobs its new code no longer declares, so a job that queues its own next run
-	 * (a daily check) doesn't block every deploy; disable and uninstall strand every job.
+	 * Waiting scheduled runs are cancelled first (an upgrade keeps those of jobs it still declares).
+	 * An upgrade strands only the jobs its new code no longer declares; disable and uninstall strand every job.
 	 */
 	async #assertNoPendingWork(id: string, upgrade = false): Promise<void> {
 		const declared = (this.#definitions[id]?.jobs ?? []).map(queueableJobName);
 		if (!(declared.length || this.#records.get(id)?.description.jobs?.length)) return;
 		const kept = upgrade ? declared : [];
-		if (await this.#host.queue.hasPendingJobs(`${id}.`, kept)) throw new AppRouteError(409, upgrade
+		// A schedule's next run always waits in the queue, so it is cancelled rather than counted.
+		// If other work is still outstanding the change is refused and the runs are queued again.
+		const cancelled = await this.#host.scheduler.cancelWaiting(`${id}.`, kept);
+		if (!(await this.#host.queue.hasPendingJobs(`${id}.`, kept))) return;
+		if (cancelled) await this.#host.scheduler.queueNextRuns(`${id}.`);
+		throw new AppRouteError(409, upgrade
 			? `App "${id}" has outstanding jobs its new version no longer declares. Stop scheduling and drain its queue before upgrading.`
 			: `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
 	}
