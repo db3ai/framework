@@ -7,6 +7,7 @@ import { csvRows } from '../views/file/csvRows';
 import { fileRenderer } from '../views/file/fileRenderer';
 import { useFileView } from '../views/file/useFileView';
 import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
+import { useZoomPan } from '../views/file/useZoomPan';
 
 /** Renders Markdown nodes to HTML the way a page would show them. */
 async function html(text: string, open?: (view: ViewRef) => void): Promise<string> {
@@ -98,5 +99,55 @@ describe('diagram zoom and pan', () => {
 		// The diagram point under the pointer, (100, 100), is still at (110, 120).
 		expect([view.x + 100 * view.scale, view.y + 100 * view.scale]).toEqual([110, 120]);
 		expect(zoomAt(view, 1000, 0, 0).scale).toBe(8);
+	});
+});
+
+describe('useZoomPan', () => {
+	/** A 1000 × 1000 viewport at the page's corner, and a controller for 500 × 500 content. */
+	function controller() {
+		const element = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }), setPointerCapture: () => {} } as unknown as HTMLElement;
+		const scope = effectScope();
+		const zoom = scope.run(() => useZoomPan(ref(element), ref({ width: 500, height: 500 })))!;
+		return { zoom, scope };
+	}
+
+	it('fits, then stops refitting once someone pans, until Fit', () => {
+		const { zoom, scope } = controller();
+		zoom.fit();
+		expect(zoom.view.value).toEqual({ scale: 1.936, x: 16, y: 16 });
+		zoom.down({ pointerId: 1, clientX: 100, clientY: 100 });
+		zoom.move({ pointerId: 1, clientX: 130, clientY: 90 });
+		zoom.up({ pointerId: 1 });
+		expect(zoom.view.value).toMatchObject({ x: 46, y: 6 });
+		expect(zoom.fitted.value).toBe(false);
+		expect(zoom.key('0')).toBe(true);
+		expect(zoom.fitted.value).toBe(true);
+		scope.stop();
+	});
+
+	it('keeps the content under the fingers during a pinch', () => {
+		const { zoom, scope } = controller();
+		zoom.view.value = { scale: 1, x: 0, y: 0 };
+		zoom.down({ pointerId: 1, clientX: 0, clientY: 0 });
+		zoom.down({ pointerId: 2, clientX: 100, clientY: 0 });
+		// Fingers spread symmetrically, one event at a time.
+		zoom.move({ pointerId: 1, clientX: -50, clientY: 0 });
+		zoom.move({ pointerId: 2, clientX: 150, clientY: 0 });
+		expect(zoom.view.value.scale).toBeCloseTo(2);
+		expect(zoom.view.value.x).toBeCloseTo(-50);
+		zoom.up({ pointerId: 1 });
+		zoom.up({ pointerId: 2 });
+		scope.stop();
+	});
+
+	it('zooms with Ctrl or ⌘ and the wheel, and pans with the wheel alone', () => {
+		const { zoom, scope } = controller();
+		zoom.view.value = { scale: 1, x: 0, y: 0 };
+		zoom.wheel({ ctrlKey: false, metaKey: false, deltaX: 10, deltaY: 20, clientX: 0, clientY: 0 });
+		expect(zoom.view.value).toEqual({ scale: 1, x: -10, y: -20 });
+		zoom.wheel({ ctrlKey: true, metaKey: false, deltaX: 0, deltaY: -200, clientX: 0, clientY: 0 });
+		expect(zoom.view.value.scale).toBeCloseTo(Math.E);
+		expect(zoom.percent.value).toBe('272%');
+		scope.stop();
 	});
 });
