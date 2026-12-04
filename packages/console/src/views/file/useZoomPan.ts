@@ -40,7 +40,7 @@ export function useZoomPan(viewport: Ref<HTMLElement | undefined>, size: Ref<Siz
 	const fingers = () => { const [a, b] = [...pointers.values()] as [Point, Point]; return { distance: Math.hypot(a.x - b.x, a.y - b.y), middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
 
 	function down(event: PointerLike): void {
-		viewport.value?.setPointerCapture?.(event.pointerId);
+		viewport.value?.setPointerCapture(event.pointerId);
 		pointers.set(event.pointerId, point(event));
 		pinch = pointers.size === 2 ? fingers() : null;
 	}

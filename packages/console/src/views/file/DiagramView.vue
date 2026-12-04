@@ -17,7 +17,7 @@ const size = computed(() => svgSize(props.svg) ?? { width: 800, height: 600 });
 const { view, fitted, percent, fit, zoom, actualSize, down, move, up, wheel, key, doubleClick } = useZoomPan(viewport, size);
 /** Only the root SVG is sized; SVGs nested inside it keep their own sizes. */
 const page = computed(() => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden}body>svg{display:block;width:${size.value.width}px!important;height:${size.value.height}px!important;max-width:none!important}</style>${props.svg}`);
-watch(() => props.svg, () => fit());
+watch(() => props.svg, () => { fit(); });
 </script>
 
 <template>
