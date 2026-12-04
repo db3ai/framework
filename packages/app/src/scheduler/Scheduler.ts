@@ -254,7 +254,8 @@ export class Scheduler {
 	/**
 	 * Takes over a due minute whose row never reached the queue: its dispatch failed, or the process
 	 * that claimed it stopped before dispatching. The failed row is replaced, so the error stays in the
-	 * log but the schedule keeps running. A row claimed under a minute ago may still be dispatching.
+	 * log but the schedule keeps running. A dispatched run always records its queue job id, so a row
+	 * without one never reached the queue; one claimed under a minute ago may still be dispatching.
 	 */
 	async #reclaimUnqueued(event: ScheduledEvent, scheduledFor: Date): Promise<ScheduledOccurrence | null> {
 		const stale = await ActiveRecord.withDb(this.database.knex, async () => {
@@ -269,13 +270,13 @@ export class Scheduler {
 
 	/** Creates and dispatches the run's job, delayed until it is due; a failure is kept on the occurrence. */
 	async #dispatch(event: ScheduledJob, occurrence: ScheduledOccurrence, delaySeconds: number): Promise<void> {
-		await ActiveRecord.withDb(this.database.knex, async () => {
+		const job = await ActiveRecord.withDb(this.database.knex, async () => {
 			try {
 				const job = event.createJob();
 				const Job = job.constructor;
 				occurrence.jobName = isQueueableJobClass(Job) ? queueableJobName(Job) : Job.name;
 				await occurrence.save();
-				await this.queue.dispatch(job, { delaySeconds, origin: { type: SCHEDULED_OCCURRENCE_ORIGIN, id: occurrence.id as string } });
+				return job;
 			} catch (error) {
 				occurrence.status = 'failed';
 				occurrence.lastError = errorDetails(error);
@@ -284,5 +285,21 @@ export class Scheduler {
 				throw error;
 			}
 		});
+		let queueJobId: string;
+		try {
+			queueJobId = String(await this.queue.dispatch(job, { delaySeconds, origin: { type: SCHEDULED_OCCURRENCE_ORIGIN, id: occurrence.id as string } }));
+		} catch (error) {
+			await ActiveRecord.withDb(this.database.knex, async () => {
+				occurrence.status = 'failed';
+				occurrence.lastError = errorDetails(error);
+				occurrence.finishedAt = new Date();
+				await occurrence.save();
+			});
+			throw error;
+		}
+		// The queue holds the job now. Record it here too, not only through the queue's events, so a
+		// row without a queue job always means its job never reached the queue.
+		try { await this.database.knex(ScheduledOccurrence.table).where({ id: occurrence.id }).whereNull('queue_job_id').update({ queue_job_id: queueJobId }); }
+		catch (error) { this.log(`The queued run of "${occurrence.name}" could not be linked to its job ${queueJobId}`, error); }
 	}
 }
