@@ -117,7 +117,7 @@ describe('download routes', () => {
 	it('sends the latest version by item id and one version by its own id, sandboxed', async () => {
 		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
 		const first = await application.media.storeVisibleFile({ library, name: 'proto.html', contents: Buffer.from('<h1>One</h1>'), mimeType: 'text/html' });
-		const second = await application.media.storeVersion({ item: first.item, stream: Readable.from(['<h1>Two</h1>']) });
+		const second = await application.media.storeVersion({ item: first.item, stream: Readable.from(['<h1>Two</h1>']), meta: { conversation: 'C1', run: 'R1' } });
 		const latest = await get(`one/files/${first.item.id}`);
 		expect(latest.statusCode).toBe(200);
 		expect(latest.body).toBe('<h1>Two</h1>');
@@ -129,7 +129,7 @@ describe('download routes', () => {
 		expect(pinned.body).toBe('<h1>One</h1>');
 		expect(pinned.headers['cache-control']).toContain('immutable');
 		expect(pinned.headers['content-disposition']).toBe("attachment; filename*=UTF-8''proto.html");
-		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id }, { id: first.file.id }] });
+		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id, conversation: 'C1', run: 'R1' }, { id: first.file.id, conversation: null, run: null }] });
 	});
 
 	it('finds files only in the library the route allows', async () => {

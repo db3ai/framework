@@ -1,8 +1,27 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import type { ViewRef } from '@db3.ai/app/views';
 
+/** One version of a file: when it was stored, and the chat and run that wrote it when an agent did. */
+export interface FileVersion { id: string; createdAt: string | null; conversation?: string | null; run?: string | null }
+
 /** What a download route answers for `?about`. */
-export interface FileAbout { id: string; name: string; mimeType: string; size: number; version: string; versions: { id: string; createdAt: string | null }[] }
+export interface FileAbout { id: string; name: string; mimeType: string; size: number; version: string; versions: FileVersion[] }
+
+/**
+ * How a version reads in the picker: its number, when it was stored, and what `describe` adds,
+ * such as the chat that wrote it. The newest is also called Latest.
+ *
+ * @param versions - All versions, newest first.
+ * @param index - The version's place in `versions`.
+ * @param describe - Extra words for a version, or nothing.
+ */
+export function versionLabel(versions: FileVersion[], index: number, describe?: (version: FileVersion) => string | undefined): string {
+	const version = versions[index];
+	if (!version) return '';
+	const number = `v${versions.length - index}`;
+	const when = version.createdAt ? new Date(version.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+	return [index === 0 ? `Latest (${number})` : number, when, describe?.(version)].filter(Boolean).join(' · ');
+}
 
 /**
  * One file in a viewer: its details and versions, and the version shown. A link to an older
@@ -22,6 +41,8 @@ export function useFileView(view: Ref<ViewRef>, url: (id: string) => string, nam
 
 	/** The id whose bytes are shown: the picked version, or the item itself for Latest. */
 	const source = computed(() => url(version.value || view.value.id));
+	/** The version shown, once the details have loaded. */
+	const shown = computed(() => about.value ? about.value.versions.find(entry => entry.id === version.value) ?? about.value.versions[0] ?? null : null);
 
 	/** Loads the file's details and versions. */
 	async function load(): Promise<void> {
@@ -47,5 +68,5 @@ export function useFileView(view: Ref<ViewRef>, url: (id: string) => string, nam
 	}, { immediate: true, flush: 'sync' });
 	onScopeDispose(() => loading?.abort());
 
-	return { about, version, error, source };
+	return { about, version, error, source, shown };
 }

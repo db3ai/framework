@@ -462,7 +462,9 @@ The router signs the caller in and calls `library`; throw `AppRouteError` there
 to refuse. The id is looked up only in that library: a file item's id sends its
 latest version, a version's own id sends that version (cached as immutable).
 `?about` answers `{ id, name, mimeType, size, version, versions }` as JSON, and
-`?download` asks the browser to save the file.
+`?download` asks the browser to save the file. Versions come newest first as
+`{ id, createdAt, conversation, run }`: the chat and run that wrote a version
+when an agent did, null otherwise.
 
 Every response carries `x-content-type-options: nosniff` and a
 `content-security-policy` with `sandbox`, so a file never runs as your app,

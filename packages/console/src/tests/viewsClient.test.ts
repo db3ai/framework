@@ -5,7 +5,7 @@ import type { ViewRef } from '@db3.ai/app/views';
 import { markdownNodes } from '../views/markdownNodes';
 import { csvRows } from '../views/file/csvRows';
 import { fileRenderer } from '../views/file/fileRenderer';
-import { useFileView } from '../views/file/useFileView';
+import { useFileView, versionLabel } from '../views/file/useFileView';
 import { useFilePreview } from '../views/file/useFilePreview';
 import { pageDocument } from '../views/file/pageFrame';
 import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
@@ -42,7 +42,7 @@ describe('file viewer', () => {
 });
 
 describe('useFileView', () => {
-	const versions = [{ id: 'v2', createdAt: null }, { id: 'v1', createdAt: null }];
+	const versions = [{ id: 'v2', createdAt: null, conversation: 'c2', run: 'r2' }, { id: 'v1', createdAt: null, conversation: 'c1', run: 'r1' }];
 	/** A download route serving one Markdown item with two versions. */
 	function serve() {
 		const requests: string[] = [];
@@ -66,14 +66,23 @@ describe('useFileView', () => {
 		})!;
 		await settle();
 		expect(file.version.value).toBe('v1');
+		expect(file.shown.value).toMatchObject({ id: 'v1', conversation: 'c1' });
 		expect(preview.text.value).toBe('text of v1');
 		file.version.value = '';
 		await settle();
+		expect(file.shown.value).toMatchObject({ id: 'v2', conversation: 'c2' });
 		expect(file.source.value).toBe('/files/item');
 		expect(preview.text.value).toBe('text of item');
 		expect(requests).toEqual(['/files/v1?about', '/files/v1', '/files/item']);
 		scope.stop();
 		vi.unstubAllGlobals();
+	});
+
+	it('labels versions with their number, time and what the app adds', () => {
+		const list = [{ id: 'v2', createdAt: '2026-12-04T14:02:00Z', conversation: 'c2' }, { id: 'v1', createdAt: null, conversation: null }];
+		const chats: Record<string, string> = { c2: 'Booking flow' };
+		expect(versionLabel(list, 0, version => chats[version.conversation ?? ''])).toMatch(/^Latest \(v2\) · .+ · Booking flow$/);
+		expect(versionLabel(list, 1, version => chats[version.conversation ?? ''])).toBe('v1');
 	});
 
 	it('says when the file is gone', async () => {
