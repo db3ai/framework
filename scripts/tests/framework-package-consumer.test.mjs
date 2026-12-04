@@ -278,7 +278,8 @@ function assertInvalidRepositoryUrlIsRejected(temporaryRoot) {
  */
 async function assertRelativeMarkdownLinks(packageRoot) {
 	for (const filePath of await listMarkdownFiles(packageRoot)) {
-		const markdown = await readFile(filePath, 'utf8');
+		// Links shown as code, such as an example `[plan](view:file/01J…)`, are not links.
+		const markdown = (await readFile(filePath, 'utf8')).replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
 		const links = markdown.matchAll(/\]\((?!https?:|mailto:|#)([^)\s]+)(?:\s+"[^"]*")?\)/g);
 
 		for (const link of links) {

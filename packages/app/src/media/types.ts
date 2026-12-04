@@ -5,6 +5,7 @@ import type { MediaFileVisibility } from './constants';
 import type { MediaFile } from './MediaFile';
 import type { MediaItem } from './MediaItem';
 import type { MediaLibrary } from './MediaLibrary';
+import type { MediaUploadTypeName } from './upload/mediaUploadTypes';
 
 /**
  * App-owned scope used to find or create a media library.
@@ -137,6 +138,58 @@ export interface MediaStoreVisibleFileStreamInput extends MediaStoreFileStreamIn
 export interface MediaStoreReconstructedVisibleImageStreamInput extends Omit<MediaStoreVisibleFileStreamInput, 'mimeType' | 'size'> {
 	/** Allowlisted source MIME type used for decoding and canonical output. */
 	mimeType: string;
+}
+
+/**
+ * Input for {@link MediaManager.storeUpload}: an untrusted file as it arrives.
+ */
+export interface MediaStoreUploadInput {
+	/** Library the file is stored in. */
+	library: MediaLibraryInput;
+
+	/** The file's bytes as they arrive, such as an HTTP request body. */
+	stream: Readable;
+
+	/** File name as sent; its extension decides the kind. */
+	name: string;
+
+	/** Kinds accepted, such as `['png', 'pdf']`. */
+	types: readonly MediaUploadTypeName[];
+
+	/** Largest file accepted, in bytes. */
+	maxBytes: number;
+
+	/** Slash-prefixed browser folder. Defaults to the library root. */
+	folderPath?: string | null;
+
+	/** App-owned source label. Defaults to `upload`. */
+	source?: string | null;
+
+	/** App-owned file metadata. */
+	meta?: Record<string, unknown> | null;
+}
+
+/**
+ * Input for {@link MediaManager.storeVersion}: new bytes for an existing browser file.
+ */
+export interface MediaStoreVersionInput {
+	/** The browser file item, or its id. */
+	item: MediaItem | string;
+
+	/** The new version's bytes. */
+	stream: Readable;
+
+	/** Display name; defaults to the current version's. */
+	name?: string | null;
+
+	/** MIME type; defaults to the current version's. */
+	mimeType?: string | null;
+
+	/** App-owned source label; defaults to the current version's. */
+	source?: string | null;
+
+	/** App-owned metadata for this version. */
+	meta?: Record<string, unknown> | null;
 }
 
 /**

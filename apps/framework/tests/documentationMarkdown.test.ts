@@ -229,7 +229,9 @@ test('complete AI context contains every registered article and verified source'
 	// Described app routes add OpenAPI, reference, AI tool and MCP declarations and their guide section.
 	// Agent image input adds its declarations and guide section.
 	// Agent past conversations, summaries and memory add their guide section.
-	assert.ok(contentBytes < 1_912_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.912 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
+	// Agent views (files with versions, download routes, view links) add their guide and README sections.
+	// Agent runs spending billing credits add their AI and Billing README sections.
+	assert.ok(contentBytes < 1_939_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.939 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
 	assert.doesNotMatch(document, /github\.com\/steve-obrien\/platform|git@github\.com:steve-obrien\/platform|\/Users\/steve\//);
 });
 

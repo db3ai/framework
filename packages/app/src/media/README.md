@@ -138,35 +138,59 @@ Use `storeFileStream()` for a managed file that should not appear in the
 browser. Supply a trusted byte size when it is known. When size is omitted,
 storage measures the completed object before the `media_files` row is saved.
 
-Untrusted image uploads should instead use canonical reconstruction:
+## Uploads
+
+`storeUpload()` is the one way an untrusted file enters media. App routes reach it
+through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in);
+call it directly only from another adapter that has already signed the sender in:
 
 ```ts
-const stored = await app.media.storeReconstructedVisibleImageStream({
+import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES } from '@db3.ai/app/media';
+
+const stored = await app.media.storeUpload({
 	library,
-	stream: createReadStream(temporaryPath),
-	name: upload.name,
-	mimeType: detectedMimeType,
-	source: 'upload',
-	folderPath: '/Campaigns',
+	stream: request.raw,
+	name: 'Quote.pdf',
+	types: [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES],
+	maxBytes: 20 * 1024 * 1024,
+	folderPath: '/Attachments',
 });
 ```
 
-The upload adapter should first apply a cheap signature allowlist and require
-the detected type to match its declared type. The framework then passes the
-complete stream through `ImageProcessor.reconstruct()`. Sharp fully decodes the
-input within its pixel and timeout limits, applies orientation, strips metadata
-and trailing bytes, and emits a new image in the same canonical format.
+The file streams to storage; no more than one chunk is held in memory. It is
+refused with `MediaUploadError`, whose message is written for the sender, when:
 
-The reconstructed stream writes directly to a generated durable path without
-buffering the complete source or output in JavaScript memory. The framework
-does not save a media row or browser item until the stream completes. Processor
-failures remove the partial durable object and raise `ImageReconstructionError`,
-allowing an upload adapter to return a validation response rather than a
-storage error.
+- its extension is not one of `types` (`MEDIA_UPLOAD_TYPES` lists every kind:
+  PNG, JPEG, WebP, GIF, PDF, Word `.docx`/`.doc`, Excel `.xlsx`/`.xls`, CSV, TSV,
+  Markdown and plain text),
+- its first bytes are not that kind's (a renamed file is caught before anything
+  is written),
+- it passes `maxBytes`,
+- a text file is not UTF-8 or holds a NUL byte, or
+- an image cannot be decoded.
 
-The media package deliberately does not implement an HTTP upload protocol.
-Authentication, resumable offsets, temporary-resource expiry, and protocol
-responses belong to an app or server adapter above this storage-neutral seam.
+The stored MIME type comes from the kind, never from the sender. Images are
+reconstructed: Sharp fully decodes the input within its pixel and timeout limits,
+applies orientation, strips metadata and trailing bytes, and writes a new image
+in the same format. A refused or failed upload leaves no row and no partial file.
+`mediaUploadAccept(types)` gives the matching `accept` list for a file picker; it
+is also exported from `@db3.ai/app/media/upload-types`, which browser code can import.
+
+## Spreadsheet rows
+
+`readRows()` reads any rows of a stored CSV, TSV or Excel `.xlsx` file:
+
+```ts
+const page = await app.media.readRows(file, { sheet: 'Sales', from: 2001, count: 200 });
+// { sheets: ['Sales', 'Costs'], sheet: 'Sales', rows: [{ row: 2001, cells: ['Ada', '3'] }, …], more: true }
+```
+
+Row numbers count from 1, as spreadsheets do. CSV and TSV are read as a stream
+and reading stops once the rows are found. A workbook is copied to a temporary
+file, because a zip is read from its end, then the sheet is streamed only up to
+the rows asked for and the shared strings only to pick out the ones they use.
+Excel dates come back as day numbers and formulas as their saved results. Old
+`.xls` workbooks are not read this way.
 
 ## Loading Files
 
@@ -197,6 +221,26 @@ source bytes, and then deletes the `media_files` row. Database foreign keys
 remove every browser placement that points at the file. Application references
 such as article content remain app-owned and must be checked before calling this
 framework method.
+
+## Versions
+
+A browser file can keep every version. `storeVersion()` streams new bytes into
+a new managed file and points the item at it; the item's id and path stay the
+same, so a link to the item always shows the latest version and a link to a
+version's own file id keeps showing that version.
+
+```ts
+const { file } = await app.media.storeVersion({ item, stream: Readable.from([markdown]) });
+const versions = await app.media.versions(item); // newest first
+await app.media.deleteItem(item); // every version and its bytes
+```
+
+Each version records its item in `media_files.item_id` (a plain id, not a
+foreign key, because `media_items` already links to the file). Name, type and
+source default to the current version's. Two writers at once both store a
+version and the later one is current. Delete a versioned file with
+`deleteItem()`; `deleteFile()` on its current version would leave the older
+versions behind.
 
 ## Visibility And Public Delivery
 

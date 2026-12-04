@@ -9,7 +9,9 @@ import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, ty
 import { MediaFile } from './MediaFile';
 import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
-import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
+import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError } from './upload';
 
 type MediaFileWriter = (
 	disk: StorageDisk,
@@ -190,6 +192,22 @@ export class MediaManager {
 		const path = requiredString(file.path, 'Managed file path is required.');
 
 		return this.storage.disk(diskName).readStream(path);
+	}
+
+	/**
+	 * Reads some rows of a CSV, TSV or Excel (.xlsx) file, streaming it and stopping once they
+	 * are found, so any part of a large spreadsheet can be read without loading it.
+	 *
+	 * @param fileOrId - Managed file row or ULID.
+	 * @param input - Sheet, first row and row count.
+	 * @returns The rows, the workbook's sheet names and whether more rows follow.
+	 */
+	async readRows(fileOrId: MediaFile | string, input: MediaRowsInput): Promise<MediaRows> {
+		const file = await this.#resolveFile(fileOrId);
+		const delimiter = { 'text/csv': ',', 'text/tab-separated-values': '\t' }[file.mimeType ?? ''];
+		if (delimiter) return delimitedRows(await this.readFileStream(file), delimiter, input);
+		if (file.mimeType === MEDIA_UPLOAD_TYPES.xlsx.mimeType) return xlsxRows(await this.readFileStream(file), input);
+		throw new Error(`${file.name ?? file.id} is not a CSV, TSV or Excel workbook.`);
 	}
 
 	/**
@@ -515,6 +533,100 @@ export class MediaManager {
 	}
 
 	/**
+	 * Stores a file someone uploaded, streaming it to storage. This is the one way untrusted
+	 * uploads enter media: the name's extension must be one of `types`, the first bytes must
+	 * match that kind, the file may not exceed `maxBytes`, text must be UTF-8, and images are
+	 * decoded and written again. The stored MIME type comes from the kind, never from the sender.
+	 *
+	 * @param input - The upload stream, its name, the accepted kinds and where it goes.
+	 * @returns Stored file and browser item rows.
+	 * @throws MediaUploadError with a message for the uploader when the file is refused.
+	 */
+	async storeUpload(input: MediaStoreUploadInput): Promise<MediaStoredVisibleFile> {
+		const name = input.name.replace(/[\\/\x00-\x1f]/g, '').trim().slice(0, 160);
+		const type = mediaUploadType(name, input.types);
+		if (!type) {
+			input.stream.destroy();
+			throw new MediaUploadError(`Attach a ${[...new Set(input.types.map(item => MEDIA_UPLOAD_TYPES[item].label))].join(', ')} file.`);
+		}
+		const stream = await checkedUploadStream(input.stream, type, input.maxBytes, name);
+		/** Storage wraps stream failures in its own errors; the check's own reason is the one to give. */
+		let refused: MediaUploadError | null = null;
+		stream.once('error', error => { if (error instanceof MediaUploadError) refused = error; });
+		const placement = { library: input.library, name, source: input.source ?? 'upload', folderPath: input.folderPath ?? '/', meta: input.meta ?? null };
+		try {
+			return type.image
+				? await this.storeReconstructedVisibleImageStream({ ...placement, stream, mimeType: type.mimeType })
+				: await this.storeVisibleFileStream({ ...placement, stream, mimeType: type.mimeType });
+		} catch (error) {
+			if (refused) throw refused;
+			if (error instanceof ImageReconstructionError) throw new MediaUploadError(`${name} could not be read as a ${type.label} image.`, { cause: error });
+			throw error;
+		}
+	}
+
+	/**
+	 * Stores new bytes for a browser file, keeping the earlier versions. The item keeps its id
+	 * and path and points at the new file, so links to the item show the latest version and
+	 * links to a version's file id keep showing that version.
+	 *
+	 * Two writers at once both store a version; the later save is the current one. Nothing is
+	 * lost, so no transaction is needed.
+	 *
+	 * @param input - The file item, the new bytes and their details.
+	 * @returns The library, the new version and the item.
+	 *
+	 * @example
+	 * const { file } = await app.media.storeVersion({ item, stream: Readable.from(markdown) });
+	 */
+	async storeVersion(input: MediaStoreVersionInput): Promise<MediaStoredVisibleFile> {
+		const item = await this.#resolveItem(input.item);
+		if (item.type !== MEDIA_ITEM_TYPE.file || !item.file?.id) throw new Error(`Media item "${item.id}" is not a file.`);
+		const library = await this.#resolveLibrary(item.library.stringIdOrFail());
+		const previous = await this.#resolveFile(item.file.stringIdOrFail());
+		const file = await this.storeFileStream({
+			library,
+			stream: input.stream,
+			name: input.name ?? previous.name,
+			mimeType: input.mimeType ?? previous.mimeType,
+			source: input.source ?? previous.source,
+			meta: input.meta ?? null,
+		});
+		await MediaFile.where('id', file.id).patch({ item: item.id });
+		if (!previous.item) await MediaFile.where('id', previous.id).patch({ item: item.id });
+		await MediaItem.where('id', item.id).patch({ file: file.id, updatedAt: new Date() });
+		return { library, file: (await MediaFile.find(file.id!))!, item: (await MediaItem.find(item.id!))! };
+	}
+
+	/**
+	 * A browser file's versions, newest first. The first version is included even before a
+	 * second one was stored.
+	 *
+	 * @param itemOrId - Browser file item or id.
+	 */
+	async versions(itemOrId: MediaItem | string): Promise<MediaFile[]> {
+		const item = await this.#resolveItem(itemOrId);
+		const files = await MediaFile.where('item', item.id).orderBy('id', 'desc').all();
+		const current = item.file ? item.file.stringIdOrFail() : null;
+		if (current && !files.some(file => file.id === current)) files.unshift(await this.#resolveFile(current));
+		return files;
+	}
+
+	/**
+	 * Permanently deletes a browser file, every version of it and their stored bytes.
+	 *
+	 * @param itemOrId - Browser file item or id.
+	 */
+	async deleteItem(itemOrId: MediaItem | string): Promise<void> {
+		const item = await this.#resolveItem(itemOrId);
+		if (item.type !== MEDIA_ITEM_TYPE.file) throw new Error(`Media item "${item.id}" is not a file.`);
+		// The current version goes last: deleting it removes the item through its foreign key.
+		const current = item.file ? item.file.stringIdOrFail() : null;
+		const versions = (await this.versions(item)).sort((a, b) => Number(a.id === current) - Number(b.id === current));
+		for (const file of versions) await this.deleteFile(file);
+	}
+
+	/**
 	 * Writes one managed file through the supplied storage operation.
 	 *
 	 * @param input - Shared managed-file metadata and storage options.
@@ -593,6 +705,14 @@ export class MediaManager {
 		}
 
 		return library;
+	}
+
+	/** Resolves a browser item row from a row or id. */
+	async #resolveItem(itemOrId: MediaItem | string): Promise<MediaItem> {
+		if (itemOrId instanceof MediaItem) return itemOrId;
+		const item = await MediaItem.find(itemOrId);
+		if (!item) throw new Error(`Media item "${itemOrId}" was not found.`);
+		return item;
 	}
 
 	/**

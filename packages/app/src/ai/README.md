@@ -67,14 +67,29 @@ returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
 supplying its ID with matching user, scope and agent identity.
 
-### Show an agent images
+### Show an agent files
 
-`input(message, images)` takes up to eight media file ids and shows the model
-those images with the message. Check the caller may read each file first; the
-agent does not. PNG, JPEG, WebP and GIF are scaled to 1600 px WebP; other types
-are refused before the run starts. The ids are saved on the user message,
-replayed in later turns and returned as `images` by `agentConversationTimeline()`.
-A file deleted later becomes a short note, so the conversation keeps working.
+`input(message, files)` takes up to eight media file ids and gives the model those
+files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown and text.
+Store them through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in)
+first (`AGENT_FILE_TYPES` lists the kinds, exported from `@db3.ai/app/ai`), then check the caller may read each
+file; the agent does not. Other types are refused before the run starts.
+
+- Images are scaled to 1600 px WebP and shown as pictures.
+- Documents are uploaded to the OpenAI account once, streamed from storage, and
+  sent by file id. The id is kept in the media file's `meta.aiFiles` for that
+  account, so later turns do not upload again. OpenAI reads PDFs as text and page
+  images, Word as text, and the first 1,000 rows of each sheet with a summary.
+  A run that sends a document uses only the OpenAI provider, which holds the file.
+- When files are attached, the agent also gets `read_attached_rows`, which reads
+  any rows of an attached CSV, TSV or `.xlsx` through `app().media.readRows()`,
+  so it can look past the first 1,000. Set `attachedRowsPerRead` (200 by default)
+  for the most rows one call returns. It reads only files attached in the
+  conversation.
+
+The ids are saved on the user message as `files`, replayed in later turns and
+returned as `files` by `agentConversationTimeline()`. A file deleted later
+becomes a short note, so the conversation keeps working.
 
 Agents default to a maximum of eight model turns per run. Override the protected
 `maxTurns` property with a number to change that limit, or with `null` to allow
@@ -294,8 +309,8 @@ validated and patches applied by the framework. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
 
-`app().ai.conversations.steer({ conversationId, message, images?, idempotencyKey })`
-adds an authorized message, with optional media image ids, to a running turn before its next model call. It returns
+`app().ai.conversations.steer({ conversationId, message, files?, idempotencyKey })`
+adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
 ## Past conversations and memory
@@ -322,6 +337,40 @@ Notes are listed in its instructions and changed with `memory_save`,
 `memory_read` and `memory_delete`; `onMemoryChanged()` runs after a change.
 People edit the same notes through `listMemories`, `saveMemory` and
 `deleteMemory`. Register `AiMemory` in your models and generate a migration.
+
+## Showing people what an agent made
+
+An agent shows people things by linking them in its reply:
+`[the booking flow](view:file/01J…)`. A view is a kind and an id, written and
+read by `viewLink()` and `parseViewLink()` from `@db3.ai/app/views`, which is
+safe to import in the browser. The chat turns these links into buttons that
+open a viewer beside it; the agent never pastes the content again.
+
+Return kinds from `views()` to turn this on. Each `AgentViewKind` adds a
+section to the instructions and its own tools, and knows nothing about chat or
+the other kinds. The framework provides one, `fileViewKind`:
+
+```ts
+protected override views(): AgentViewKind[] {
+	return [fileViewKind({
+		library: () => app().media.libraryFor({ scopeType: 'project', scopeId: this.projectId }),
+		changed: async item => broadcastFileChanged(this.projectId, item),
+	})];
+}
+```
+
+It gives `file_write`, `file_read`, `file_list` and `file_delete` over a media
+library: Markdown plans, single-page HTML prototypes, Mermaid (`.mmd`) or SVG
+diagrams, CSV tables, JSON and text. Writing a path that exists stores a new
+[version](../media/README.md#versions), so links keep working. The newest 40
+files and their links are listed in the instructions; files people uploaded to
+the same library are listed too. Send the files with a
+[download route](../apps/README.md#download-routes-one-way-files-go-out).
+
+Other kinds, such as a preview of a website, a todo list or a connected
+inbox, implement `AgentViewKind` the same way. The browser half is a
+`ViewKind` from `@db3.ai/console`: `MarkdownView` renders the links,
+`ViewPanel` shows the open view, and `fileViewKind({ url })` shows files.
 
 ## Images, embeddings and structured output
 
@@ -684,8 +733,8 @@ and transient errors terminate that request's stream with typed diagnostics.
 ### Queued tool continuation
 
 A queued retry restores the current run's persisted tools and results after its
-original task input. The earlier-conversation history limit does not truncate
-that run's research. Completed tools are supplied as history, not executed again.
+original task input. The earlier-conversation history limit (`maxPreviousMessages`)
+does not truncate that run's research, and never keeps a tool result without its call. Completed tools are supplied as history, not executed again.
 Applications can override `recoverQueuedToolCall(message, rootRequest)` to resolve
 an interrupted tool against a durable operation and return its final tool result.
 The runtime persists that result under the original call id before contacting the
