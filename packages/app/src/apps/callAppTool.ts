@@ -22,15 +22,16 @@ const object = (value: unknown) => (value && typeof value === 'object' && !Array
  * win over the agent's arguments. `AppRouteError` messages come back as refusals the agent can read;
  * anything else is thrown. An answer longer than `maxText` characters is cut.
  */
-export async function callAppTool(apps: Apps<any>, tool: AppTool, caller: AppToolCaller, args: unknown, maxText = 200_000): Promise<AppToolAnswer> {
+export async function callAppTool(apps: Apps, tool: AppTool, caller: AppToolCaller, args: unknown, maxText = 200_000): Promise<AppToolAnswer> {
 	const input = object(args);
-	const params: Record<string, string> = {};
+	const given = new Map(Object.entries(input));
+	const chosen: [string, string][] = [];
 	for (const key of tool.params) {
-		const value = input[key];
+		const value = given.get(key);
 		if (typeof value !== 'string' || !value || value.length > 200 || value.includes('/')) return { text: `Give ${key} as an id.`, refused: true };
-		params[key] = value;
+		chosen.push([key, value]);
 	}
-	Object.assign(params, caller.params);
+	const params: Record<string, string> = { ...Object.fromEntries(chosen), ...caller.params };
 	const actor = typeof input.reason === 'string' && tool.route.method !== 'GET' ? { ...caller.actor, reason: input.reason.slice(0, 500) } : caller.actor;
 	try {
 		const result = await apps.run(async () => {

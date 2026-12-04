@@ -8,7 +8,7 @@ import type { AgentTool } from './contracts/Agent';
  * `fixed` naming the path parameters `caller.params` fills, such as the organization and environment
  * the agent works in, so it can only reach those. A refusal is the text the agent reads.
  */
-export function appAgentTools(apps: Apps<any>, tools: readonly AppTool[], caller: AppToolCaller, maxText = 40_000): AgentTool[] {
+export function appAgentTools(apps: Apps, tools: readonly AppTool[], caller: AppToolCaller, maxText = 40_000): AgentTool[] {
 	return tools.map(entry => Object.assign(tool({
 		name: entry.name, description: entry.description, strict: false,
 		parameters: entry.inputSchema as never,
