@@ -5,6 +5,10 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: each scheduled run records its timing in words in a new nullable
+	`scheduled_occurrences.timing` column (`describeScheduleTiming()`, also on
+	`ScheduledTaskDefinition.timing`), so tools can list an app's schedules from its
+	database. `scheduler:list` prints the timing instead of the raw frequency and timezone.
 - App: schedules run as delayed queue jobs; there is no scheduler process. The first
 	worker a process starts calls `app().scheduler.keep()`, which queues each schedule's
 	next run (one per schedule and minute, however many processes do it); each run queues

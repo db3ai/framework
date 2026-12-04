@@ -212,7 +212,7 @@ export class Scheduler {
 	/** Claims one occurrence row; null when another process claimed it first. */
 	#claim(event: ScheduledEvent, scheduledFor: Date): Promise<ScheduledOccurrence | null> {
 		const definition = event.definition();
-		return ActiveRecord.withDb(this.database.knex, () => ScheduledOccurrence.claim({ name: definition.name, kind: definition.kind, scheduledFor, jobName: definition.jobName }));
+		return ActiveRecord.withDb(this.database.knex, () => ScheduledOccurrence.claim({ name: definition.name, kind: definition.kind, scheduledFor, jobName: definition.jobName, timing: definition.timing }));
 	}
 
 	/** Creates and dispatches the run's job, delayed until it is due; a failure is kept on the occurrence. */

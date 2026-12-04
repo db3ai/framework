@@ -117,6 +117,8 @@ describe('Scheduler SQL occurrence lifecycle', () => {
 			expect(await runs()).toEqual(['01:00 queued']);
 			const queued = await ActiveRecord.withDb(generatedDatabase.db, () => QueuedJob.query().all());
 			expect(queued).toHaveLength(1);
+			const [occurrence] = await ActiveRecord.withDb(generatedDatabase.db, () => ScheduledOccurrence.query().all());
+			expect(occurrence!.timing).toBe('Daily at 02:00 Europe/London');
 			expect(queued[0]!.payload?.origin).toEqual({ type: 'scheduled-occurrence', id: expect.any(String) });
 			// Due at 01:00 UTC (02:00 in London in summer): 29 minutes 50 seconds from now.
 			expect(Number(queued[0]!.availableAt) - Math.floor(Date.now() / 1000)).toBe(1790);

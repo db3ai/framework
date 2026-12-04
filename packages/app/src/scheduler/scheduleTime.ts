@@ -106,3 +106,15 @@ export function nextScheduledMinute(frequency: ScheduleFrequency, timezone: stri
 	}
 	throw new Error(`No ${frequency.time} ${timezone} in the next three days.`);
 }
+
+/**
+ * Reads a schedule's timing as words, for lists and for Cloud's process view.
+ * @param frequency - The schedule's frequency.
+ * @param timezone - IANA timezone a daily time is read in.
+ * @returns For example "Every 5 minutes", "Hourly" or "Daily at 05:00 UTC".
+ */
+export function describeScheduleTiming(frequency: ScheduleFrequency, timezone: string): string {
+	if (frequency.type === 'minute') return frequency.interval && frequency.interval > 1 ? `Every ${frequency.interval} minutes` : 'Every minute';
+	if (frequency.type === 'hourly') return 'Hourly';
+	return `Daily at ${frequency.time} ${timezone}`;
+}

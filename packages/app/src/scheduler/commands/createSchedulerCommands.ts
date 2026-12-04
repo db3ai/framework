@@ -1,6 +1,6 @@
 import type { CliCommand } from '../../cli';
 import { SCHEDULED_OCCURRENCE_STATUSES } from '../constants';
-import type { ScheduledOccurrenceStatus, ScheduledTaskDefinition } from '../contracts';
+import type { ScheduledOccurrenceStatus } from '../contracts';
 import { ScheduledOccurrence } from '../ScheduledOccurrence';
 
 /**
@@ -13,7 +13,7 @@ export function createSchedulerCommands(): CliCommand[] {
 			/** Lists registered definitions without queueing anything. */
 			async run(context) {
 				const application = await context.prepareApp();
-				for (const definition of application.scheduler.definitions()) context.write(`${definition.name}\t${describeFrequency(definition)}\t${definition.timezone}${definition.jobName ? `\t${definition.jobName}` : ''}`);
+				for (const definition of application.scheduler.definitions()) context.write(`${definition.name}\t${definition.timing}${definition.jobName ? `\t${definition.jobName}` : ''}`);
 			},
 		},
 		{ name: 'scheduler:run', description: 'Queue one run of a schedule now, beside its regular runs.', arguments: [{ name: 'name', required: true }],
@@ -43,12 +43,4 @@ export function createSchedulerCommands(): CliCommand[] {
 			},
 		},
 	];
-}
-
-/** Reads a schedule's cadence as words. */
-function describeFrequency(definition: ScheduledTaskDefinition): string {
-	const frequency = definition.frequency;
-	if (frequency.type === 'minute') return frequency.interval ? `every ${frequency.interval} minutes` : 'every minute';
-	if (frequency.type === 'hourly') return 'hourly (UTC)';
-	return `daily at ${frequency.time}`;
 }

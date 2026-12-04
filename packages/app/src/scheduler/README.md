@@ -77,8 +77,11 @@ does the cancelling; a run already claimed by a worker is never cancelled.
 
 ## Run history
 
-`ScheduledOccurrence` records the schedule name, due minute, job name, queue ids,
-attempts, error, next-attempt time and lifecycle timestamps:
+`ScheduledOccurrence` records the schedule name, its timing in words (such as
+`Daily at 05:00 UTC`, from `describeScheduleTiming()`), due minute, job name,
+queue ids, attempts, error, next-attempt time and lifecycle timestamps. Each
+schedule's waiting row is its next run and its newest finished row is its last
+run, which is how db3 Cloud lists an app's schedules without loading its code:
 
 ```text
 claimed -> queued -> running -> succeeded

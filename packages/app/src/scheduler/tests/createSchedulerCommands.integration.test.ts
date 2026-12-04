@@ -51,7 +51,7 @@ describe('shared scheduler CLI with SQL', () => {
 
 	it('lists schedules, queues a run now and reads its history', async () => {
 		expect(await runner().run(['scheduler:list'])).toBe(0);
-		expect(output.at(-1)).toBe('cli-maintenance\tevery minute\tUTC\tcli-maintenance');
+		expect(output.at(-1)).toBe('cli-maintenance\tEvery minute\tcli-maintenance');
 		expect(await runner().run(['scheduler:run', 'cli-maintenance'])).toBe(0);
 		expect(output.at(-1)).toMatch(/^\[scheduler\] Queued cli-maintenance/);
 		expect(await runner().run(['scheduler:history', '--limit', '1', '--status=queued'])).toBe(0);

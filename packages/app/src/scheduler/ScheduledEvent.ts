@@ -1,5 +1,5 @@
 import type * as scheduler from './contracts';
-import { nextScheduledMinute, normalizeDailyTime, normalizeScheduleTimezone } from './scheduleTime';
+import { describeScheduleTiming, nextScheduledMinute, normalizeDailyTime, normalizeScheduleTimezone } from './scheduleTime';
 
 /**
  * Fluent timing configuration shared by scheduled jobs.
@@ -117,6 +117,7 @@ export abstract class ScheduledEvent {
 			kind: this.kind,
 			frequency: this.frequency(),
 			timezone: this.configuredTimezone,
+			timing: describeScheduleTiming(this.frequency(), this.configuredTimezone),
 			...(jobName ? {
 				jobName,
 			} : {}),

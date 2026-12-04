@@ -58,6 +58,8 @@ export interface ScheduledTaskDefinition {
 	timezone: string;
 	/** Durable queue job name when known without invoking a factory. */
 	jobName?: string;
+	/** The timing in words, such as "Daily at 05:00 UTC"; each run records it. */
+	timing: string;
 }
 
 /**

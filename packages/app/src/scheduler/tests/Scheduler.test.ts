@@ -124,6 +124,7 @@ describe('Scheduler definitions', () => {
 		const scheduler = definitionScheduler();
 		const event = scheduler.job(DefinitionJob).hourly().timezone('Asia/Kolkata');
 		expect(scheduler.definitions()[0].frequency).toEqual({ type: 'hourly' });
+		expect(scheduler.definitions()[0].timing).toBe('Hourly');
 		expect(next(event, '2026-03-29T00:00:00Z')).toBe('2026-03-29T01:00:00.000Z');
 		expect(next(event, '2026-03-29T00:59:59Z')).toBe('2026-03-29T01:00:00.000Z');
 		expect(next(event, '2026-10-25T00:30:00Z')).toBe('2026-10-25T01:00:00.000Z');
@@ -136,6 +137,9 @@ describe('Scheduler definitions', () => {
 		const scheduler = definitionScheduler();
 		const event = scheduler.job(DefinitionJob).everyMinutes(15).timezone('Asia/Kolkata');
 		expect(scheduler.definitions()[0].frequency).toEqual({ type: 'minute', interval: 15 });
+		expect(scheduler.definitions()[0].timing).toBe('Every 15 minutes');
+		expect(event.everyMinutes(1).definition().timing).toBe('Every minute');
+		event.everyMinutes(15);
 		expect(next(event, '2026-03-29T00:00:00Z')).toBe('2026-03-29T00:15:00.000Z');
 		expect(next(event, '2026-03-29T00:14:59Z')).toBe('2026-03-29T00:15:00.000Z');
 		expect(next(event, '2026-03-29T23:50:00Z')).toBe('2026-03-30T00:00:00.000Z');
@@ -164,7 +168,7 @@ describe('Scheduler definitions', () => {
 		scheduler.job(DefinitionJob).dailyAt('02:00').timezone('Europe/London');
 		expect(scheduler.definitions()).toEqual([{
 			name: 'DefinitionJob', kind: 'job', jobName: 'DefinitionJob',
-			frequency: { type: 'daily', time: '02:00' }, timezone: 'Europe/London',
+			frequency: { type: 'daily', time: '02:00' }, timezone: 'Europe/London', timing: 'Daily at 02:00 Europe/London',
 		}]);
 		scheduler.close();
 	});

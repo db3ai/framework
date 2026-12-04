@@ -18,6 +18,8 @@ interface ScheduledOccurrenceClaim {
 	scheduledFor: Date;
 	/** Queue job name when known before a factory is invoked. */
 	jobName?: string;
+	/** The schedule's timing in words when the run was queued. */
+	timing: string;
 }
 
 /**
@@ -68,6 +70,13 @@ export class ScheduledOccurrence extends ActiveRecord {
 				maxLength: 255,
 				index: true,
 				comment: 'Durable queue job name for job occurrences.',
+			}),
+
+			timing: field.string({
+				required: false,
+				length: 120,
+				maxLength: 120,
+				comment: 'The schedule timing in words when this run was queued, such as "Daily at 05:00 UTC".',
 			}),
 
 			scheduledFor: field.timestamp({
@@ -187,6 +196,7 @@ export class ScheduledOccurrence extends ActiveRecord {
 			name: claim.name,
 			kind: claim.kind,
 			jobName: claim.jobName,
+			timing: claim.timing,
 			scheduledFor: claim.scheduledFor,
 			status: 'claimed',
 			attempts: 0,
@@ -217,6 +227,7 @@ export class ScheduledOccurrence extends ActiveRecord {
 	declare name: string | null;
 	declare kind: scheduler.ScheduledTaskKind | null;
 	declare jobName: string | null;
+	declare timing: string | null;
 	declare scheduledFor: Date | null;
 	declare status: scheduler.ScheduledOccurrenceStatus | null;
 	declare queueJobId: string | null;
