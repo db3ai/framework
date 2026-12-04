@@ -48,6 +48,11 @@ Pure, App and Create use one lockstep version and one release entry.
 - App: an agent's earlier-conversation window no longer starts with a tool result
 	whose call was cut off. Long tool-heavy conversations failed with OpenAI's
 	"No tool call found for function call output" on the next message.
+- App: agent runs can spend billing credits. `ai.credits: { bucket }` checks
+	`billing.creditsAvailable(scope, bucket)` before a top-level run starts (throwing
+	`BillingCreditsExhaustedError`) and settles the run's provider cost as credits when it
+	completes, fails or is stopped, under the agent's `creditSource()`. Billing adds
+	`creditsAvailable` and `settleCredits` (spends only the difference for a growing total).
 - App: the two levels are named main app (`App`, `app()`) and sub app (`apps/<id>`):
 	`AppService` is now `SubApp` (reaching the main app as `this.app`, was `this.host`),
 	and `defineApp`, `AppManifest`, `AppDefinition(s)`, `AppServices`, `AppStartContext`,
