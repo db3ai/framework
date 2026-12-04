@@ -27,7 +27,8 @@ npm run db:make:migration -- add_note_field
 `queue` aliases `queue:work`. It starts a worker and stays alive until SIGINT/SIGTERM
 requests orderly shutdown; it finishes its active jobs before the CLI closes its app.
 Without queue flags it takes the queues in `DB3_QUEUES`, which Cloud sets from the
-process's `queues` in db3.app.json. There is no scheduler process: a process taking
+process's `queues` in db3.app.json; an empty `DB3_QUEUES` (`queues: []`) makes it
+stop with an error, since that process may take no jobs. There is no scheduler process: a process taking
 jobs keeps the schedules queued (see the [Scheduler](../scheduler/README.md)). `queue --once` processes at most one available delivery. Existing
 service consoles remain available during application migration.
 

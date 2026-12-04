@@ -16,7 +16,7 @@ test('creates an independent client/server app with optional AI and no inherited
 		assert.equal(manifest.name, 'my-app');
 		const profile = JSON.parse(await readFile(join(target, 'db3.app.json'), 'utf8'));
 		assert.equal(profile.name, 'my-app');
-		assert.deepEqual(profile.processes.map(process => process.name), ['web', 'queue', 'scheduler']);
+		assert.deepEqual(profile.processes.map(process => process.name), ['web']);
 		const release = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 		assert.equal(manifest.dependencies['@db3.ai/app'], release.version);
 		assert.match(manifest.scripts['db:make:migration'], /^npm run check && /);

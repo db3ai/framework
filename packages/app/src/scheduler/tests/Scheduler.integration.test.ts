@@ -119,6 +119,7 @@ describe('Scheduler SQL occurrence lifecycle', () => {
 			expect(queued).toHaveLength(1);
 			const [occurrence] = await ActiveRecord.withDb(generatedDatabase.db, () => ScheduledOccurrence.query().all());
 			expect(occurrence!.timing).toBe('Daily at 02:00 Europe/London');
+			expect(occurrence!.queueJobId).toBe(String(queued[0]!.id));
 			expect(queued[0]!.payload?.origin).toEqual({ type: 'scheduled-occurrence', id: expect.any(String) });
 			// Due at 01:00 UTC (02:00 in London in summer): 29 minutes 50 seconds from now.
 			expect(Number(queued[0]!.availableAt) - Math.floor(Date.now() / 1000)).toBe(1790);
@@ -213,6 +214,40 @@ describe('Scheduler SQL occurrence lifecycle', () => {
 			await vi.waitFor(async () => expect((await runs()).map(line => line.slice(6))).toEqual(['queued']));
 			await worker?.stopAndDrain();
 		} finally { await application.close(); }
+	});
+
+	it('tries again later when the next run cannot be queued, replacing a failed dispatch row', async () => {
+		vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+		vi.setSystemTime(new Date('2026-09-25T13:45:10Z'));
+		const log = vi.fn();
+		const scheduler = new Scheduler(database, new Queue(database, { driver: 'database' }), log);
+		/** Waits for the database work a timer started (setImmediate is left real). */
+		const until = async (expected: string[]) => {
+			for (let index = 0; index < 2_000 && JSON.stringify(await runs()) !== JSON.stringify(expected); index++) await new Promise(resolve => setImmediate(resolve));
+			expect(await runs()).toEqual(expected);
+		};
+		try {
+			let broken = true;
+			scheduler.job(() => { if (broken) throw new Error('Queue is away.'); return new ScheduledRecordingJob(); }).name('flaky').hourly();
+			await scheduler.keep();
+			expect(await runs()).toEqual(['14:00 failed']);
+			broken = false;
+			await vi.advanceTimersByTimeAsync(5_000);
+			await until(['14:00 queued']);
+
+			// An app being enabled while its gate is closed gets its runs once the gate opens.
+			let open = false;
+			scheduler.register('billing', schedule => { schedule.job(() => new ScheduledRecordingJob()).name('summary').hourly(); }, operation => open ? operation() : Promise.reject(new Error('The app is changing.')));
+			await vi.waitFor(() => expect(log).toHaveBeenCalledWith('The next run of "billing.summary" could not be queued', expect.any(Error)));
+			open = true;
+			await vi.advanceTimersByTimeAsync(5_000);
+			await until(['14:00 queued', '14:00 queued']);
+
+			// A factory schedule is restored by its owner's name prefix after its waiting run was cancelled.
+			expect(await scheduler.cancelWaiting('Scheduled')).toBe(2);
+			await scheduler.queueNextRuns('billing.');
+			expect((await occurrences()).map(item => `${item.name} ${item.status}`)).toEqual(['billing.summary queued']);
+		} finally { scheduler.close(); }
 	});
 
 	it('records a run whose job could not be made as failed and reports it', async () => {

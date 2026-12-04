@@ -5,6 +5,10 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: the scheduler retries queueing a schedule's next run (5 s doubling to 5 min) when the
+	database, queue or app gate refuses it, and takes over a due minute whose row never
+	reached the queue. `db3 queue:work` with an empty `DB3_QUEUES` stops with an error
+	instead of taking `default`.
 - App: each scheduled run records its timing in words in a new nullable
 	`scheduled_occurrences.timing` column (`describeScheduleTiming()`, also on
 	`ScheduledTaskDefinition.timing`), so tools can list an app's schedules from its
