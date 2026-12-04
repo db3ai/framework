@@ -8,6 +8,7 @@ import { fileRenderer } from '../views/file/fileRenderer';
 import { useFileView, versionLabel } from '../views/file/useFileView';
 import { useFilePreview } from '../views/file/useFilePreview';
 import { pageDocument } from '../views/file/pageFrame';
+import { MAX_WORD_BYTES, WORD_MIME_TYPE, WORD_SANDBOX, wordDocument } from '../views/file/wordDocument';
 import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
 import { useZoomPan } from '../views/file/useZoomPan';
 
@@ -31,7 +32,7 @@ describe('markdown view links', () => {
 
 describe('file viewer', () => {
 	it('picks a renderer from the media type', () => {
-		expect(['text/markdown', 'text/html', 'image/svg+xml', 'image/png', 'text/vnd.mermaid', 'text/csv', 'application/json', 'application/pdf'].map(fileRenderer)).toEqual(['markdown', 'page', 'diagram', 'image', 'diagram', 'table', 'text', 'download']);
+		expect(['text/markdown', 'text/html', 'image/svg+xml', 'image/png', 'text/vnd.mermaid', 'text/csv', 'application/json', WORD_MIME_TYPE, 'application/pdf'].map(fileRenderer)).toEqual(['markdown', 'page', 'diagram', 'image', 'diagram', 'table', 'text', 'word', 'download']);
 	});
 
 	it('reads quoted CSV cells and stops at the row limit', () => {
@@ -179,5 +180,27 @@ describe('useZoomPan', () => {
 		expect(zoom.view.value.scale).toBeCloseTo(Math.E);
 		expect(zoom.percent.value).toBe('272%');
 		scope.stop();
+	});
+});
+
+describe('Word documents', () => {
+	it('shows a document in a frame with no scripts and no network', () => {
+		expect(WORD_SANDBOX).not.toContain('allow-scripts');
+		expect(WORD_SANDBOX).not.toContain('allow-same-origin');
+		expect(wordDocument('<section>Hi</section>')).toMatch(/^<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">.*<section>Hi<\/section>$/);
+	});
+
+	it('offers a document too big to draw as a download, without reading all of it', async () => {
+		let pulled = 0;
+		const body = new ReadableStream<Uint8Array>({ pull(controller) { pulled++; controller.enqueue(new Uint8Array(4 * 1024 * 1024)); } });
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+		const scope = effectScope();
+		const preview = scope.run(() => useFilePreview(ref({ name: 'big.docx', mimeType: WORD_MIME_TYPE, url: '/files/big' })))!;
+		for (let index = 0; index < 20 && preview.renderer.value === 'word'; index++) { await new Promise(resolve => setTimeout(resolve)); await nextTick(); }
+		expect(preview.renderer.value).toBe('download');
+		expect(preview.error.value).toBe('');
+		expect(pulled * 4 * 1024 * 1024).toBeLessThanOrEqual(MAX_WORD_BYTES + 8 * 1024 * 1024);
+		scope.stop();
+		vi.unstubAllGlobals();
 	});
 });

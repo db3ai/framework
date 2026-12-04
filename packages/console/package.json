@@ -17,6 +17,7 @@
 		"@db3.ai/app": "0.1.0",
 		"@db3.ai/flow-designer": "0.1.0",
 		"@getdom/studio": "0.2.11",
+		"docx-preview": "0.4.1",
 		"marked": "18.2.0",
 		"mermaid": "12.3.0",
 		"pinia": "^3.0.4",

@@ -5,6 +5,9 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- Console: `FilePreview` shows Word documents (`.docx`) as pages, in the storage
+	browser and file views, drawn in the browser in a frame with no scripts or network
+	(new dependency `docx-preview`; files over 25 MB are offered as a download).
 - App: the scheduler retries queueing a schedule's next run (5 s doubling to 5 min) when the
 	database, queue or app gate refuses it, and takes over a due minute whose row never
 	reached the queue. `db3 queue:work` with an empty `DB3_QUEUES` stops with an error

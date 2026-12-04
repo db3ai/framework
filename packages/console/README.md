@@ -65,6 +65,14 @@ in a `srcdoc` frame with no origin (`sandbox` without `allow-same-origin`) and
 a Content-Security-Policy set before anything the page holds, so a page may run
 its own scripts and load from https but never reach the app or send anything.
 Images load straight from the URL, so it must show them inline.
+Word documents (`.docx`) are drawn as pages with their fonts, pictures, tables,
+headers and footers by [docx-preview](https://github.com/VolodymyrBaydalka/docxjs),
+loaded only the first time one is shown. The browser reads the file (up to
+`MAX_WORD_BYTES`, 25 MB; a bigger one is offered as a download without being read
+to the end) and draws it in a `srcdoc` frame with no scripts, no origin and a policy
+that allows only `data:` pictures and fonts from the document itself. Links keep
+only web, email and in-document addresses and open in a new tab. Older `.doc`
+files are offered as a download.
 `useFilePreview(file)` gives the same state (renderer, text, table rows, SVG)
 without the UI. Studio's file views and the storage browser both use it.
 
