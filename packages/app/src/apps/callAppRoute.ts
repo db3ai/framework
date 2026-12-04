@@ -62,7 +62,7 @@ async function sendRouteFile<TService>(route: AppRoute<TService>, context: AppRo
 	const owner = item ?? (file.item ? await MediaItem.where({ library, id: file.item }).first() : null);
 	if ('about' in context.query) {
 		const versions = owner ? await app().media.versions(owner) : [file];
-		return { id: owner?.id ?? file.id, name: file.name, mimeType: file.mimeType, size: Number(file.size), version: file.id, versions: versions.map(version => ({ id: version.id, createdAt: version.get('createdAt') })) };
+		return { id: owner?.id ?? file.id, name: file.name, mimeType: file.mimeType, size: Number(file.size), version: file.id, versions: versions.map(version => ({ id: version.id, createdAt: version.get('createdAt'), ...writer(version.meta) })) };
 	}
 	return new AppRouteFile(file, await app().media.readFileStream(file), !item, 'download' in context.query);
 }
@@ -81,4 +81,9 @@ async function storeRouteUpload<TService>(route: AppRoute<TService>, context: Ap
 		if (error instanceof MediaUploadError) throw new AppRouteError(400, error.message);
 		throw error;
 	}
+}
+
+/** The chat and run that wrote a version, when an agent did (see `file_write`). */
+function writer(meta: Record<string, unknown> | null | undefined): { conversation: string | null; run: string | null } {
+	return { conversation: typeof meta?.conversation === 'string' ? meta.conversation : null, run: typeof meta?.run === 'string' ? meta.run : null };
 }

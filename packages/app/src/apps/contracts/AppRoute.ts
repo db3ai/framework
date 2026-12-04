@@ -46,7 +46,8 @@ export interface AppRouteUpload<TService = unknown> {
  * run only in a sandbox with no access to the app's pages or cookies, everything else not at all.
  *
  * `?about` answers JSON instead: `{ id, name, mimeType, size, version, versions }`, versions
- * newest first. `?download` asks the browser to save the file.
+ * newest first, each `{ id, createdAt, conversation, run }`: the chat and run that wrote it, when
+ * an agent did. `?download` asks the browser to save the file.
  */
 export interface AppRouteDownload<TService = unknown> {
 	/** Media library the file must be in. Throw AppRouteError to refuse. */

@@ -362,7 +362,9 @@ protected override views(): AgentViewKind[] {
 It gives `file_write`, `file_read`, `file_list` and `file_delete` over a media
 library: Markdown plans, single-page HTML prototypes, Mermaid (`.mmd`) or SVG
 diagrams, CSV tables, JSON and text. Writing a path that exists stores a new
-[version](../media/README.md#versions), so links keep working. The newest 40
+[version](../media/README.md#versions), so links keep working. Each version
+records the chat and run that wrote it in its `meta` (`{ conversation, run }`,
+from `writtenBy()`), so a file can lead back to its conversation. The newest 40
 files and their links are listed in the instructions; files people uploaded to
 the same library are listed too. Send the files with a
 [download route](../apps/README.md#download-routes-one-way-files-go-out).

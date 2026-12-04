@@ -75,6 +75,10 @@ describe('file view kind', () => {
 		expect(lastRequest.tools?.map(item => item.name)).toEqual(expect.arrayContaining(['file_write', 'file_read', 'file_list', 'file_delete']));
 		const item = await MediaItem.where({ path: '/plan.md' }).first();
 		expect(item).not.toBeNull();
+		const conversation = await AiConversation.query().first();
+		const written = await MediaFile.find(item!.file!.stringIdOrFail());
+		expect(written!.meta).toMatchObject({ conversation: conversation!.id, run: expect.any(String) });
+		expect((await AiRequest.find(String(written!.meta!.run)))!.conversation?.id).toBe(conversation!.id);
 		expect(changes).toEqual([{ path: '/plan.md', deleted: false }]);
 	});
 

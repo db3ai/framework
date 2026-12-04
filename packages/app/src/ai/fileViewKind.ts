@@ -6,6 +6,7 @@ import { MediaFile, MediaItem, MEDIA_ITEM_TYPE, type MediaLibrary } from '../med
 import { viewLink } from '../views/viewLinks';
 import { app } from '../server/appContext';
 import type { AgentViewKind } from './contracts/AgentViewKind';
+import { aiExecutionContext } from './AiExecutionContext';
 
 /** File kinds an agent writes, by extension. Each is text, so the agent can read it back. */
 export const AGENT_WRITABLE_FILE_TYPES: Readonly<Record<string, string>> = {
@@ -119,8 +120,8 @@ ${lines.length ? lines.join('\n') : '- No files yet.'}${files.length > INSTRUCTI
 					const existing = await findItem(library, target.path);
 					const stream = Readable.from([content]);
 					const stored = existing
-						? await app().media.storeVersion({ item: existing, stream, mimeType: target.mimeType, source: 'agent' })
-						: await app().media.storeVisibleFileStream({ library, stream, name: target.name, mimeType: target.mimeType, folderPath: target.folder, source: 'agent' });
+						? await app().media.storeVersion({ item: existing, stream, mimeType: target.mimeType, source: 'agent', meta: writtenBy() })
+						: await app().media.storeVisibleFileStream({ library, stream, name: target.name, mimeType: target.mimeType, folderPath: target.folder, source: 'agent', meta: writtenBy() });
 					await changed({ id: stored.item.id!, path: stored.item.path!, deleted: false });
 					return { path: stored.item.path, link: viewLink({ kind: 'file', id: stored.item.id! }), version: stored.file.id, created: !existing };
 				},
@@ -162,4 +163,15 @@ ${lines.length ? lines.join('\n') : '- No files yet.'}${files.length > INSTRUCTI
 			}), { title: 'Delete file', description: 'Delete a file.' }),
 		],
 	};
+}
+
+/**
+ * Which chat and run wrote a version, kept in the version's `meta` so a file can lead back to
+ * the conversation that made it. Empty outside an agent run.
+ */
+export function writtenBy(): { conversation: string; run: string } | null {
+	const state = aiExecutionContext.getStore();
+	const conversation = state?.conversation.id;
+	const run = state?.rootAiRequest.id;
+	return conversation && run ? { conversation: String(conversation), run: String(run) } : null;
 }

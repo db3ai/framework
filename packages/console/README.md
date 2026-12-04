@@ -32,7 +32,21 @@ only when one is shown), images, CSV tables and text, with versions, Download
 and Open in new tab. Other types are offered as a download. At most 2 MB of a
 text file is read into the page. A link to an older version opens on that
 version; Latest shows the newest. `useFileView(view, url)` gives the details,
-versions and chosen version without the UI.
+versions, chosen version and the version `shown` without the UI.
+
+Each version carries the chat and run that wrote it when an agent did
+(`conversation`, `run`). Two options let an app use that: `describeVersion`
+adds words to a version in the picker (`v3 · 4 Dec 2026, 14:02 · Booking
+flow`), and `shown(file, version)` is told each time the version on screen
+changes, so the app can open the chat that wrote it.
+
+```ts
+fileViewKind({
+	url: id => `/api/apps/studio/files/${id}`,
+	describeVersion: version => chats.get(version.conversation ?? '')?.title,
+	shown: (_file, version) => { if (version.conversation) openChat(version.conversation); },
+});
+```
 
 ## Previewing any file
 
