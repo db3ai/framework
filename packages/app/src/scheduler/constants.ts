@@ -23,5 +23,4 @@ export const SCHEDULED_OCCURRENCE_STATUSES: scheduler.ScheduledOccurrenceStatus[
  */
 export const SCHEDULED_TASK_KINDS: scheduler.ScheduledTaskKind[] = [
 	'job',
-	'call',
 ];

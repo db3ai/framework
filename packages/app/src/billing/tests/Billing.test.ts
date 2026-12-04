@@ -213,6 +213,37 @@ describe('prepaid credits', () => {
 		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(-500);
 	});
 
+	it('lets work start only while credits are left, the account is complimentary, and not suspended', async () => {
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
+		const customerId = await withCard('org_1');
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
+		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(true);
+		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 1000, key: 'all-of-it' });
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
+		await application.billing.setComplimentary({ ownerId: 'org_1', complimentary: true });
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(true);
+		await webhook({ type: 'charge.disputed', customerId, providerId: 'pi_1', amount: 1000 });
+		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
+	});
+
+	it('settles growing work up to a total, spending only the difference each time', async () => {
+		await withCard('org_1');
+		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
+		const settle = (total: number) => application.billing.settleCredits({ ownerId: 'org_1', bucket: 'ai', key: 'ai-run:1', total, source: 'studio' });
+		expect(await settle(0)).toEqual({ spent: 0, balance: 1000 });
+		expect(await settle(5)).toEqual({ spent: 5, balance: 995 });
+		expect(await settle(5)).toEqual({ spent: 0, balance: 995 });
+		expect(await settle(8)).toEqual({ spent: 3, balance: 992 });
+		expect(await settle(2)).toEqual({ spent: 0, balance: 992 });
+		// Another key that shares the prefix is its own settlement.
+		expect(await application.billing.settleCredits({ ownerId: 'org_1', bucket: 'ai', key: 'ai-run:10', total: 1200 })).toEqual({ spent: 1200, balance: -208 });
+		expect(await application.billing.creditUsage('org_1')).toEqual([
+			{ bucket: 'ai', source: null, credits: 1200 },
+			{ bucket: 'ai', source: 'studio', credits: 8 },
+		]);
+	});
+
 	it('tops up automatically when the balance falls below the threshold', async () => {
 		await withCard('org_1');
 		await application.billing.setAutoTopUp({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });

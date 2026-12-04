@@ -9,10 +9,10 @@ import { App } from '@db3.ai/app/server';
 import { registerDailySummary } from './registerDailySummary';
 
 /**
- * Evaluates a fixed minute, processes its SQL-backed job and checks deduplication.
+ * Keeps a daily schedule queued, runs it once now and checks that only one next run waits.
  *
- * This isolated lab owns its schema and files. It does not run historical
- * application schedules or wait for wall-clock time to pass.
+ * This isolated lab owns its schema and files. It does not wait for 09:00: `keep()` queues
+ * the next 09:00 run as a delayed job, and `runNow()` queues one run for the worker now.
  *
  * @returns Stable scheduling, processing and history observations.
  */
@@ -24,15 +24,22 @@ export async function runDailySummary() {
 		try {
 			await application.db.install(QueuedJob, FailedJob, ScheduledOccurrence);
 			registerDailySummary();
-			const minute = new Date('2026-01-01T09:00:00Z');
-			const first = await application.scheduler.runDue(minute);
-			const repeated = await application.scheduler.runDue(minute);
+			// Starting a worker calls keep() for you; two processes doing it still queue one run.
+			await application.scheduler.keep();
+			await application.scheduler.keep();
+			const next = await ScheduledOccurrence.where({ name: 'write-daily-summary', status: 'queued' }).all();
+			await application.scheduler.runNow('write-daily-summary');
 			const processed = await application.queue.workNextJob();
 			if (!processed) throw new Error('The scheduled job was not available to the worker.');
-			const occurrence = await ScheduledOccurrence.where('name', 'write-daily-summary').firstOrFail();
-			const text = await application.storage.readToString('reports/latest.txt');
-			const notDue = await application.scheduler.runDue(new Date('2026-01-01T09:01:00Z'));
-			return { dispatched: first.dispatched, duplicateSkipped: repeated.skipped, processed: processed.status, occurrenceStatus: occurrence.status, text, nextMinuteDue: notDue.due };
+			const ran = await ScheduledOccurrence.where({ name: 'write-daily-summary', status: 'succeeded' }).firstOrFail();
+			return {
+				waiting: next.length,
+				nextAt: next[0]!.scheduledFor!.toISOString().slice(11, 16),
+				processed: processed.status,
+				ranStatus: ran.status,
+				text: await application.storage.readToString('reports/latest.txt'),
+				stillWaiting: await ScheduledOccurrence.where({ name: 'write-daily-summary', status: 'queued' }).count(),
+			};
 		} finally {
 			try { await application.close(); } finally { await database.destroy(); }
 		}

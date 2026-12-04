@@ -46,6 +46,8 @@ type QueueJobExecutionFactory = (
 export class Queue implements queue.QueueService {
 	#jobClasses = new Map<string, queue.QueueableJobClass>();
 	private readonly handlers = new Map<string, QueueJobExecutionFactory>();
+	/** Whether this process has started a worker, so onWorkerStart runs once. */
+	#workerStarted = false;
 	readonly #ownedJobs = new Map<string, { Job: queue.QueueableJobClass; run: queue.QueueJobRunner }>();
 	private readonly driver: queue.QueueDriver;
 	private readonly monitor: QueueMonitor | null;
@@ -101,11 +103,17 @@ export class Queue implements queue.QueueService {
 		};
 	}
 
-	/** Checks active, delayed, reserved and chained payloads after producers have been quiesced. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
+	async cancel(id: queue.QueueJobId): Promise<boolean> {
+		if (!this.driver.cancel) throw new Error(`Queue driver "${this.driver.name}" cannot cancel a waiting job.`);
+		return this.driver.cancel(id);
+	}
+
+	/** Checks active, delayed, reserved and chained payloads after producers have been quiesced; jobs named in `except` don't count. */
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		if (!jobPrefix.trim()) throw new Error('A non-empty job prefix is required.');
 		if (!this.driver.hasPendingJobs) throw new Error(`Queue driver "${this.driver.name}" cannot inspect outstanding app work.`);
-		return this.driver.hasPendingJobs(jobPrefix);
+		return this.driver.hasPendingJobs(jobPrefix, except);
 	}
 
 	/**
@@ -669,13 +677,16 @@ export class Queue implements queue.QueueService {
 
 	/**
 	 * Starts a worker with backend-owned idle waiting for a named queue or selection unless disabled.
+	 * Without a selection it takes the queues this process is given (`DB3_QUEUES`, which Cloud sets
+	 * from the process's `queues` in db3.app.json), or every queue: one process runs all jobs and
+	 * schedules until the app splits them across processes. `DB3_QUEUES=""` starts no worker.
 	 * @example queue.startWorker({ queues: '*', excludeQueues: ['articles'] });
 	 */
 	startWorker(
-		queue: string | queue.QueueSelection = process.env.QUEUE_NAME || this.options.queue || 'default',
+		queue: string | queue.QueueSelection | null = processQueues(),
 		options: queue.QueueWorkerOptions = {},
 	): QueueWorker | null {
-		if (this.workerDisabled() && !options.force) return null;
+		if (queue === null || (this.workerDisabled() && !options.force)) return null;
 
 		const worker = new QueueWorker(
 			this,
@@ -687,6 +698,10 @@ export class Queue implements queue.QueueService {
 		);
 
 		worker.start();
+		if (!this.#workerStarted) {
+			this.#workerStarted = true;
+			void Promise.resolve().then(() => this.options.onWorkerStart?.()).catch(error => console.error('[queue] Starting work in this process failed', error));
+		}
 
 		return worker;
 	}
@@ -989,6 +1004,17 @@ export class Queue implements queue.QueueService {
 			failure.error,
 		);
 	}
+}
+
+/**
+ * Reads the queues this process takes from `DB3_QUEUES`: unset takes every queue, an empty
+ * value none, otherwise a comma-separated list or `*`.
+ * @example processQueues() // { queues: '*' }
+ */
+export function processQueues(value = process.env.DB3_QUEUES): queue.QueueSelection | null {
+	if (value === undefined || value.trim() === '*') return { queues: '*' };
+	const queues = value.split(',').map(name => name.trim()).filter(Boolean);
+	return queues.length ? { queues } : null;
 }
 
 function queueDriverFromEnv(): queue.QueueDriverName {

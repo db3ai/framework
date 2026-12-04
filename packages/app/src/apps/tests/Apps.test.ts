@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 describe('app composition through public exports', () => {
-	it('restores owned jobs in a fresh worker, deduplicates hourly occurrences and removes only app registrations', async () => {
+	it('restores owned jobs in a fresh worker, keeps one hourly run waiting and cancels it when the app changes', async () => {
 		AppReviewJob.handled = 0;
 		const social = feature();
 		social.jobs = [AppReviewJob];
@@ -71,10 +71,14 @@ describe('app composition through public exports', () => {
 		await producer.apps.install('social');
 		await producer.apps.boot();
 		expect((await producer.apps.describe())[0]).toMatchObject({ jobs: ['social.review'], schedules: [{ owner: 'social', name: 'social.review', frequency: { type: 'hourly' } }] });
-		expect((await producer.scheduler.runDue(new Date('2026-01-01T10:59:00Z'))).due).toBe(0);
-		expect((await producer.scheduler.runDue(new Date('2026-01-01T11:00:00Z'))).dispatched).toBe(1);
-		expect((await producer.scheduler.runDue(new Date('2026-01-01T11:00:00Z'))).skipped).toBe(1);
+		await producer.scheduler.keep();
+		await producer.scheduler.keep();
+		const waiting = () => ScheduledOccurrence.where({ name: 'social.review', status: 'queued' }).count();
+		expect(await waiting()).toBe(1);
+		await producer.queue.dispatch(new AppReviewJob());
+		// Other work is outstanding, so the change is refused and the waiting run stays queued.
 		await expect(producer.apps.manage('uninstall', 'social')).rejects.toThrow('outstanding jobs');
+		expect(await waiting()).toBe(1);
 		expect(producer.apps.social).toBeDefined();
 		await producer.close();
 		expect(producer.scheduler.definitions()).toHaveLength(0);
@@ -82,14 +86,15 @@ describe('app composition through public exports', () => {
 		await worker.apps.boot();
 		expect((await worker.queue.workNextJob())?.status).toBe('succeeded');
 		expect(AppReviewJob.handled).toBe(1);
-		worker.scheduler.call(() => {}).name('host.daily').daily();
+		worker.scheduler.job(() => new AppReviewJob()).name('host.daily').daily();
 		await worker.apps.manage('disable', 'social');
+		expect(await waiting()).toBe(0);
+		expect(await QueuedJob.query().count()).toBe(0);
 		expect(worker.scheduler.definitions().map(event => event.name)).toEqual(['host.daily']);
 		await worker.apps.manage('enable', 'social');
 		expect(worker.scheduler.definitions()).toHaveLength(2);
 		await worker.apps.manage('uninstall', 'social');
 		expect(worker.scheduler.definitions().map(event => event.name)).toEqual(['host.daily']);
-		expect(await ScheduledOccurrence.where('name', 'social.review').count()).toBe(1);
 	});
 
 	it('drains an executing app job through its durable completion before disabling', async () => {
@@ -117,9 +122,11 @@ describe('app composition through public exports', () => {
 		await application.queue.dispatch(new AppReviewJob(), { delaySeconds: 3600 });
 		await expect(application.apps.manage('disable', 'social')).rejects.toThrow('outstanding jobs');
 		await application.apps.close();
-		await expect(application.apps.install('social')).rejects.toThrow('outstanding jobs');
+		// An upgrade keeps a job its new version still declares, like a daily check that queues its next run.
+		await expect(application.apps.install('social')).resolves.toMatchObject({ state: 'enabled' });
 		await expect(application.apps.uninstall('social')).rejects.toThrow('outstanding jobs');
-		social.jobs = []; social.schedule = schedule => { schedule.job(AppReviewJob).hourly(); };
+		social.jobs = [];
+		await expect(application.apps.install('social')).rejects.toThrow('no longer declares'); social.schedule = schedule => { schedule.job(AppReviewJob).hourly(); };
 		await expect(application.apps.boot()).rejects.toThrow('must be declared');
 		expect(application.scheduler.definitions()).toEqual([]);
 	});

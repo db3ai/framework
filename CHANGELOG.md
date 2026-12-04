@@ -5,6 +5,54 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App: the scheduler retries queueing a schedule's next run (5 s doubling to 5 min) when the
+	database, queue or app gate refuses it, and takes over a due minute whose row never
+	reached the queue. `db3 queue:work` with an empty `DB3_QUEUES` stops with an error
+	instead of taking `default`.
+- App: each scheduled run records its timing in words in a new nullable
+	`scheduled_occurrences.timing` column (`describeScheduleTiming()`, also on
+	`ScheduledTaskDefinition.timing`), so tools can list an app's schedules from its
+	database. `scheduler:list` prints the timing instead of the raw frequency and timezone.
+- App: schedules run as delayed queue jobs; there is no scheduler process. The first
+	worker a process starts calls `app().scheduler.keep()`, which queues each schedule's
+	next run (one per schedule and minute, however many processes do it); each run queues
+	the next as it starts, and a late run is followed by the next one from now, not by
+	every missed minute. Removed `SchedulerWorker`, `SchedulerCheckpointRecord`
+	(`scheduler_checkpoints`), `runDue()`, inline `call()` schedules (flow schedule
+	triggers queue a `flow.start` job), `runSchedulerConsole` and the `scheduler` /
+	`scheduler:work` commands. `scheduler:run <name>` queues one run now
+	(`scheduler.runNow()`).
+- App: changing an app cancels its waiting scheduled runs (`scheduler.cancelWaiting()`)
+	before the outstanding-jobs check, and queues them again if the change is refused;
+	an upgrade keeps those of jobs it still declares. `queue.cancel(id)` removes a job no
+	worker has claimed yet, on the database and Redis drivers.
+- App: `queue.startWorker()` without a selection takes the queues in `DB3_QUEUES`
+	(Cloud sets it from a process's `queues` in db3.app.json), or every queue, so one
+	app process runs requests, jobs and schedules by default; `DB3_QUEUES=""` or
+	`startWorker(null)` starts none. `db3 queue` reads `DB3_QUEUES` too. The Starter
+	runs as one process.
+- App: upload routes. An app route with `upload` (`types`, `maxBytes`, `library`)
+	takes one file as an `application/octet-stream` body and streams it into media
+	through the new `app.media.storeUpload()`, which checks the extension, the first
+	bytes, the size and UTF-8 text, and reconstructs images. `MEDIA_UPLOAD_TYPES`,
+	`IMAGE_UPLOAD_TYPES` and `DOCUMENT_UPLOAD_TYPES` name the kinds. Other app routes
+	refuse an octet-stream body.
+- App: agents read documents. `agent.input(message, files)` (was `images`) takes
+	PDF, Word, Excel, CSV, TSV, Markdown and text as well as images; documents are
+	uploaded to OpenAI once, streamed, and sent by file id. Message metadata,
+	steering and `agentConversationTimeline()` use `files` (was `images`); images
+	attached before this change are no longer replayed. `read_attached_rows` and
+	`app.media.readRows()` read any rows of a CSV, TSV or `.xlsx`.
+- Console: `AiPrompt` binds `v-model:files` (was `v-model:images`) and accepts every
+	kind an agent reads by default.
+- App: an agent's earlier-conversation window no longer starts with a tool result
+	whose call was cut off. Long tool-heavy conversations failed with OpenAI's
+	"No tool call found for function call output" on the next message.
+- App: agent runs can spend billing credits. `ai.credits: { bucket }` checks
+	`billing.creditsAvailable(scope, bucket)` before a top-level run starts (throwing
+	`BillingCreditsExhaustedError`) and settles the run's provider cost as credits when it
+	completes, fails or is stopped, under the agent's `creditSource()`. Billing adds
+	`creditsAvailable` and `settleCredits` (spends only the difference for a growing total).
 - App: the two levels are named main app (`App`, `app()`) and sub app (`apps/<id>`):
 	`AppService` is now `SubApp` (reaching the main app as `this.app`, was `this.host`),
 	and `defineApp`, `AppManifest`, `AppDefinition(s)`, `AppServices`, `AppStartContext`,

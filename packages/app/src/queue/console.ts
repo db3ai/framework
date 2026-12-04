@@ -2,7 +2,7 @@ import { parseJsonRecord, unknownErrorMessage } from '@db3.ai/pure';
 
 import type { Logger } from '../logging';
 import type * as queue from './contracts';
-import type { Queue } from './Queue';
+import { processQueues, type Queue } from './Queue';
 import { QueueWorker } from './QueueWorker';
 
 interface QueueConsoleLogOptions {
@@ -417,11 +417,15 @@ export function queueConsoleSelection(parsed: ParsedQueueConsoleArgs, workers: Q
 		return workers[pool]!;
 	}
 	if (queues !== undefined && single !== undefined) throw new Error('Use --queues or --queue, not both.');
+	const excludeQueues = excluded === undefined ? [] : excluded.split(',').map(name => name.trim());
+	if (queues === undefined && single === undefined && process.env.DB3_QUEUES !== undefined) {
+		const selected = processQueues();
+		// The app profile gave this process `queues: []`, so a worker command has nothing it may take.
+		if (!selected) throw new Error('DB3_QUEUES is empty, so this process takes no queues. Give it queues in db3.app.json or pass --queues.');
+		return { ...selected, excludeQueues };
+	}
 	const names = queues ?? single ?? process.env.QUEUE_NAME ?? 'default';
-	return {
-		queues: names === '*' ? '*' : names.split(',').map(name => name.trim()),
-		excludeQueues: excluded === undefined ? [] : excluded.split(',').map(name => name.trim()),
-	};
+	return { queues: names === '*' ? '*' : names.split(',').map(name => name.trim()), excludeQueues };
 }
 
 async function dispatchQueueJob(

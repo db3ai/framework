@@ -312,8 +312,12 @@ The `db3` executable belongs to the framework. `server/cli.config.ts` supplies
 the app factory and registers its database commands; there is no app-owned
 command parser or CLI entry point. Run `npx db3 --help` from the app root to see
 available commands. The existing npm database scripts invoke that shared CLI.
-`npx db3 queue` starts a queue worker and `npx db3 scheduler` starts the scheduler;
-the explicit `queue:work` and `scheduler:work` forms remain available. The
+The web process also takes queue jobs and keeps schedules queued (`server/index.ts`
+starts one worker after listening), so the starter runs as one process. To move jobs
+to their own process, add `{ "name": "queue", "kind": "queue", "script": "queue",
+"queues": ["*"] }` to `db3.app.json` and give the web process `"queues": []`; `npx
+db3 queue` runs the same worker locally. There is no scheduler process: whichever
+process takes jobs keeps each schedule's next run queued. The
 configuration's `prepareApp` boots installed nested apps only for operational
 commands. `npx db3 list --json` lists the same aliases, arguments and options
 without starting the app or connecting to SQL.
@@ -420,8 +424,8 @@ evidence that a live provider was called.
 ## Before public deployment
 
 Build with `npm run build`, apply migrations in a release step, and run
-`NODE_ENV=production npm start` behind HTTPS. The build also compiles the server,
-queue and scheduler to `dist-server/` with `db3 build:server`, so production
+`NODE_ENV=production npm start` behind HTTPS. The build also compiles the server
+and queue worker to `dist-server/` with `db3 build:server`, so production
 processes start with plain `node` instead of compiling TypeScript at every start. Set `APP_ORIGIN` to the exact HTTPS
 origin and configure `HOST`/`PORT` for your reverse proxy. Set `TRUSTED_PROXIES`
 to the exact IP or CIDR ranges of proxies directly connecting to the Node

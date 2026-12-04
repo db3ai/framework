@@ -2,16 +2,16 @@ import { expect, it } from 'vitest';
 import { runDailySummary } from '../../examples/runDailySummary';
 import { runScheduledReplay } from '../../examples/runScheduledReplay';
 
-it('runs the scheduler guide with real SQL queue claims and occurrence history', async () => {
+it('keeps one next run queued and runs a schedule through real SQL queue claims', async () => {
 	expect(await runDailySummary()).toEqual({
-		dispatched: 1, duplicateSkipped: 1, processed: 'succeeded', occurrenceStatus: 'succeeded',
-		text: 'Daily summary ready', nextMinuteDue: 0,
+		waiting: 1, nextAt: '09:00', processed: 'succeeded', ranStatus: 'succeeded',
+		text: 'Daily summary ready', stillWaiting: 1,
 	});
 });
 
 it('recovers a scheduled job while retaining the original terminal occurrence and failure', async () => {
 	expect(await runScheduledReplay()).toEqual({
 		originalStatus: 'failed', replacementStatus: 'succeeded', linked: true, newIdentity: true,
-		text: 'Summary: Recovered', duplicateSkipped: 1, retainedFailures: 1, activeJobs: 0,
+		text: 'Summary: Recovered', nextRunWaiting: 1, retainedFailures: 1, waitingJobs: 1,
 	});
 });

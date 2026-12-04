@@ -153,10 +153,25 @@ describeRedis('RedisQueueDriver', () => {
 			await driver.push({ queue: 'default', payload, delaySeconds: 60, createdAt: unixTimestamp() - 61 });
 			expect(await driver.hasPendingJobs('social.')).toBe(true);
 			expect(await driver.hasPendingJobs('crm.')).toBe(false);
+			expect(await driver.hasPendingJobs('social.', ['social.review'])).toBe(false);
 			const job = await driver.pop('default', { retryAfterSeconds: 90 });
 			expect(await driver.hasPendingJobs('social.')).toBe(true);
 			await driver.delete(job!);
 			expect(await driver.hasPendingJobs('social.')).toBe(false);
+		} finally { await driver.close(); await clearRedisPrefix(keyPrefix); }
+	});
+
+	it('cancels a delayed job that no worker has reserved, and never a reserved one', async () => {
+		const keyPrefix = testKeyPrefix(); const driver = testDriver(keyPrefix);
+		try {
+			const waiting = await driver.push({ queue: 'default', payload: testPayload('host.later', {}), delaySeconds: 3600, createdAt: unixTimestamp() });
+			const ready = await driver.push({ queue: 'default', payload: testPayload('host.now', {}), delaySeconds: 0, createdAt: unixTimestamp() });
+			const job = await driver.pop('default', { retryAfterSeconds: 90 });
+			expect(String(job!.id)).toBe(String(ready));
+			expect(await driver.cancel(job!.id)).toBe(false);
+			expect(await driver.cancel(waiting)).toBe(true);
+			expect(await driver.cancel(waiting)).toBe(false);
+			expect(await driver.hasPendingJobs('host.later')).toBe(false);
 		} finally { await driver.close(); await clearRedisPrefix(keyPrefix); }
 	});
 

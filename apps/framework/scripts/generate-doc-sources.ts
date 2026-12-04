@@ -27,6 +27,7 @@ const serviceExamplePaths = {
 	helpAgent: 'packages/app/src/ai/examples/HelpAgent.ts',
 	createHelpImage: 'packages/app/src/ai/examples/createHelpImage.ts',
 	aiConversation: 'packages/app/src/ai/examples/Conversation.ts',
+	projectAgent: 'packages/app/src/ai/examples/ProjectAgent.ts',
 	selectNoteTags: 'packages/pure/examples/selectNoteTags.ts',
 	runNoteTags: 'packages/pure/examples/runNoteTags.ts',
 	runQueueWorkflows: 'packages/app/src/queue/examples/runQueueWorkflows.ts',

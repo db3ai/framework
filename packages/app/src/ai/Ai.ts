@@ -7,7 +7,8 @@ import { AIProviderTransport } from './AIProviderTransport';
 import { AIProviderRetryError } from './AIProviderRetryError';
 import { AIProviderStoppedError } from './AIProviderStoppedError';
 import { isQueueRetryLaterError } from '@db3.ai/app/queue';
-import OpenAI from 'openai';
+import OpenAI, { toStreamingFile } from 'openai';
+import { createHash } from 'node:crypto';
 import { OpenAIProvider, type ModelProvider } from '@openai/agents';
 import { aiExecutionContext, scopedAiOptions } from './AiExecutionContext';
 import { zodTextFormat } from 'openai/helpers/zod';
@@ -170,6 +171,11 @@ export class Ai {
 	 */
 	isConfigured(): boolean {
 		return Boolean(this.apiKey());
+	}
+
+	/** The credit bucket agent runs spend, or null when agents spend nothing. */
+	get credits(): import('./contracts/AI').AICreditsOptions | null {
+		return this.options.credits || null;
 	}
 
 	/**
@@ -1359,6 +1365,25 @@ export class Ai {
 		if (!this.rateLimiter || !lease) return;
 
 		await this.rateLimiter.release(lease);
+	}
+
+	/**
+	 * Uploads a file to the OpenAI account for models to read, streaming it so no more than one
+	 * chunk is held in memory. A file uploaded once is read by id in every later request.
+	 *
+	 * @param input - The file's bytes, name and MIME type.
+	 * @returns The provider's file id, and the account it belongs to, so a cached id is only reused
+	 * with the same base URL and key.
+	 */
+	async uploadFile(input: { stream: AsyncIterable<Uint8Array>; name: string; mimeType: string }): Promise<{ id: string; account: string }> {
+		const client = new OpenAI({ apiKey: this.requireApiKey(), baseURL: this.baseUrl(), fetch: this.fetcher(), maxRetries: 2 });
+		const uploaded = await client.files.create({ file: toStreamingFile(input.stream, input.name, { type: input.mimeType }), purpose: 'user_data' });
+		return { id: uploaded.id, account: this.fileAccount() };
+	}
+
+	/** Names the OpenAI account uploaded files belong to, without revealing its key. */
+	fileAccount(): string {
+		return createHash('sha256').update(`${this.baseUrl()}\n${this.requireApiKey()}`).digest('hex').slice(0, 16);
 	}
 
 	/**

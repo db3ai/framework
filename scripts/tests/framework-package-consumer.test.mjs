@@ -178,7 +178,7 @@ async function assertStagedManifest(packageRoot, expectedName, expectAgentAssets
 			queue: ['WriteReportJob.ts', 'runQueueReports.ts', 'runQueueWorkflows.ts', 'DeferredReportJob.ts', 'runBackpressure.ts', 'reportConsole.ts', 'outputs/queue-reports.json'],
 			storage: ['runStorage.ts', 'writeCsvExport.ts', 'runStreamExport.ts'],
 			media: ['runProjectMedia.ts', 'createPrivateFileServer.ts', 'runPrivateFiles.ts'],
-			scheduler: ['WriteDailySummaryJob.ts', 'registerDailySummary.ts', 'runDailySummary.ts', 'RecoverableSummaryJob.ts', 'runScheduledReplay.ts', 'runSchedulerWindow.ts'],
+			scheduler: ['WriteDailySummaryJob.ts', 'registerDailySummary.ts', 'runDailySummary.ts', 'RecoverableSummaryJob.ts', 'runScheduledReplay.ts'],
 			server: ['createFirstServer.ts', 'startFirstServer.ts'],
 			websocket: ['userEndpoint.ts', 'resourceChannels.ts'],
 		})) {
@@ -278,7 +278,8 @@ function assertInvalidRepositoryUrlIsRejected(temporaryRoot) {
  */
 async function assertRelativeMarkdownLinks(packageRoot) {
 	for (const filePath of await listMarkdownFiles(packageRoot)) {
-		const markdown = await readFile(filePath, 'utf8');
+		// Links shown as code, such as an example `[plan](view:file/01J…)`, are not links.
+		const markdown = (await readFile(filePath, 'utf8')).replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
 		const links = markdown.matchAll(/\]\((?!https?:|mailto:|#)([^)\s]+)(?:\s+"[^"]*")?\)/g);
 
 		for (const link of links) {
@@ -454,11 +455,10 @@ try {
 	await protectedWorker.stopAndDrain();
 	if (await protectedWorker.workOnce() !== null) throw new Error('Stopped installed worker claimed work.');
 } finally { await selectionApp.close(); await selectionConnection.destroy(); }
-import { SchedulerWorker, ScheduledCall, SchedulerCheckpointRecord } from '@db3.ai/app/scheduler';
-if (typeof SchedulerCheckpointRecord.checkpoint('consumer').load !== 'function') throw new Error('Installed scheduler persistence is missing.');
-const minuteSchedule = new ScheduledCall(() => {}).name('consumer-minute').everyMinute();
-if (minuteSchedule.definition().frequency.type !== 'minute' || !minuteSchedule.isDue(new Date('2026-09-25T13:45:00Z'))) throw new Error('Installed every-minute schedule failed.');
-if (typeof SchedulerWorker !== 'function') throw new Error('Installed scheduler worker export is missing.');
+import { ScheduledJob, Scheduler } from '@db3.ai/app/scheduler';
+const minuteSchedule = new ScheduledJob(() => { throw new Error('Declared only.'); }).name('consumer-minute').everyMinute();
+if (minuteSchedule.definition().frequency.type !== 'minute' || minuteSchedule.nextAfter(new Date('2026-09-25T13:45:10Z')).toISOString() !== '2026-09-25T13:46:00.000Z') throw new Error('Installed every-minute schedule failed.');
+if (typeof Scheduler.prototype.keep !== 'function') throw new Error('Installed scheduler export is missing.');
 import { Auth, PasswordLoginAttempt, PasswordSuspendedError } from '@db3.ai/app/auth';
 import { newGuardedBrowserContext } from '@db3.ai/app/network/playwright';
 if (PasswordLoginAttempt.identityKey(' Example@Email.test ') !== PasswordLoginAttempt.identityKey('example@email.test')) throw new Error('Password identity normalization export failed.');
@@ -571,7 +571,7 @@ try {
 const installedCommands = await listDb3Commands();
 if (!installedCommands.some(command => command.name === 'queue:make-job')) throw new Error('Installed command discovery failed.');
 if (!installedCommands.find(command => command.name === 'queue:work')?.aliases.includes('queue')) throw new Error('Installed queue alias discovery failed.');
-if (!installedCommands.find(command => command.name === 'scheduler:work')?.aliases.includes('scheduler')) throw new Error('Installed scheduler alias discovery failed.');
+if (!installedCommands.some(command => command.name === 'scheduler:run') || installedCommands.some(command => command.name === 'scheduler:work')) throw new Error('Installed scheduler command discovery failed.');
 let parsedInputs;
 const optionsCli = new Cli({ commands: [{ name: 'consumer:options', aliases: ['options'], description: 'Installed option parser.', options: [{ name: 'count', type: 'number', integer: true, min: 1, description: 'Count.' }],
 	/** Observes the parser result without opening an application. */
@@ -727,15 +727,9 @@ const page: Promise<InAppInboxPage> = inApp.inbox({ scope });
 void [acceptances, page];
 const notification: Notification = { type: 'report.ready', via: () => ['inApp', 'mail'], toInApp: () => inAppMessage, toMail: () => ({ to: 'owner@example.test', subject: 'Ready', text: 'Ready' }) };
 const alertLoggerOptions: import('@db3.ai/app/logging').LoggingOptions = { file: '/tmp/consumer.log', console: false, consoleFormat: 'pretty' };
-import { ScheduledCall, type ScheduleFrequency, SchedulerWorker, SchedulerCheckpointRecord, type SchedulerCheckpoint, type SchedulerConsoleOptions } from '@db3.ai/app/scheduler';
-const minuteFrequency: ScheduleFrequency = new ScheduledCall(() => {}).name('consumer-minute').everyMinute().definition().frequency;
+import { ScheduledJob, type ScheduleFrequency } from '@db3.ai/app/scheduler';
+const minuteFrequency: ScheduleFrequency = new ScheduledJob(() => { throw new Error('Declared only.'); }).name('consumer-minute').everyMinute().definition().frequency;
 void minuteFrequency;
-const databaseCheckpoint: SchedulerCheckpoint = SchedulerCheckpointRecord.checkpoint('consumer');
-void databaseCheckpoint;
-const checkpoint: SchedulerCheckpoint = { load: async firstMinute => new Date(firstMinute.getTime() - 60000), save: async evaluatedFor => { const minute: Date = evaluatedFor; void minute; } };
-const tickOptions: import('@db3.ai/app/scheduler').SchedulerWorkerOptions = { checkpoint, onTick: async result => { const minute: Date = result.evaluatedFor; void minute; } };
-const consoleCheckpoint: SchedulerConsoleOptions['checkpoint'] = checkpoint;
-void [SchedulerWorker, consoleCheckpoint];
 const delivery = null as NotificationDelivery | null;
 void [notification, delivery];
 import { calculateAIRequestCostUSD, calculateAIImageRequestCostUSD, type AIRequestCostUsage, type AIImageRequestCostUsage } from '@db3.ai/app/ai';

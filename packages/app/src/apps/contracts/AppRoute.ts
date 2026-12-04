@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod';
+import type { MediaFile, MediaLibrary, MediaUploadTypeName } from '../../media';
 import type { AppRouteRisk } from './AppRouteRisk';
 
 /** Transport-neutral authenticated request passed to an app-owned route. */
@@ -15,6 +16,42 @@ export interface AppRouteContext<TService> {
 	params: Readonly<Record<string, string>>;
 	/** The query string; parsed by `input.query` when the route declares it. */
 	query: Readonly<Record<string, unknown>>;
+	/** The stored file, on a route that declares `upload`. */
+	file?: MediaFile;
+}
+
+/**
+ * A route that takes one file. The client sends the file itself as the request body with
+ * `content-type: application/octet-stream` and its name, URI-encoded, in `x-file-name`. The
+ * router signs the caller in, asks `library` where the file goes (refuse there to deny access),
+ * then streams the body into framework media through `app.media.storeUpload`, which checks the
+ * kind, the first bytes and the size. `handle` runs after with the stored file as `file`.
+ */
+export interface AppRouteUpload<TService = unknown> {
+	/** Kinds of file accepted, such as `[...IMAGE_UPLOAD_TYPES, 'pdf']`. */
+	types: readonly MediaUploadTypeName[];
+	/** Largest file accepted, in bytes. */
+	maxBytes: number;
+	/** Media library the file is stored in. Runs before the body is read; throw AppRouteError to refuse. */
+	library(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
+	/** Browser folder in the library; defaults to the root. */
+	folderPath?: string;
+}
+
+/**
+ * A route that sends one file from framework media. Its path names the file as `:file`: a file
+ * item's id sends the latest version, a version's own id sends that version. The router signs
+ * the caller in, asks `library` which library the file must be in (refuse there to deny access),
+ * then streams the bytes with headers that keep the file from running as the app: HTML and SVG
+ * run only in a sandbox with no access to the app's pages or cookies, everything else not at all.
+ *
+ * `?about` answers JSON instead: `{ id, name, mimeType, size, version, versions }`, versions
+ * newest first, each `{ id, createdAt, conversation, run }`: the chat and run that wrote it, when
+ * an agent did. `?download` asks the browser to save the file.
+ */
+export interface AppRouteDownload<TService = unknown> {
+	/** Media library the file must be in. Throw AppRouteError to refuse. */
+	library(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
 }
 
 /**
@@ -48,5 +85,10 @@ export interface AppRoute<TService = unknown> {
 	 * request logs show it as hidden.
 	 */
 	secretInput?: boolean;
-	handle(context: AppRouteContext<TService>): unknown | Promise<unknown>;
+	/** The route takes one uploaded file instead of a JSON body. See {@link AppRouteUpload}. */
+	upload?: AppRouteUpload<TService>;
+	/** The route sends one media file; it needs no `handle`. See {@link AppRouteDownload}. */
+	download?: AppRouteDownload<TService>;
+	/** Answers the request; every route has one except a `download` route. */
+	handle?(context: AppRouteContext<TService>): unknown | Promise<unknown>;
 }

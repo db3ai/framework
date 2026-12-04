@@ -143,6 +143,22 @@ redis.call('LREM', KEYS[4], 0, ARGV[1])
 return redis.call('HDEL', KEYS[1], ARGV[1])
 `;
 
+const CANCEL_SCRIPT = `
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw then
+	return 0
+end
+
+local record = cjson.decode(raw)
+if record.reservedAt ~= cjson.null and record.reservedAt ~= nil then
+	return 0
+end
+
+redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('LREM', KEYS[3], 0, ARGV[1])
+return redis.call('HDEL', KEYS[1], ARGV[1])
+`;
+
 const FAIL_SCRIPT = `
 local raw = redis.call('HGET', KEYS[1], ARGV[1])
 if not raw then
@@ -303,14 +319,14 @@ export class RedisQueueDriver implements queue.QueueDriver {
 	}
 
 	/** Scans active Redis payloads during quiesced maintenance; includes delayed, reserved and chained jobs. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		let cursor = '0';
 		do {
 			const result = await this.#command<[string, string[]]>(['HSCAN', this.#jobsKey(), cursor, 'COUNT', 100]);
 			cursor = String(result[0]);
 			for (let index = 1; index < result[1].length; index += 2) {
 				const record = JSON.parse(result[1][index]) as RedisQueuedJobRecord;
-				if (jobEnvelopeHasPrefix(record.payload, jobPrefix)) return true;
+				if (jobEnvelopeHasPrefix(record.payload, jobPrefix, except)) return true;
 			}
 		} while (cursor !== '0');
 		return false;
@@ -409,6 +425,20 @@ export class RedisQueueDriver implements queue.QueueDriver {
 		]);
 
 		return Number(deleted) === 1;
+	}
+
+	/**
+	 * Removes a job no worker has reserved, such as a delayed one.
+	 *
+	 * @param id - Queue job id.
+	 * @returns True when the waiting job was removed.
+	 */
+	async cancel(id: queue.QueueJobId): Promise<boolean> {
+		const raw = await this.#command<string | null>(['HGET', this.#jobsKey(), String(id)]);
+		if (!raw) return false;
+		const { queue: name } = JSON.parse(raw) as RedisQueuedJobRecord;
+		const cancelled = await this.#command<number>(['EVAL', CANCEL_SCRIPT, 3, this.#jobsKey(), this.#delayedKey(name), this.#readyKey(name), String(id)]);
+		return Number(cancelled) === 1;
 	}
 
 	/**

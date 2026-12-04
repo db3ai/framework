@@ -107,6 +107,11 @@ export interface BillingService {
 
 	creditBalance(ownerId: string, bucket: string): Promise<number>;
 	/**
+	 * Whether new work may start on a bucket: the balance is above 0, or the owner is
+	 * complimentary. A suspended owner never may.
+	 */
+	creditsAvailable(ownerId: string, bucket: string): Promise<boolean>;
+	/**
 	 * Spends credits for finished or reserved work. The same `key` spends once.
 	 * `overdraw` records work that already happened even past zero; the balance goes negative
 	 * and the next pack pays it back.
@@ -114,6 +119,13 @@ export interface BillingService {
 	 * top-up is on, a top-up is started first and the error says so.
 	 */
 	spendCredits(input: { ownerId: string; bucket: string; amount: number; key: string; source?: string; overdraw?: boolean }): Promise<{ balance: number }>;
+	/**
+	 * Brings what `key` has spent up to `total` credits, for work whose cost grows as it runs
+	 * (an AI run that is stopped, retried or continued). Spends only the difference from earlier
+	 * settlements of the same key, always past zero, and never gives credits back.
+	 * @returns The credits this call spent, and the balance after it.
+	 */
+	settleCredits(input: { ownerId: string; bucket: string; key: string; total: number; source?: string }): Promise<{ spent: number; balance: number }>;
 	/**
 	 * Credits for work that cost `cost` minor units (fractions allowed, such as 0.37 cents of AI
 	 * tokens), using the bucket's `fromCost`; rounds up, and any cost above 0 is at least 1 credit.

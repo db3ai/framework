@@ -15,8 +15,8 @@ npx db3 --help
 npx db3 list --json
 npx db3 queue --pool=reports
 npx db3 queue --once
-npx db3 scheduler
 npx db3 scheduler:list
+npx db3 scheduler:run social.review
 npx db3 repl
 npx db3 db:migrate
 npx db3 db:check
@@ -24,10 +24,12 @@ npx db3 queue:make-job GenerateReportJob
 npm run db:make:migration -- add_note_field
 ```
 
-`queue` aliases `queue:work`; `scheduler` aliases `scheduler:work`. They start
-workers and stay alive until SIGINT/SIGTERM requests orderly shutdown. Queue
-finishes its active jobs and scheduler finishes its active tick before the CLI
-closes its app. `queue --once` processes at most one available delivery. Existing
+`queue` aliases `queue:work`. It starts a worker and stays alive until SIGINT/SIGTERM
+requests orderly shutdown; it finishes its active jobs before the CLI closes its app.
+Without queue flags it takes the queues in `DB3_QUEUES`, which Cloud sets from the
+process's `queues` in db3.app.json; an empty `DB3_QUEUES` (`queues: []`) makes it
+stop with an error, since that process may take no jobs. There is no scheduler process: a process taking
+jobs keeps the schedules queued (see the [Scheduler](../scheduler/README.md)). `queue --once` processes at most one available delivery. Existing
 service consoles remain available during application migration.
 
 Configure `queue.workers` in `server/cli.config.ts` for named pools. Use the
@@ -35,8 +37,7 @@ optional `prepareApp(application)` hook to register operational jobs/schedules
 or call `application.apps.boot()` for installed nested apps. It runs once per
 operational invocation. Help, discovery and database/source-generation commands
 do not call it, so pending migrations cannot prevent maintenance operations.
-Use `scheduler.checkpoint` and `scheduler.onTick` for app-owned durable progress
-and health reporting. The service commands own their execution and validation.
+The service commands own their execution and validation.
 
 The starter also provides `npm run repl` and `npm run db3 -- <command>`.
 `npx` resolves the installed package executable; `node db3 repl` would require
@@ -86,7 +87,7 @@ the database service, and source generation is refused in production.
 TypeScript file through `tsx`. Repeat `--entry` for each process:
 
 ```sh
-npx db3 build:server --entry server/index.ts --entry server/queue.ts --entry server/scheduler.ts
+npx db3 build:server --entry server/index.ts --entry server/queue.ts
 node dist-server/index.mjs
 ```
 
@@ -98,7 +99,7 @@ resolves relative to itself still point at the source tree, and an entry sees
 its source file as `process.argv[1]`, so an `import.meta.url` main-module check
 still holds. Build in the folder
 the app runs from, as an image's build step does. The Starter's `npm run build`
-runs this command and its `start`, `queue` and `scheduler` scripts run the output.
+runs this command and its `start` and `queue` scripts run the output.
 
 ## Register service commands
 
@@ -131,7 +132,7 @@ resources they own.
 
 `repl` is registered by the framework and requires an app factory.
 `queue:make-job` is registered by the framework and works without an app configuration.
-Queue worker/dispatch/retry and scheduler worker/run/list/history commands are
+Queue worker/dispatch/retry and scheduler list/run/history commands are
 registered by the framework too; applications configure their policy rather than
 redeclare them. Database and Apps commands remain explicitly registered. Duplicate command names fail
 instead of silently overriding another service. The interactive REPL keeps its

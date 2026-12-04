@@ -33,12 +33,12 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 	}
 
 	/** Scans active work in bounded pages during quiesced maintenance, including delayed and chained payloads. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		if (!(await this.db.knex.schema.hasTable(QueuedJob.table))) return false;
 		let after: number | string = 0;
 		while (true) {
 			const rows = await this.db.knex(QueuedJob.table).select('id', 'payload').where('id', '>', after).orderBy('id').limit(100);
-			for (const row of rows) if (jobEnvelopeHasPrefix(typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload, jobPrefix)) return true;
+			for (const row of rows) if (jobEnvelopeHasPrefix(typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload, jobPrefix, except)) return true;
 			if (rows.length < 100) return false;
 			after = rows[rows.length - 1].id;
 		}
@@ -273,6 +273,18 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 				.delete();
 
 			return deleted === 1;
+		}));
+	}
+
+	/**
+	 * Deletes a job no worker has reserved, such as a delayed one.
+	 *
+	 * @param id - Queue job id.
+	 * @returns True when the waiting job was removed.
+	 */
+	async cancel(id: queue.QueueJobId): Promise<boolean> {
+		return await withQueueQueryCategory(() => ActiveRecord.withDb(this.db.knex, async () => {
+			return await QueuedJob.where('id', id).whereNull('reservedAt').delete() === 1;
 		}));
 	}
 

@@ -24,7 +24,7 @@ export function validateAppDefinitions(definitions: apps.SubAppDefinitions, rese
 		const paths = new Set<string>();
 		for (const route of definition.routes ?? []) {
 			const key = `${route.method} ${route.path}`;
-			if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(route.method) || !/^\/(?:[a-zA-Z0-9_:-]+(?:\/[a-zA-Z0-9_:-]+)*)?$/.test(route.path) || paths.has(key) || typeof route.handle !== 'function') throw new Error(`Invalid or duplicate route "${key}" in "${id}".`);
+			if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(route.method) || !/^\/(?:[a-zA-Z0-9_:-]+(?:\/[a-zA-Z0-9_:-]+)*)?$/.test(route.path) || paths.has(key) || (typeof route.handle !== 'function') === !route.download || (route.download && !route.path.split('/').includes(':file'))) throw new Error(`Invalid or duplicate route "${key}" in "${id}".`);
 			paths.add(key);
 		}
 		if (manifest.plugin !== undefined) {

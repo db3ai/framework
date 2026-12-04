@@ -14,7 +14,7 @@
 	},
 	"dependencies": {
 		"@db3.ai/app": "0.1.0",
-		"@getdom/studio": "0.2.10"
+		"@getdom/studio": "0.2.11"
 	},
 	"peerDependencies": {
 		"vue": "^3.5.44"

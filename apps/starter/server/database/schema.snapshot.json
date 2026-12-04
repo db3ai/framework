@@ -2450,6 +2450,14 @@
 					"default": "claimed"
 				},
 				{
+					"name": "timing",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "The schedule timing in words when this run was queued, such as \"Daily at 05:00 UTC\"."
+				},
+				{
 					"name": "updated_at",
 					"type": "timestamp(3)",
 					"nullable": false,

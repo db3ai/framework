@@ -148,7 +148,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		try {
 			await Promise.allSettled([...this.#inFlight]);
 			await this.load(id);
-			await this.#assertNoPendingWork(id);
+			await this.#assertNoPendingWork(id, action === 'install');
 			await this.close();
 			try { await this[action](id); } finally { await this.boot(); }
 			return await this.describe();
@@ -252,7 +252,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 				}
 			}
 			const existing = this.#records.get(id);
-			if (existing) await this.#assertNoPendingWork(id);
+			if (existing) await this.#assertNoPendingWork(id, true);
 			if (existing && compareVersions(definition.manifest.version, existing.version) < 0) throw new Error(`Refusing to downgrade "${id}" from ${existing.version}.`);
 			const hashes = await this.#migrationHashes(id);
 			for (const [file, hash] of Object.entries(existing?.migrationHashes ?? {})) {
@@ -403,16 +403,28 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 					return job;
 				});
 			},
-			call: handler => scope.call(handler),
 		}, service), operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation)));
 		this.#cleanup.push(registration.close);
 		this.#schedules.set(id, registration.definitions);
 	}
 
-	/** Refuses to strand active, delayed or chained jobs. All producers and workers must be quiesced for CLI maintenance. */
-	async #assertNoPendingWork(id: string): Promise<void> {
-		if (!(this.#definitions[id]?.jobs?.length || this.#records.get(id)?.description.jobs?.length)) return;
-		if (await this.#host.queue.hasPendingJobs(`${id}.`)) throw new AppRouteError(409, `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
+	/**
+	 * Refuses to strand active, delayed or chained jobs. All producers and workers must be quiesced for CLI maintenance.
+	 * Waiting scheduled runs are cancelled first (an upgrade keeps those of jobs it still declares).
+	 * An upgrade strands only the jobs its new code no longer declares; disable and uninstall strand every job.
+	 */
+	async #assertNoPendingWork(id: string, upgrade = false): Promise<void> {
+		const declared = (this.#definitions[id]?.jobs ?? []).map(queueableJobName);
+		if (!(declared.length || this.#records.get(id)?.description.jobs?.length)) return;
+		const kept = upgrade ? declared : [];
+		// A schedule's next run always waits in the queue, so it is cancelled rather than counted.
+		// If other work is still outstanding the change is refused and the runs are queued again.
+		const cancelled = await this.#host.scheduler.cancelWaiting(`${id}.`, kept);
+		if (!(await this.#host.queue.hasPendingJobs(`${id}.`, kept))) return;
+		if (cancelled) await this.#host.scheduler.queueNextRuns(`${id}.`);
+		throw new AppRouteError(409, upgrade
+			? `App "${id}" has outstanding jobs its new version no longer declares. Stop scheduling and drain its queue before upgrading.`
+			: `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
 	}
 
 	/** Clears services even if a disposer fails; no app stays publicly available after shutdown. */

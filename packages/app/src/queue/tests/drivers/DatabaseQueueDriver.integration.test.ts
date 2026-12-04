@@ -45,10 +45,22 @@ describe('DatabaseQueueDriver attempt fencing', () => {
 		await driver.push({ queue: 'default', payload, delaySeconds: 60, createdAt: unixTimestamp() - 61 });
 		expect(await driver.hasPendingJobs('social.')).toBe(true);
 		expect(await driver.hasPendingJobs('crm.')).toBe(false);
+		expect(await driver.hasPendingJobs('social.', ['social.review'])).toBe(false);
 		const job = await driver.pop('default', { retryAfterSeconds: 90 });
 		expect(await driver.hasPendingJobs('social.')).toBe(true);
 		await driver.delete(job!);
 		expect(await driver.hasPendingJobs('social.')).toBe(false);
+	});
+
+	it('cancels a delayed job that no worker has reserved, and never a reserved one', async () => {
+		const waiting = await driver.push({ queue: 'default', payload: testPayload(), delaySeconds: 3600, createdAt: unixTimestamp() });
+		const ready = await driver.push({ queue: 'default', payload: testPayload(), delaySeconds: 0, createdAt: unixTimestamp() });
+		const job = await driver.pop('default', { retryAfterSeconds: 90 });
+		expect(job!.id).toBe(ready);
+		expect(await driver.cancel(job!.id)).toBe(false);
+		expect(await driver.cancel(waiting)).toBe(true);
+		expect(await driver.cancel(waiting)).toBe(false);
+		expect(await ActiveRecord.withDb(generatedDatabase.db, () => QueuedJob.query().count())).toBe(1);
 	});
 
 	it('participates in a scoped transaction so rolled-back work is never visible to workers', async () => {

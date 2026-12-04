@@ -48,7 +48,7 @@ import {
 	type StorageOptions,
 } from '../storage';
 import { Scheduler } from '../scheduler';
-import { FileFlowDefinitionStore, Flows, FlowStepJob, type FlowBlockDefinition } from '../flows';
+import { FileFlowDefinitionStore, Flows, FlowStartJob, FlowStepJob, type FlowBlockDefinition } from '../flows';
 import { Security } from '../security';
 import { Serializer, type SerializerOptions } from '../serialization';
 import { MediaManager, type MediaOptions } from '../media';
@@ -251,11 +251,20 @@ export class App<TApps extends SubAppDefinitions = {}> {
 			{
 				onLifecycleError: failure => this.log.error({ err: failure.error, component: 'queue', source: failure.source, hook: failure.hook, jobId: failure.event.jobId, jobName: failure.event.jobName, action: failure.event.action }, 'Queue lifecycle handler failed'),
 				...this.options.queue,
+				// A process that takes jobs keeps the app's schedules queued; there is no scheduler process.
+				onWorkerStart: async () => {
+					await this.options.queue?.onWorkerStart?.();
+					await this.scheduler.keep();
+				},
 				// Makes app().flows (which registers the job) when a worker meets a flow step first.
 				jobResolver: async request => {
 					if (request.jobName === FlowStepJob.jobName) {
 						void this.flows;
 						return FlowStepJob;
+					}
+					if (request.jobName === FlowStartJob.jobName) {
+						void this.flows;
+						return FlowStartJob;
 					}
 					return await this.options.queue?.jobResolver?.(request) ?? null;
 				},
@@ -274,7 +283,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 	}
 
 	/**
-	 * Returns the application scheduler and attaches queue lifecycle recording.
+	 * Returns the application scheduler: declared schedules run as delayed queue jobs.
 	 *
 	 * @returns Scheduler backed by the active database and queue services.
 	 */
@@ -282,6 +291,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 		return this.service('scheduler', () => new Scheduler(
 			this.db,
 			this.queue,
+			(message, error) => this.log.error({ err: error, component: 'scheduler' }, message),
 		));
 	}
 

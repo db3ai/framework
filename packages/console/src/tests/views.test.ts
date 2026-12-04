@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsoleColumn, ConsoleTable } from '@db3.ai/app/console';
 import { formFor, newKey, rowKey, rowValues, sourceText } from '../databaseView';
-import { filePath, joinPath, newFolderName, parentPath, storageItems } from '../storageView';
+import { consoleStorageFiles, filePath, joinPath, newFolderName, parentPath, storageItems } from '../storageView';
+import type { ConsoleSource } from '../source';
 
 /** A column with plain defaults; tests override what they need. */
 function column(name: string, extra: Partial<ConsoleColumn> = {}): ConsoleColumn {
@@ -62,10 +63,21 @@ describe('storage view', () => {
 			{ name: 'logo.png', type: 'file', size: 2048, modifiedAt: '2026-10-30T00:00:00Z' },
 			{ name: 'icon.svg', type: 'file', size: 300, modifiedAt: null },
 			{ name: 'old', type: 'dir', size: null, modifiedAt: null },
-		], truncated: false }, path => `/console/${path}`);
+		], truncated: false }, (path, version) => `/files${path}?v=${version}`);
 		expect(items.map(item => [item.path, item.type])).toEqual([['/media/logo.png', 'file'], ['/media/icon.svg', 'file'], ['/media/old', 'dir']]);
-		expect(items[0]!.file?.thumbnailUrl).toBe(`/console/${filePath('local', '/media/logo.png', '2026-10-30T00:00:00Z')}`);
+		expect(items[0]!.file?.thumbnailUrl).toBe('/files/media/logo.png?v=2026-10-30T00:00:00Z');
 		expect(items[1]!.file?.thumbnailUrl).toBeUndefined();
+	});
+
+	it('reaches one disk through the app console', async () => {
+		const calls: string[] = [];
+		const source = { get: async (path: string) => { calls.push(`GET ${path}`); return { disk: 'local', path: '/', entries: [], truncated: false }; }, send: async (method: string, path: string, body?: unknown) => { calls.push(`${method} ${path} ${JSON.stringify(body)}`); }, upload: async (path: string) => { calls.push(`PUT ${path}`); }, url: (path: string) => `/console/${path}` } as unknown as ConsoleSource;
+		const files = consoleStorageFiles(source, 'local');
+		await files.list('/a b');
+		await files.change({ action: 'delete', path: '/a.txt' });
+		await files.upload('/q3/a.txt', new Blob(['x']) as File);
+		expect(calls).toEqual(['GET storage?disk=local&path=%2Fa%20b', 'POST storage/changes {"action":"delete","path":"/a.txt","disk":"local"}', `PUT ${filePath('local', '/q3/a.txt')}`]);
+		expect(files.url('/a.txt', { version: 'v1' })).toBe(`/console/${filePath('local', '/a.txt', 'v1')}`);
 	});
 
 	it('picks a folder name that is not taken', () => {

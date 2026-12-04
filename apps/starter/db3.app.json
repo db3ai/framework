@@ -3,9 +3,7 @@
 	"name": "db3-starter",
 	"build": { "script": "build" },
 	"processes": [
-		{ "name": "web", "kind": "web", "script": "start", "dev": "dev", "port": 3001, "health": "/health" },
-		{ "name": "queue", "kind": "queue", "script": "queue", "args": ["queue:work"] },
-		{ "name": "scheduler", "kind": "scheduler", "script": "scheduler", "args": ["scheduler:work"] }
+		{ "name": "web", "kind": "web", "script": "start", "dev": "dev", "port": 3001, "health": "/health" }
 	],
 	"database": { "engine": "mariadb", "migrate": "db:migrate" },
 	"agents": "agents",
