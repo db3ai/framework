@@ -8,6 +8,17 @@ describe('queue console options', () => {
 		expect(queueConsoleSelection(parseQueueConsoleArgs(['queue:work', '--queues=*']))).toEqual({ queues: '*', excludeQueues: [] });
 	});
 
+	it('takes the queues the app profile gives the process when no queue flag is passed', () => {
+		vi.stubEnv('DB3_QUEUES', 'flows, mail');
+		expect(queueConsoleSelection(parseQueueConsoleArgs(['queue:work']))).toEqual({ queues: ['flows', 'mail'], excludeQueues: [] });
+		expect(queueConsoleSelection(parseQueueConsoleArgs(['queue:work', '--queue=default']))).toEqual({ queues: ['default'], excludeQueues: [] });
+		vi.stubEnv('DB3_QUEUES', '*');
+		expect(queueConsoleSelection(parseQueueConsoleArgs(['queue:work', '--exclude-queues=mail']))).toEqual({ queues: '*', excludeQueues: ['mail'] });
+		vi.stubEnv('DB3_QUEUES', '');
+		expect(() => queueConsoleSelection(parseQueueConsoleArgs(['queue:work']))).toThrow('takes no queues');
+		vi.unstubAllEnvs();
+	});
+
 	it('uses checked-in pool admission and rejects ambiguous or unknown pool selections', () => {
 		const general = { queues: '*' as const, excludeQueues: ['articles', 'article-images'] };
 		expect(queueConsoleSelection(parseQueueConsoleArgs(['queue:work', '--pool=general']), { general })).toEqual(general);

@@ -7,6 +7,12 @@ import { ScheduledJob } from './ScheduledJob';
 import { ScheduledOccurrence } from './ScheduledOccurrence';
 import { ScheduledOccurrenceRecorder, errorDetails } from './ScheduledOccurrenceRecorder';
 
+/** First wait before trying again to queue a schedule's next run. */
+const FIRST_RETRY_MS = 5_000;
+/** Longest wait between tries. */
+const MAX_RETRY_MS = 300_000;
+/** A claimed row this old with no queue job was abandoned by the process that claimed it. */
+const UNQUEUED_CLAIM_MS = 60_000;
 /** Occurrence states whose queue job has not been claimed yet, so it can still be cancelled. */
 const WAITING = ['claimed', 'queued'] as const;
 
@@ -22,6 +28,8 @@ export class Scheduler {
 	readonly #groups = new Set<string>();
 	readonly #unsubscribeQueueEvents: () => void;
 	#keeping = false;
+	/** Schedules whose next run could not be queued, with the timer that tries again and its delay. */
+	readonly #retries = new Map<ScheduledEvent, { timer: ReturnType<typeof setTimeout>; delay: number }>();
 
 	/**
 	 * Creates a scheduler and follows queue lifecycle events of scheduled runs.
@@ -176,7 +184,11 @@ export class Scheduler {
 	 */
 	async queueNextRuns(jobPrefix: string): Promise<void> {
 		const now = new Date();
-		for (const event of [...this.#events]) if (event.definition().jobName?.startsWith(jobPrefix)) await this.#queueNext(event, now, false);
+		for (const event of [...this.#events]) {
+			const definition = event.definition();
+			// A factory schedule's job name is known only once a run is created, so its owner's name prefix also counts.
+			if (definition.name.startsWith(jobPrefix) || definition.jobName?.startsWith(jobPrefix)) await this.#queueNext(event, now, false);
+		}
 	}
 
 	/**
@@ -184,6 +196,8 @@ export class Scheduler {
 	 */
 	close(): void {
 		this.#unsubscribeQueueEvents();
+		for (const { timer } of this.#retries.values()) clearTimeout(timer);
+		this.#retries.clear();
 	}
 
 	/** As a scheduled run starts, queues the next one, unless its schedule is no longer declared. */
@@ -196,23 +210,61 @@ export class Scheduler {
 		await this.#queueNext(scheduled, new Date(Math.max(occurrence.scheduledFor.getTime(), Date.now())));
 	}
 
-	/** Queues a schedule's first run after an instant, unless another process already has. */
+	/**
+	 * Queues a schedule's first run after an instant, unless another process already has. When it
+	 * cannot (the database or queue is briefly away, or the app is mid-change), it tries again
+	 * from 5 seconds up to every 5 minutes while this process keeps schedules, since otherwise
+	 * nothing would queue the schedule again until a restart.
+	 */
 	async #queueNext(event: ScheduledEvent, after: Date, gated = true): Promise<void> {
 		const owner = gated ? this.#owners.get(event) : undefined;
 		const queue = async (): Promise<void> => {
 			if (!this.#events.includes(event)) return;
 			const due = event.nextAfter(after);
-			const occurrence = await this.#claim(event, due);
+			const occurrence = await this.#claim(event, due) ?? await this.#reclaimUnqueued(event, due);
 			if (occurrence) await this.#dispatch(event as ScheduledJob, occurrence, Math.max(0, Math.ceil((due.getTime() - Date.now()) / 1000)));
 		};
-		try { await (owner ? owner.run(queue) : queue()); }
-		catch (error) { this.log(`The next run of "${event.definition().name}" could not be queued`, error); }
+		try {
+			await (owner ? owner.run(queue) : queue());
+			const retry = this.#retries.get(event);
+			if (retry) { clearTimeout(retry.timer); this.#retries.delete(event); }
+		} catch (error) {
+			this.log(`The next run of "${event.definition().name}" could not be queued`, error);
+			this.#retryLater(event);
+		}
+	}
+
+	/** Tries a schedule again later, backing off, while this process keeps schedules and it is still declared. */
+	#retryLater(event: ScheduledEvent): void {
+		if (!this.#keeping || !this.#events.includes(event)) return;
+		const previous = this.#retries.get(event);
+		if (previous) clearTimeout(previous.timer);
+		const delay = previous ? Math.min(previous.delay * 2, MAX_RETRY_MS) : FIRST_RETRY_MS;
+		const timer = setTimeout(() => void this.#queueNext(event, new Date()), delay);
+		timer.unref?.();
+		this.#retries.set(event, { timer, delay });
 	}
 
 	/** Claims one occurrence row; null when another process claimed it first. */
 	#claim(event: ScheduledEvent, scheduledFor: Date): Promise<ScheduledOccurrence | null> {
 		const definition = event.definition();
 		return ActiveRecord.withDb(this.database.knex, () => ScheduledOccurrence.claim({ name: definition.name, kind: definition.kind, scheduledFor, jobName: definition.jobName, timing: definition.timing }));
+	}
+
+	/**
+	 * Takes over a due minute whose row never reached the queue: its dispatch failed, or the process
+	 * that claimed it stopped before dispatching. The failed row is replaced, so the error stays in the
+	 * log but the schedule keeps running. A row claimed under a minute ago may still be dispatching.
+	 */
+	async #reclaimUnqueued(event: ScheduledEvent, scheduledFor: Date): Promise<ScheduledOccurrence | null> {
+		const stale = await ActiveRecord.withDb(this.database.knex, async () => {
+			const existing = await ScheduledOccurrence.where({ name: event.definition().name, scheduledFor }).first();
+			if (!existing || existing.queueJobId) return false;
+			const abandoned = existing.status === 'failed' || (existing.status === 'claimed' && Date.now() - (existing.claimedAt?.getTime() ?? 0) > UNQUEUED_CLAIM_MS);
+			if (!abandoned) return false;
+			return (await ScheduledOccurrence.where('id', existing.id).whereNull('queueJobId').delete()) === 1;
+		});
+		return stale ? this.#claim(event, scheduledFor) : null;
 	}
 
 	/** Creates and dispatches the run's job, delayed until it is due; a failure is kept on the occurrence. */

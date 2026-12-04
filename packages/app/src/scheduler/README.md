@@ -54,6 +54,15 @@ schedule name and minute. That key is the only coordination between processes:
    when one starts. The next run is the next due time after now; missed minutes are
    not caught up one by one.
 
+If the next run cannot be queued (the database or queue is briefly away, or the
+app is mid-change, such as being enabled), the error is logged and the process
+tries again after 5 seconds, doubling up to every 5 minutes, until it succeeds.
+A minute whose row never reached the queue (a failed dispatch, or a process that
+stopped between claiming and dispatching for over a minute) is taken over, so the
+schedule keeps running. Turning an app off or upgrading it cancels its waiting
+runs; if the change is refused they are queued again, including schedules whose
+job comes from a factory.
+
 `keep()` at start also replaces a run whose job was lost. There is no polling of
 its own: the delayed job waits in the queue driver. On the database driver an idle
 worker checks every second (`QUEUE_WORKER_INTERVAL_MS`); on the Redis driver it

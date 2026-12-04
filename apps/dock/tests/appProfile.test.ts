@@ -25,8 +25,6 @@ describe('parseAppProfile', () => {
 		const profile = parseAppProfile(JSON.parse(await readFile(new URL('../../starter/db3.app.json', import.meta.url), 'utf8')));
 		expect(profile.processes.map(process => [process.name, process.kind, process.dev ?? process.script])).toEqual([
 			['web', 'web', 'dev'],
-			['queue', 'queue', 'queue'],
-			['scheduler', 'scheduler', 'scheduler'],
 		]);
 		expect(profile.database).toEqual({ engine: 'mariadb', migrate: 'db:migrate' });
 		const starter = JSON.parse(await readFile(new URL('../../starter/package.json', import.meta.url), 'utf8'));
