@@ -6,6 +6,7 @@ import { markdownNodes } from '../views/markdownNodes';
 import { csvRows } from '../views/file/csvRows';
 import { fileRenderer } from '../views/file/fileRenderer';
 import { useFileView } from '../views/file/useFileView';
+import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
 
 /** Renders Markdown nodes to HTML the way a page would show them. */
 async function html(text: string, open?: (view: ViewRef) => void): Promise<string> {
@@ -27,7 +28,7 @@ describe('markdown view links', () => {
 
 describe('file viewer', () => {
 	it('picks a renderer from the media type', () => {
-		expect(['text/markdown', 'text/html', 'image/svg+xml', 'image/png', 'text/vnd.mermaid', 'text/csv', 'application/json', 'application/pdf'].map(fileRenderer)).toEqual(['markdown', 'page', 'page', 'image', 'diagram', 'table', 'text', 'download']);
+		expect(['text/markdown', 'text/html', 'image/svg+xml', 'image/png', 'text/vnd.mermaid', 'text/csv', 'application/json', 'application/pdf'].map(fileRenderer)).toEqual(['markdown', 'page', 'diagram', 'image', 'diagram', 'table', 'text', 'download']);
 	});
 
 	it('reads quoted CSV cells and stops at the row limit', () => {
@@ -76,5 +77,26 @@ describe('useFileView', () => {
 		expect(file.error.value).toBe('This file is no longer available.');
 		scope.stop();
 		vi.unstubAllGlobals();
+	});
+});
+
+describe('diagram zoom and pan', () => {
+	it('reads an SVG\'s size from its viewBox, else its width and height', () => {
+		expect(svgSize('<svg id="m" width="100%" style="max-width: 640px" viewBox="-8 -8 640.5 1200">')).toEqual({ width: 640.5, height: 1200 });
+		expect(svgSize('<svg width="300" height="150px"><rect/></svg>')).toEqual({ width: 300, height: 150 });
+		expect(svgSize('<div>no svg</div>')).toBeNull();
+	});
+
+	it('fits a small diagram up to fill its space, centred', () => {
+		expect(fitZoom({ width: 400, height: 1000 }, { width: 1032, height: 1032 })).toEqual({ scale: 1, x: 316, y: 16 });
+		expect(fitZoom({ width: 100, height: 100 }, { width: 1032, height: 1032 }).scale).toBe(4);
+	});
+
+	it('zooms around the pointer so the point under it stays put', () => {
+		const view = zoomAt({ scale: 1, x: 10, y: 20 }, 2, 110, 120);
+		expect(view).toEqual({ scale: 2, x: -90, y: -80 });
+		// The diagram point under the pointer, (100, 100), is still at (110, 120).
+		expect([view.x + 100 * view.scale, view.y + 100 * view.scale]).toEqual([110, 120]);
+		expect(zoomAt(view, 1000, 0, 0).scale).toBe(8);
 	});
 });
