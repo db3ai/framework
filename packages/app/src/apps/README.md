@@ -488,6 +488,14 @@ The base service provides these overridable asynchronous hooks:
   outstanding jobs or schedules would be stranded. The framework does not infer
   job cancellation from a deleted directory.
 
+Before changing an installation the framework checks the queue for the app's
+jobs (`queue.hasPendingJobs('<id>.')`), including delayed and chained ones, so
+none is stranded. Disable and uninstall refuse while any is outstanding: stop
+scheduling and drain first. An upgrade (`install` of an installed app) refuses
+only jobs its new version no longer declares, so a job that queues its own next
+run, like a daily check, does not block every deploy. A declared job must still
+read payloads that the previous version queued.
+
 `application.apps.manage(action, id)` supports install, enable, disable and uninstall
 inside an explicitly authorized **single-process** main app. It rejects new app HTTP
 requests while waiting for existing app requests, closes owned resources, applies

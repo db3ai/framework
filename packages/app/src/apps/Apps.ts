@@ -148,7 +148,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		try {
 			await Promise.allSettled([...this.#inFlight]);
 			await this.load(id);
-			await this.#assertNoPendingWork(id);
+			await this.#assertNoPendingWork(id, action === 'install');
 			await this.close();
 			try { await this[action](id); } finally { await this.boot(); }
 			return await this.describe();
@@ -252,7 +252,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 				}
 			}
 			const existing = this.#records.get(id);
-			if (existing) await this.#assertNoPendingWork(id);
+			if (existing) await this.#assertNoPendingWork(id, true);
 			if (existing && compareVersions(definition.manifest.version, existing.version) < 0) throw new Error(`Refusing to downgrade "${id}" from ${existing.version}.`);
 			const hashes = await this.#migrationHashes(id);
 			for (const [file, hash] of Object.entries(existing?.migrationHashes ?? {})) {
@@ -409,10 +409,17 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		this.#schedules.set(id, registration.definitions);
 	}
 
-	/** Refuses to strand active, delayed or chained jobs. All producers and workers must be quiesced for CLI maintenance. */
-	async #assertNoPendingWork(id: string): Promise<void> {
+	/**
+	 * Refuses to strand active, delayed or chained jobs. All producers and workers must be quiesced for CLI maintenance.
+	 * An upgrade strands only the jobs its new code no longer declares, so a job that queues its own next run
+	 * (a daily check) doesn't block every deploy; disable and uninstall strand every job.
+	 */
+	async #assertNoPendingWork(id: string, upgrade = false): Promise<void> {
 		if (!(this.#definitions[id]?.jobs?.length || this.#records.get(id)?.description.jobs?.length)) return;
-		if (await this.#host.queue.hasPendingJobs(`${id}.`)) throw new AppRouteError(409, `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
+		const kept = upgrade ? (this.#definitions[id]?.jobs ?? []).map(queueableJobName) : [];
+		if (await this.#host.queue.hasPendingJobs(`${id}.`, kept)) throw new AppRouteError(409, upgrade
+			? `App "${id}" has outstanding jobs its new version no longer declares. Stop scheduling and drain its queue before upgrading.`
+			: `App "${id}" has outstanding jobs. Stop scheduling and drain its queue before changing the installation.`);
 	}
 
 	/** Clears services even if a disposer fails; no app stays publicly available after shutdown. */

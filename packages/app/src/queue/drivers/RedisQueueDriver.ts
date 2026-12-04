@@ -303,14 +303,14 @@ export class RedisQueueDriver implements queue.QueueDriver {
 	}
 
 	/** Scans active Redis payloads during quiesced maintenance; includes delayed, reserved and chained jobs. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		let cursor = '0';
 		do {
 			const result = await this.#command<[string, string[]]>(['HSCAN', this.#jobsKey(), cursor, 'COUNT', 100]);
 			cursor = String(result[0]);
 			for (let index = 1; index < result[1].length; index += 2) {
 				const record = JSON.parse(result[1][index]) as RedisQueuedJobRecord;
-				if (jobEnvelopeHasPrefix(record.payload, jobPrefix)) return true;
+				if (jobEnvelopeHasPrefix(record.payload, jobPrefix, except)) return true;
 			}
 		} while (cursor !== '0');
 		return false;

@@ -117,9 +117,11 @@ describe('app composition through public exports', () => {
 		await application.queue.dispatch(new AppReviewJob(), { delaySeconds: 3600 });
 		await expect(application.apps.manage('disable', 'social')).rejects.toThrow('outstanding jobs');
 		await application.apps.close();
-		await expect(application.apps.install('social')).rejects.toThrow('outstanding jobs');
+		// An upgrade keeps a job its new version still declares, like a daily check that queues its next run.
+		await expect(application.apps.install('social')).resolves.toMatchObject({ state: 'enabled' });
 		await expect(application.apps.uninstall('social')).rejects.toThrow('outstanding jobs');
-		social.jobs = []; social.schedule = schedule => { schedule.job(AppReviewJob).hourly(); };
+		social.jobs = [];
+		await expect(application.apps.install('social')).rejects.toThrow('no longer declares'); social.schedule = schedule => { schedule.job(AppReviewJob).hourly(); };
 		await expect(application.apps.boot()).rejects.toThrow('must be declared');
 		expect(application.scheduler.definitions()).toEqual([]);
 	});

@@ -38,6 +38,7 @@ export const appsArticle: DocArticle = {
 			'`install()` runs after the app’s migrations during install or upgrade. It must tolerate retries. `start(context)` runs during process boot, after required dependencies have services. Boot never applies migrations.',
 			'`context.defer(cleanup)` registers process-owned cleanup in reverse order. It also runs if startup fails. Use it to unsubscribe listeners and close resources; there is no separate `SubApp` `stop()` hook.',
 			'Disabling removes runtime availability but retains installation data. Uninstalling runs `uninstall()` for app-specific preflight and durable deregistration; it keeps tables, records and migration history. A later install can recover that data.',
+			'Queued work is checked before each change, so none is stranded. Disable and uninstall refuse while any of the app’s jobs are queued, delayed or chained: stop scheduling and let the queue drain first. An upgrade refuses only jobs its new version no longer declares, so a job that queues its own next run, such as a daily check, does not block a deploy. Keep a declared job able to read payloads queued by the previous version.',
 			'`App.close()` closes feature resources before the shared framework services. Do not cache a feature service across disable/enable; retrieve the currently available service for each operation.',
 		] },
 		{ id: 'runtime-use', title: 'Call the service from application code', paragraphs: [

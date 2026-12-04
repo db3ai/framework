@@ -117,8 +117,8 @@ export interface QueueWorkOptions {
 export interface QueueService {
 	/** Registers an owned set of stable names and returns idempotent runtime cleanup. */
 	registerJobs(owner: string, jobs: readonly QueueableJobClass[], run?: QueueJobRunner): () => void;
-	/** Checks all active storage, including chained work; unsupported drivers reject rather than assume empty. */
-	hasPendingJobs(jobPrefix: string): Promise<boolean>;
+	/** Checks all active storage, including chained work; unsupported drivers reject rather than assume empty. Jobs named in `except` don't count. */
+	hasPendingJobs(jobPrefix: string, except?: readonly string[]): Promise<boolean>;
 	/**
 	 * Always-on asynchronous queue lifecycle event dispatcher.
 	 */

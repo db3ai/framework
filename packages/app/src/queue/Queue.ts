@@ -101,11 +101,11 @@ export class Queue implements queue.QueueService {
 		};
 	}
 
-	/** Checks active, delayed, reserved and chained payloads after producers have been quiesced. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	/** Checks active, delayed, reserved and chained payloads after producers have been quiesced; jobs named in `except` don't count. */
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		if (!jobPrefix.trim()) throw new Error('A non-empty job prefix is required.');
 		if (!this.driver.hasPendingJobs) throw new Error(`Queue driver "${this.driver.name}" cannot inspect outstanding app work.`);
-		return this.driver.hasPendingJobs(jobPrefix);
+		return this.driver.hasPendingJobs(jobPrefix, except);
 	}
 
 	/**
