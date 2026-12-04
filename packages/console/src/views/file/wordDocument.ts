@@ -55,10 +55,10 @@ export function cleanWordNode(root: Element): void {
 	for (const element of [root, ...root.querySelectorAll('*')]) {
 		for (const attribute of [...element.attributes]) if (/^on/i.test(attribute.name) || attribute.name === 'srcdoc') element.removeAttribute(attribute.name);
 		if (/^(script|iframe|object|embed|frame|base|meta|link|form)$/i.test(element.tagName)) { element.remove(); continue; }
-		if (element.tagName.toLowerCase() === 'style') element.textContent = (element.textContent ?? '').replaceAll('</', '<\\/');
+		if (element.tagName.toLowerCase() === 'style') element.textContent = element.textContent.replaceAll('</', '<\\/');
 		const href = element.getAttribute('href');
 		if (href !== null) {
-			if (href.startsWith('#')) element.setAttribute('target', '_self');
+			if (href.startsWith('#')) { element.setAttribute('href', `about:srcdoc${href}`); element.setAttribute('target', '_self'); }
 			else if (/^(https?:|mailto:)/i.test(href.trim())) { element.setAttribute('target', '_blank'); element.setAttribute('rel', 'noopener noreferrer'); }
 			else element.removeAttribute('href');
 		}
