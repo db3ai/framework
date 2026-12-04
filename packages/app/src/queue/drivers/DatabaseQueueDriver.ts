@@ -33,12 +33,12 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 	}
 
 	/** Scans active work in bounded pages during quiesced maintenance, including delayed and chained payloads. */
-	async hasPendingJobs(jobPrefix: string): Promise<boolean> {
+	async hasPendingJobs(jobPrefix: string, except: readonly string[] = []): Promise<boolean> {
 		if (!(await this.db.knex.schema.hasTable(QueuedJob.table))) return false;
 		let after: number | string = 0;
 		while (true) {
 			const rows = await this.db.knex(QueuedJob.table).select('id', 'payload').where('id', '>', after).orderBy('id').limit(100);
-			for (const row of rows) if (jobEnvelopeHasPrefix(typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload, jobPrefix)) return true;
+			for (const row of rows) if (jobEnvelopeHasPrefix(typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload, jobPrefix, except)) return true;
 			if (rows.length < 100) return false;
 			after = rows[rows.length - 1].id;
 		}

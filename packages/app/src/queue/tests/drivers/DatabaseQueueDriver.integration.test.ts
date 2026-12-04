@@ -45,6 +45,7 @@ describe('DatabaseQueueDriver attempt fencing', () => {
 		await driver.push({ queue: 'default', payload, delaySeconds: 60, createdAt: unixTimestamp() - 61 });
 		expect(await driver.hasPendingJobs('social.')).toBe(true);
 		expect(await driver.hasPendingJobs('crm.')).toBe(false);
+		expect(await driver.hasPendingJobs('social.', ['social.review'])).toBe(false);
 		const job = await driver.pop('default', { retryAfterSeconds: 90 });
 		expect(await driver.hasPendingJobs('social.')).toBe(true);
 		await driver.delete(job!);
