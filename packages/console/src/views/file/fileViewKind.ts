@@ -12,7 +12,7 @@ export interface FileViewKindOptions {
 	 */
 	url(id: string): string;
 	/** Icons for links inside Markdown files. */
-	viewIcon?(kind: string): string | undefined;
+	viewIcon?: (kind: string) => string | undefined;
 	/** Extra words for a version in the picker, such as the chat that wrote it. */
 	describeVersion?: (version: FileVersion) => string | undefined;
 	/** Told which version is shown, each time that changes, so the app can follow it (open its chat). */
