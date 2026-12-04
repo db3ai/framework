@@ -71,7 +71,8 @@ file in `FilePreview`. It knows nothing about where files live: each disk is
 selects it so the `inspector` slot can say why. Slots: `drive` (a disk at the
 root), `inspector` (a selected disk), `toolbar` (inside a disk) and `empty`.
 `canAdd` shows a "+ Disk" tile that emits `add`; `listed` reports each folder
-read, for usage.
+read, for usage. `useStorageBrowser` holds its state and workflows (where it
+is, rows, selection, preview, uploads and changes) without the UI.
 
 `StorageScreen` is the console's Storage tab: the app's own disks through
 `consoleStorageFiles(source, disk)`. db3 Cloud passes its own `StorageFiles`
