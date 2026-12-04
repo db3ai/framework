@@ -2,18 +2,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Apps } from './Apps';
 import type { AppTool } from './appTools';
 import { AppRouteError } from './AppRouteError';
-import { callAppRoute } from './callAppRoute';
+import { callAppTool, type AppToolCaller } from './callAppTool';
 
 /** The MCP versions served, newest first; a client asking for another gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26'];
-
-/** Who an agent is, as the host's sign-in decides it. */
-export interface AppMcpCaller {
-	/** Passed to routes as their actor, with the tool's `reason` added for changes. */
-	actor: { id: string } & Record<string, unknown>;
-	/** Path parameters the sign-in decides, such as the organization a key belongs to. */
-	params?: Record<string, string>;
-}
 
 /** How the MCP server introduces itself, signs agents in and what it offers. */
 export interface AppMcpOptions {
@@ -30,7 +22,7 @@ export interface AppMcpOptions {
 	 */
 	origin: string;
 	/** Signs the agent in from its request; throw `AppRouteError(401, …)` to refuse. Never accept cookies. */
-	authorize(request: FastifyRequest): Promise<AppMcpCaller>;
+	authorize(request: FastifyRequest): Promise<AppToolCaller>;
 	/** A tool answer longer than this many characters is cut; defaults to 200,000. */
 	maxText?: number;
 }
@@ -44,9 +36,8 @@ const refused = (text: string) => ({ isError: true, content: [{ type: 'text', te
 
 /**
  * Serves app routes as an MCP server (Streamable HTTP, stateless, JSON answers). Each tool call runs
- * its route's handler through the same input checks as HTTP, inside `apps.run`, for the actor the
- * host's `authorize` returns. Failures a route reports with `AppRouteError` come back as tool errors
- * the agent can read; anything else stays private and fails the request.
+ * through `callAppTool` for the actor the host's `authorize` returns. Failures a route reports with
+ * `AppRouteError` come back as tool errors the agent can read; anything else stays private and fails the request.
  */
 export function registerAppMcp(server: FastifyInstance, apps: Apps<any>, options: AppMcpOptions): void {
 	const path = options.path ?? '/mcp';
@@ -55,36 +46,16 @@ export function registerAppMcp(server: FastifyInstance, apps: Apps<any>, options
 	const listed = options.tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }));
 
 	/** Runs one tool, as `tools/call` answers it. */
-	async function call(caller: AppMcpCaller, name: unknown, args: unknown) {
+	async function call(caller: AppToolCaller, name: unknown, args: unknown) {
 		const tool = typeof name === 'string' ? byName.get(name) : undefined;
 		if (!tool) return refused(`There is no tool called ${String(name)}.`);
-		const input = (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>;
-		const params: Record<string, string> = { ...caller.params };
-		for (const key of tool.params) {
-			const value = input[key];
-			if (typeof value !== 'string' || !value || value.length > 200 || value.includes('/')) return refused(`Give ${key} as an id.`);
-			params[key] = value;
-		}
-		// A declared body schema sees the agent's value as it is, as it would over HTTP.
-		const object = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
-		const actor = typeof input.reason === 'string' && tool.route.method !== 'GET' ? { ...caller.actor, reason: input.reason.slice(0, 500) } : caller.actor;
-		try {
-			const result = await apps.run(async () => {
-				const service = apps.get(tool.appId);
-				if (service === undefined || !await apps.plugins.allows(tool.appId, params)) throw new AppRouteError(404, 'App is unavailable.');
-				return callAppRoute(tool.route, { service, actor, params, query: object(input.query), body: tool.route.method === 'GET' ? {} : tool.route.input?.body ? input.body : object(input.body) });
-			});
-			const text = JSON.stringify(result ?? null);
-			return { content: [{ type: 'text', text: text.length > maxText ? `${text.slice(0, maxText)}\n…cut at ${maxText} characters; narrow the query.` : text }] };
-		} catch (error) {
-			if (error instanceof AppRouteError) return refused(error.message);
-			throw error;
-		}
+		const answer = await callAppTool(apps, tool, caller, args, maxText);
+		return answer.refused ? refused(answer.text) : { content: [{ type: 'text', text: answer.text }] };
 	}
 
 	server.post(path, { bodyLimit: 1_000_000 }, async (request, reply) => {
 		if (request.headers.origin && request.headers.origin !== options.origin) return reply.code(403).send(failure(null, -32600, 'This MCP server takes no calls from web pages.'));
-		let caller: AppMcpCaller;
+		let caller: AppToolCaller;
 		try { caller = await options.authorize(request); }
 		catch (error) {
 			if (!(error instanceof AppRouteError)) throw error;

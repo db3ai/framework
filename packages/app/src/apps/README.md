@@ -407,6 +407,22 @@ registerAppMcp(server, application.apps, {
   from another site's pages (any other `Origin`) are refused. `AppRouteError`
   messages come back as tool errors the agent can read. Tools are fixed when it is
   registered; register it after the apps it serves have booted.
+- `callAppTool` runs one tool for an AI caller, as the MCP server does: the caller's
+  `params` fill the fixed path parameters, the rest come from the agent's arguments,
+  and an `AppRouteError` comes back as `{ text, refused: true }`.
+
+An app's own AI gets the same routes as `Agent` tools with `appAgentTools` from
+`@db3.ai/app/ai`. Fix the parameters that bound what it may reach, and fill them
+from the agent's context:
+
+```ts
+import { appAgentTools } from '@db3.ai/app/ai';
+
+protected tools() {
+	const routes = appTools(app().apps.routes(), { fixed: ['team'], include: ({ appId }) => appId === 'notes' });
+	return appAgentTools(app().apps, routes, { actor: { id: this.context.user, via: 'agent' }, params: { team: this.context.team } });
+}
+```
 
 ### Upload routes: one way files come in
 

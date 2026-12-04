@@ -62,6 +62,10 @@ Zod parameter schema to expose an application function. Install `zod` as an app
 dependency when importing it in your tools.
 
 See [HelpAgent.ts](./examples/HelpAgent.ts) for a tested function-calling agent.
+To let an agent read or change what the app's routes offer, give it those routes
+with `appAgentTools` instead of writing tools that repeat them: it calls them with
+the same checks as people and MCP agents. See
+[Describe routes once](../apps/README.md#describe-routes-once-checks-docs-and-ai-tools) for choosing and pinning them.
 Its context selects a trusted storage path, user and scope. `run(message)`
 returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
