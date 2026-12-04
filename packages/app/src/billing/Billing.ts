@@ -456,8 +456,9 @@ export class Billing implements BillingService {
 
 	/** Starts the owner's automatic top-up when a spend left the bucket below its threshold. */
 	async #topUpIfLow(account: BillingAccount, bucket: string, balance: number): Promise<boolean> {
-		const pack = account.autoTopUp?.[bucket];
-		if (!pack || balance >= (this.#bucket(bucket).autoTopUp?.below ?? 0)) return false;
+		const below = this.#bucket(bucket).autoTopUp?.below ?? 0;
+		const pack = Object.entries(account.autoTopUp ?? {}).find(([name]) => name === bucket)?.[1];
+		if (!pack || balance >= below) return false;
 		return this.#autoTopUp(account, bucket, pack);
 	}
 
