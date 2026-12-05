@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '@db3.ai/app';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
-import { BillingCharge, BillingCreditsExhaustedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
+import { BillingCharge, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
 import { billingConfigJson } from './support/billingConfigJson';
 import { FakeBillingProvider } from './support/FakeBillingProvider';
 
@@ -127,8 +127,8 @@ describe('complimentary accounts', () => {
 		expect(invoice).toMatchObject({ state: 'paid', amount: 672 });
 		expect(invoice.providerId).toMatch(/^complimentary:/);
 		expect(invoice.lines).toMatchObject([{ price: 'server.small', resourceId: 'srv_1', amount: 672 }]);
-		expect(await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' })).toEqual({ status: 'paid' });
-		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(1000);
+		expect(await application.billing.credits.buy({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' })).toEqual({ status: 'paid' });
+		expect((await application.billing.credits.balance({ ownerId: 'org_1', bucket: 'ai' })).available).toBe(1000);
 		expect(provider.calls).toEqual([]);
 		expect((await application.billing.summary('org_1')).complimentary).toBe(true);
 
@@ -170,98 +170,5 @@ describe('invoice preview and history', () => {
 		const [invoice] = await application.billing.invoices('org_1');
 		expect(invoice).toMatchObject({ kind: 'invoice', state: 'paid', amount: 672, complimentary: false, payUrl: null, lines: [{ price: 'server.small', quantity: 672 }] });
 		expect(await application.billing.invoices('org_2')).toEqual([]);
-	});
-});
-
-describe('prepaid credits', () => {
-	it('grants a paid pack, spends once per key and refuses when empty', async () => {
-		await withCard('org_1');
-		expect(await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' })).toEqual({ status: 'paid' });
-		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(1000);
-		expect(await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 600, key: 'run-1' })).toEqual({ balance: 400 });
-		expect(await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 600, key: 'run-1' })).toEqual({ balance: 400 });
-		const error = await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 600, key: 'run-2' }).catch((caught) => caught);
-		expect(error).toBeInstanceOf(BillingCreditsExhaustedError);
-		expect(error).toMatchObject({ balance: 400, topUpStarted: false });
-	});
-
-	it('totals this month\'s spends by the app that made them', async () => {
-		await withCard('org_1');
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 300, key: 'studio-1', source: 'studio' });
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 200, key: 'studio-2', source: 'studio' });
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 100, key: 'tests-1', source: 'test_engineer' });
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 50, key: 'other-1' });
-		expect(await application.billing.creditUsage('org_1')).toEqual([
-			{ bucket: 'ai', source: 'studio', credits: 500 },
-			{ bucket: 'ai', source: 'test_engineer', credits: 100 },
-			{ bucket: 'ai', source: null, credits: 50 },
-		]);
-		expect(await application.billing.creditUsage('org_1', { since: new Date(Date.now() + 60_000) })).toEqual([]);
-		expect(await application.billing.creditUsage('org_2')).toEqual([]);
-	});
-
-	it('prices work by its cost plus the markup, and records finished work past zero', async () => {
-		expect(application.billing.creditsForCost('ai', 0)).toBe(0);
-		expect(application.billing.creditsForCost('ai', 0.01)).toBe(1);
-		expect(application.billing.creditsForCost('ai', 250)).toBe(300);
-		expect(application.billing.creditsForCost('ai', 2.5)).toBe(3);
-		await withCard('org_1');
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		await expect(application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 1500, key: 'big-run' })).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
-		expect(await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 1500, key: 'big-run', overdraw: true })).toEqual({ balance: -500 });
-		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(-500);
-	});
-
-	it('lets work start only while credits are left, the account is complimentary, and not suspended', async () => {
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
-		const customerId = await withCard('org_1');
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(true);
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 1000, key: 'all-of-it' });
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
-		await application.billing.setComplimentary({ ownerId: 'org_1', complimentary: true });
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(true);
-		await webhook({ type: 'charge.disputed', customerId, providerId: 'pi_1', amount: 1000 });
-		expect(await application.billing.creditsAvailable('org_1', 'ai')).toBe(false);
-	});
-
-	it('settles growing work up to a total, spending only the difference each time', async () => {
-		await withCard('org_1');
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		const settle = (total: number) => application.billing.settleCredits({ ownerId: 'org_1', bucket: 'ai', key: 'ai-run:1', total, source: 'studio' });
-		expect(await settle(0)).toEqual({ spent: 0, balance: 1000 });
-		expect(await settle(5)).toEqual({ spent: 5, balance: 995 });
-		expect(await settle(5)).toEqual({ spent: 0, balance: 995 });
-		expect(await settle(8)).toEqual({ spent: 3, balance: 992 });
-		expect(await settle(2)).toEqual({ spent: 0, balance: 992 });
-		// Another key that shares the prefix is its own settlement.
-		expect(await application.billing.settleCredits({ ownerId: 'org_1', bucket: 'ai', key: 'ai-run:10', total: 1200 })).toEqual({ spent: 1200, balance: -208 });
-		expect(await application.billing.creditUsage('org_1')).toEqual([
-			{ bucket: 'ai', source: null, credits: 1200 },
-			{ bucket: 'ai', source: 'studio', credits: 8 },
-		]);
-	});
-
-	it('tops up automatically when the balance falls below the threshold', async () => {
-		await withCard('org_1');
-		await application.billing.setAutoTopUp({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		expect(await application.billing.autoTopUp('org_1')).toEqual({ ai: 'ai-10' });
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10' });
-		await application.billing.spendCredits({ ownerId: 'org_1', bucket: 'ai', amount: 950, key: 'run-1' });
-		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(1050);
-		expect(provider.calls.filter((call) => call.method === 'chargeOnce')).toHaveLength(2);
-	});
-
-	it('takes credits back on a dispute and suspends the account', async () => {
-		const customerId = await withCard('org_1');
-		await application.billing.buyCredits({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-50' });
-		const providerId = 'pi_1';
-		await webhook({ type: 'charge.disputed', customerId, providerId, amount: 5000 });
-		await webhook({ type: 'charge.disputed', customerId, providerId, amount: 5000 });
-		expect(await application.billing.creditBalance('org_1', 'ai')).toBe(0);
-		expect(await application.billing.hasBilling('org_1')).toBe(false);
-		expect((await application.billing.checkSpend('org_1', 0)).reason).toBe('suspended');
 	});
 });

@@ -441,25 +441,37 @@ failure after provider execution.
 
 ## Charging agent runs to credits
 
-Pass `credits: { bucket }` to bill agent runs through `app().billing` credits. The agent's
-scope is the billing owner (an organization, say), so give every agent a `scope`:
+Pass `credits: { bucket }` to bill agent runs through `app().billing.credits`. By default the
+agent's scope is the billing owner (an organization, say), so give every agent a `scope`:
 
 ```ts
-new App({ ai: { credits: { bucket: 'ai' } }, billing: { provider: stripeBillingProvider() } });
+new App({ ai: { credits: { bucket: 'ai', maxPerRun: 2000 } }, billing: { provider: stripeBillingProvider() } });
 
 await new StudioAgent({ user, scope: organization.id }).queue('Add a contact form.');
 ```
 
-- A top-level run (`run`, `stream`, `queue`) starts only while
-  `app().billing.creditsAvailable(scope, bucket)` is true: credits above 0, or a complimentary
-  owner. Otherwise it throws `BillingCreditsExhaustedError` before any conversation or provider
-  call, so a route can answer 402.
+When a scope is not the payer, `wallet` maps it to an owner and wallet, such as a website paid by
+its organization from that website's own credits:
+
+```ts
+credits: { bucket: 'ai', wallet: async scope => ({ ownerId: await organizationOf(scope), wallet: scope }) }
+```
+
+- A top-level run (`run`, `stream`, `queue`) starts only while `credits.canStart` is true:
+  credits above 0, or a complimentary owner. Otherwise it throws `BillingCreditsExhaustedError`
+  before any conversation or provider call, so a route can answer 402.
   Override `startsWithoutCredits()` to return true for a run that finishes work already
   started, such as cleanup after a run that used the last credits; it is still charged.
+- Before every provider call the run **holds** what it has cost so far plus that call's worst case
+  (its output ceiling, or 16,384 tokens), keyed `ai-run:<root request id>`. Parallel runs cannot
+  then overspend the last credits, and a run stops with a `credits_exhausted` error event when
+  its wallet cannot cover the next call. An app's own `providerBudget` replaces these holds.
+- `maxPerRun` caps one run: each call's output ceiling is lowered to fit what is left, and a run
+  that reached the cap stops with `AIAllowanceExceededError`.
 - When the run completes, fails or is stopped, its provider cost (the whole request tree,
-  sub-agents included) becomes credits through `creditsForCost`, settled with
-  `billing.settleCredits` under the key `ai-run:<root request id>`. A continued or retried run
-  spends only the difference. The work already happened, so it is charged past zero.
+  sub-agents included) becomes credits through `credits.forCost`, settled with
+  `credits.settle` under the same key, which ends the hold. A continued or retried run spends only
+  the difference. The work already happened, so it is charged past zero.
 - `run.completed` events and results carry the credits as `creditCost`.
 - Spends are recorded under `creditSource()`: the agent name before its first dot
   (`studio.coding` is `studio`). Override it to name an app; return `null` for an agent that

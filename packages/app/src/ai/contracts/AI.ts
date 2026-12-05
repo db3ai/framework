@@ -148,9 +148,12 @@ export interface AIOptions {
 	/** Durable cumulative spending reservation at each provider HTTP boundary. */
 	providerBudget?: import('./AIProviderBudget').AIProviderBudgetHook | false;
 	/**
-	 * Charges agent runs to `app().billing` credits. The agent's scope is the billing owner (such as
-	 * an organization). A top-level run starts only while `creditsAvailable` says yes, and its
-	 * provider cost is settled as credits (`creditsForCost`) when it completes, fails or is stopped.
+	 * Charges agent runs to `app().billing.credits`. By default the agent's scope is the billing owner
+	 * (such as an organization); `wallet` maps a scope elsewhere. A top-level run starts only while
+	 * `credits.canStart` says yes, and its provider cost is settled as credits (`credits.forCost`)
+	 * when it completes, fails or is stopped. Before each provider call the run holds what it has cost
+	 * so far plus that call's worst case, so parallel runs cannot overspend the same last credits.
+	 * An app's own `providerBudget` replaces these holds.
 	 * Omit it, or pass false, and agents spend nothing.
 	 */
 	credits?: AICreditsOptions | false;
@@ -160,6 +163,23 @@ export interface AIOptions {
 export interface AICreditsOptions {
 	/** A `credits` bucket in `db3/billing.json` that has `fromCost`. */
 	bucket: string;
+	/**
+	 * Who pays for runs in a scope, and from which wallet, such as a website scope paid by its
+	 * organization: `scope => ({ ownerId: orgOf(scope), wallet: scope })`. Return null for a scope
+	 * whose runs spend nothing. Defaults to the scope as the owner, with no wallet.
+	 */
+	wallet?: (scope: string) => AICreditsWallet | null | Promise<AICreditsWallet | null>;
+	/**
+	 * Most credits one top-level run may spend. Each provider call's output ceiling is lowered to
+	 * fit what is left, and a run that has reached it stops with `AIAllowanceExceededError`.
+	 */
+	maxPerRun?: number;
+}
+
+/** The owner and wallet an agent run is charged to. */
+export interface AICreditsWallet {
+	ownerId: string;
+	wallet?: string;
 }
 
 /**
