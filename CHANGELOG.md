@@ -5,6 +5,8 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
+	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).
 - Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
 	the viewer registry and `registerFileViewer`, diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
 	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
