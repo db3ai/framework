@@ -5,10 +5,9 @@ directly or through `app().notifications`. It accepts typed content with a requi
 plain-text fallback and optional rich HTML body, persists one item per recipient and supports scoped inbox
 queries, unread counts, banner queries and independent read/dismiss/archive state.
 
-This first implementation is a server service. It does not yet include HTTP route
-registration, a packaged browser client, mark-all-read, preferences or push
-delivery. The notification coordinator supports application-owned `toInApp()` and
-`toMail()` renderers, but does not yet persist a generic channel outbox. `presentation` records UI intent;
+This is a server service without HTTP route registration or a packaged browser
+client. Notification classes add push and email that wait until an item stays
+unread, and each user's notification level (see [notifications](../notifications/README.md)). `presentation` records UI intent;
 it does not display a banner or toast by itself.
 
 ## Install storage
@@ -116,6 +115,23 @@ Inbox operations require active request authentication. Unknown and foreign item
 produce the same `not_found` error. Hosts should map `InAppError.code` appropriately:
 `invalid` to 400, `unauthenticated` to 401, `forbidden` to 403, `not_found` to 404 and
 `conflict` to 409. Ordinary storage failures should remain server errors.
+
+## Unread feed and subjects
+
+Pass `subject` when sending, such as `ai.conversation:<id>`, to say what the item
+is about. When the reader opens that thing, `readSubject(subject, scope)` marks
+every unread item about it read; `readAll(scope)` clears the scoped inbox.
+`inbox({ scope, view: 'unread' })` lists only unread items. A message's `context`
+holds up to 8 short labels, such as `{ app: 'shop' }`, so a UI can count unread
+items per area. `isUnread(id)` lets trusted server work check an item without a
+request context, and `claimFollowUp(id, 'push' | 'mail')` claims the one push or
+email about a still-unread item (`releaseFollowUp` gives it back after a failed
+send), which is how held notifications never go out twice.
+
+```ts
+await app().inApp.send(userId, { title: 'Chat finished', body: 'Open it to review.', context: { app: 'shop' } }, { scope, type: 'ai.conversation', key: occurrenceId, subject: `ai.conversation:${id}` });
+await app().inApp.readSubject(`ai.conversation:${id}`, scope); // in the reader's request
+```
 
 ## Organization and other application scopes
 

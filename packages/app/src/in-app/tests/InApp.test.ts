@@ -243,4 +243,23 @@ describe('in-app inbox public contract', () => {
 		expect((await inbox(alice)).items[0].message).toMatchObject({ body: message.body, bodyHtml });
 		await expect(application.inApp.send(String(alice.id), { ...message, bodyHtml: ' ' }, { scope: account, type: 'report.invalid' })).rejects.toMatchObject({ code: 'invalid' });
 	});
+
+	it('reads every item about one subject when the reader opens it, leaving other subjects and readers unread', async () => {
+		const send = (user: UserIdentity, subject: string, key: string) => application.inApp.send(String(user.id), { ...message, context: { app: 'shop' } }, { scope: team, type: 'ai.conversation', key, subject });
+		await send(alice, 'chat:1', 'one'); await send(alice, 'chat:1', 'two'); await send(alice, 'chat:2', 'three'); await send(bob, 'chat:1', 'four');
+		const unread = await asUser(alice, () => application.inApp.inbox({ scope: team, view: 'unread' }));
+		expect(unread.items.map(item => item.subject).sort()).toEqual(['chat:1', 'chat:1', 'chat:2']);
+		expect(unread.items[0].message.context).toEqual({ app: 'shop' });
+		expect(await asUser(alice, () => application.inApp.readSubject('chat:1', team))).toBe(2);
+		expect(await asUser(alice, () => application.inApp.readSubject('chat:1', team))).toBe(0);
+		expect((await asUser(alice, () => application.inApp.inbox({ scope: team, view: 'unread' }))).items.map(item => item.subject)).toEqual(['chat:2']);
+		expect((await asUser(bob, () => application.inApp.inbox({ scope: team }))).unreadCount).toBe(1);
+		const remaining = (await asUser(alice, () => application.inApp.inbox({ scope: team, view: 'unread' }))).items[0].id;
+		expect(await application.inApp.isUnread(remaining)).toBe(true);
+		expect(await asUser(alice, () => application.inApp.readAll(team))).toBe(1);
+		expect(await application.inApp.isUnread(remaining)).toBe(false);
+		permitted = false;
+		await expect(asUser(bob, () => application.inApp.readSubject('chat:1', team))).rejects.toMatchObject({ code: 'forbidden' });
+		await expect(application.inApp.send(String(alice.id), { ...message, context: { 'bad key': 'x' } }, { scope: account, type: 'x' })).rejects.toMatchObject({ code: 'invalid' });
+	});
 });

@@ -6,7 +6,7 @@ import { UserIdentity, type UserIdentityModel } from '../auth';
 import { app } from '../server/appContext';
 import { InAppRecord } from './InAppRecord';
 import { InAppError } from './InAppError';
-import { normalizeMessage, normalizeQuery, normalizeRecipients, normalizeScope, normalizeSend } from './validation';
+import { normalizeMessage, normalizeQuery, normalizeRecipients, normalizeScope, normalizeSend, normalizeSubject } from './validation';
 import type * as inbox from './contracts';
 
 /** Persistent in-app inbox independent of notification classes, email and live delivery. */
@@ -56,7 +56,7 @@ export class InApp {
 					results.push({ userId, id: existing.id, status: 'existing' });
 					continue;
 				}
-				const record = InAppRecord.create({ userId, scopeType: input.scope.type, scopeId: scopeId(input.scope), type: input.type, message: content, presentation: content.presentation, deduplicationHash, contentHash });
+				const record = InAppRecord.create({ userId, scopeType: input.scope.type, scopeId: scopeId(input.scope), type: input.type, subject: input.subject ?? null, message: content, presentation: content.presentation, deduplicationHash, contentHash });
 				await record.save();
 				results.push({ userId, id: record.id, status: 'created' });
 			}
@@ -76,6 +76,7 @@ export class InApp {
 		const userId = await this.#reader(input.scope, 'read');
 		const rows = this.#query(userId, input.scope).whereNull('archivedAt');
 		if (input.view === 'banners') rows.where('presentation', 'banner').whereNull('dismissedAt');
+		if (input.view === 'unread') rows.whereNull('readAt');
 		if (input.before) rows.where('id', '<', input.before);
 		const records = await rows.orderBy('id', 'desc').limit(input.limit + 1).all();
 		const unreadCount = await this.#query(userId, input.scope).whereNull('archivedAt').whereNull('readAt').count();
@@ -101,6 +102,55 @@ export class InApp {
 		if (transition !== 'unread') update.whereNull(field);
 		const count = await update.patch({ [field]: transition === 'unread' ? null : new Date() });
 		if (count) await this.#changed([userId], committed);
+	}
+
+	/**
+	 * Marks the reader's unread items about one subject read, for example when they open
+	 * the conversation an item points at. Items about other subjects stay unread.
+	 * @returns How many items changed.
+	 */
+	async readSubject(subject: string, scope: inbox.InAppScope): Promise<number> {
+		const input = normalizeScope(scope);
+		const userId = await this.#reader(input, 'update');
+		return this.#markRead(userId, this.#query(userId, input).where('subject', normalizeSubject(subject)));
+	}
+
+	/** Marks every unread, unarchived item in the reader's scoped inbox read. */
+	async readAll(scope: inbox.InAppScope): Promise<number> {
+		const input = normalizeScope(scope);
+		const userId = await this.#reader(input, 'update');
+		return this.#markRead(userId, this.#query(userId, input).whereNull('archivedAt'));
+	}
+
+	/** Whether a stored item is still unread; for trusted server work such as delayed follow-ups. */
+	async isUnread(id: string): Promise<boolean> {
+		const record = await InAppRecord.find(id);
+		return Boolean(record && !record.readAt && !record.archivedAt);
+	}
+
+	/**
+	 * Claims the one push or email about a stored item while it is still unread, for
+	 * trusted server work such as delayed follow-ups. A retry or duplicate job finds it
+	 * claimed and sends nothing.
+	 *
+	 * @returns Whether this caller won the claim and should send.
+	 */
+	async claimFollowUp(id: string, channel: 'push' | 'mail'): Promise<boolean> {
+		const column = channel === 'push' ? 'pushedAt' : 'mailedAt';
+		return await InAppRecord.where('id', id).whereNull('readAt').whereNull('archivedAt').whereNull(column).patch({ [column]: new Date() }) === 1;
+	}
+
+	/** Gives back a claim whose send failed, so the next attempt sends. */
+	async releaseFollowUp(id: string, channel: 'push' | 'mail'): Promise<void> {
+		await InAppRecord.where('id', id).patch({ [channel === 'push' ? 'pushedAt' : 'mailedAt']: null });
+	}
+
+	/** Patches read time on unread rows of one recipient and publishes the change. */
+	async #markRead(userId: string, query: ReturnType<typeof InAppRecord.where>): Promise<number> {
+		const committed = this.#committed(InAppRecord.getDb());
+		const count = await query.whereNull('readAt').patch({ readAt: new Date() });
+		if (count) await this.#changed([userId], committed);
+		return count;
 	}
 
 	/** Observes all surrounding savepoints and the outer commit, including explicit rollback without an error. */
@@ -154,5 +204,5 @@ function hash(value: unknown): string { return createHash('sha256').update(JSON.
 
 /** Serializes only the public inbox contract, never routing or deduplication internals. */
 function itemView(record: InAppRecord): inbox.InAppItem {
-	return { id: record.id, type: record.type, message: record.message, createdAt: record.createdAt.toISOString(), readAt: record.readAt?.toISOString() ?? null, dismissedAt: record.dismissedAt?.toISOString() ?? null, archivedAt: record.archivedAt?.toISOString() ?? null };
+	return { id: record.id, type: record.type, subject: record.subject ?? null, message: record.message, createdAt: record.createdAt.toISOString(), readAt: record.readAt?.toISOString() ?? null, dismissedAt: record.dismissedAt?.toISOString() ?? null, archivedAt: record.archivedAt?.toISOString() ?? null };
 }

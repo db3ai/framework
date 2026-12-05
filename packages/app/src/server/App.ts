@@ -30,7 +30,8 @@ import {
 import { InApp, type InAppOptions } from '../in-app';
 import { Health, type HealthOptions } from '../health';
 import { Mail, type MailOptions } from '../mail';
-import { Notifications } from '../notifications';
+import { Notifications, NotificationFollowUpJob } from '../notifications';
+import { Push, type PushOptions } from '../push';
 import { WebSockets } from '../websocket';
 import { UserIdentity } from '../auth';
 import { Events } from '../events';
@@ -83,6 +84,8 @@ export interface AppOptions<TApps extends SubAppDefinitions = {}> {
 	health?: HealthOptions;
 	/** Provider-neutral mail delivery used directly and by app().notifications. */
 	mail?: MailOptions;
+	/** Web push contact and allowed push services; keys come from the security key. */
+	push?: PushOptions;
 	/** Serializable classes and ActiveRecord models registered with app().serializer. */
 	serializer?: SerializerOptions;
 	storage?: StorageOptions;
@@ -152,7 +155,12 @@ export class App<TApps extends SubAppDefinitions = {}> {
 
 	/** Returns the notification coordinator for application-owned channel renderers. */
 	get notifications(): Notifications<any> {
-		return this.service('notifications', () => new Notifications(this.inApp, this.mail, this.options.auth?.identityModel ?? UserIdentity));
+		return this.service('notifications', () => new Notifications({ inApp: () => this.inApp, mail: () => this.mail, push: () => this.push, queue: () => this.queue }, this.options.auth?.identityModel ?? UserIdentity));
+	}
+
+	/** Returns web push to users' browsers and phones, signed with a key derived from the security key. */
+	get push(): Push {
+		return this.service('push', () => new Push(this.options.push ?? this.config.get<PushOptions>('push', {})));
 	}
 
 	/** Returns authenticated WebSocket endpoints owned by this application's lifecycle. */
@@ -258,6 +266,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 				},
 				// Makes app().flows (which registers the job) when a worker meets a flow step first.
 				jobResolver: async request => {
+					if (request.jobName === NotificationFollowUpJob.jobName) return NotificationFollowUpJob;
 					if (request.jobName === FlowStepJob.jobName) {
 						void this.flows;
 						return FlowStepJob;

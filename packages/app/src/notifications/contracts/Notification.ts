@@ -1,8 +1,16 @@
 import type { InAppMessage, InAppScope } from '../../in-app';
 import type { MailMessage } from '../../mail';
+import type { PushMessage, PushSendOptions } from '../../push/contracts';
 
-/** Framework delivery channels currently supported by notification classes. */
-export type NotificationChannel = 'inApp' | 'mail';
+/** Framework delivery channels supported by notification classes. */
+export type NotificationChannel = 'inApp' | 'mail' | 'push';
+
+/**
+ * How loudly a user wants to be told about things outside the app. `everything` lets
+ * every push and email through, `important` only those a notification marks important
+ * (urgent, or waiting on the user), `inApp` keeps everything in the app's inbox.
+ */
+export type NotificationLevel = 'everything' | 'important' | 'inApp';
 
 /** Minimum persisted identity accepted by the notification service. */
 export interface NotificationUser {
@@ -45,6 +53,12 @@ export interface Notification<TUser extends NotificationUser = NotificationUser>
 	key?(user: TUser): string | undefined;
 
 	/**
+	 * The thing this notification is about, such as `ai.conversation:01J…`. The in-app
+	 * item carries it, so opening that thing can mark it read with `inApp.readSubject()`.
+	 */
+	subject?(user: TUser): string | undefined;
+
+	/**
 	 * Renders durable in-app content when `via()` selects `inApp`.
 	 *
 	 * @param user - Persisted recipient receiving this occurrence.
@@ -59,6 +73,25 @@ export interface Notification<TUser extends NotificationUser = NotificationUser>
 	 * @returns Provider-neutral mail content ready for the configured transport.
 	 */
 	toMail?(user: TUser): MailMessage;
+
+	/**
+	 * Renders a web push message when `via()` selects `push`. It reaches every device
+	 * the user turned push on for.
+	 */
+	toPush?(user: TUser): PushMessage & PushSendOptions;
+
+	/**
+	 * Whether this occurrence is important enough for users who chose the `important`
+	 * level: urgent, or waiting on them. Defaults to false.
+	 */
+	important?(user: TUser): boolean;
+
+	/**
+	 * Seconds to hold `push` or `mail` back. It is sent only if the in-app item is
+	 * still unread by then, so someone already looking at the thing is not pinged.
+	 * Needs `inApp` in `via()`. Defaults to 0 (send at once).
+	 */
+	holdUntilUnread?(channel: 'push' | 'mail', user: TUser): number;
 }
 
 /** User model or stable ID accepted by notification delivery. */

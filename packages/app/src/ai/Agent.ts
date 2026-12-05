@@ -34,6 +34,7 @@ import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, re
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
 import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
+import { NOTIFY_USER_INSTRUCTIONS, notifyUserTool } from './agentNotifyTool.js';
 import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
 import type * as agent from './contracts/Agent';
@@ -716,6 +717,19 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	protected views(): AgentViewKind[] { return []; }
 
+	/**
+	 * Who asked for this turn. They are told when it ends (see `ai.streaming.attention`).
+	 * Defaults to the conversation's user; shared conversations override it with the
+	 * person acting, for example from their own context field.
+	 */
+	protected requesterId(): string { return this.userId(); }
+
+	/** The running turn's conversation and root request, while a recorder owns it. */
+	#runIdentity(): { conversationId: string; aiRequestId: string } | null {
+		const state = this.#recorder?.state;
+		return state?.conversation.id && state.rootAiRequest.id ? { conversationId: String(state.conversation.id), aiRequestId: String(state.rootAiRequest.id) } : null;
+	}
+
 	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
 	protected memoryScope(): string | null { return null; }
 
@@ -908,8 +922,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attached = attachedFileIds(previousMessages, files);
 		this.#attachedFiles = attached.size ? attached : null;
 		const views = this.views();
-		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : []];
+		const notifies = Boolean(app().ai.conversations.options?.attention);
+		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : [], ...notifies ? [notifyUserTool(() => this.#runIdentity())] : []];
 		const sections = [await this.instructions()];
+		if (notifies) sections.push(NOTIFY_USER_INSTRUCTIONS);
 		if (views.length) sections.push(await viewInstructions(views));
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
 		if (family) sections.push(pastConversationsInstructions(await listConversations(family, { exclude: conversationId, limit: this.pastConversations })));
@@ -1797,6 +1813,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				agent: this.agentName,
 				traceId: input.traceId,
 				transport: input.transport,
+				...this.requesterId() ? { requestedBy: this.requesterId() } : {},
 			},
 			startedAt: new Date(),
 		}).save();

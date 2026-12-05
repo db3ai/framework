@@ -21,6 +21,7 @@ import { queueApiArticle } from './articles/queueApi';
 import { appConfigArticle, configApiArticle, configArticle } from './articles/config';
 import { introductionArticle } from './articles/introduction';
 import { inAppArticle, inAppApiArticle } from './articles/inApp';
+import { notificationsArticle } from './articles/notifications';
 import { websocketArticle, websocketApiArticle } from './articles/websocket';
 import { realtimeTutorials } from './articles/realtime';
 import { mailApiArticle, mailArticle } from './articles/mail';
@@ -891,6 +892,7 @@ const serviceArticles: DocArticle[] = [
 	mediaArticle,
 	mailArticle,
 	inAppArticle,
+	notificationsArticle,
 	websocketArticle,
 	loggingArticle,
 	securityArticle,

@@ -186,44 +186,51 @@ describe('durable agent streaming', () => {
 		expect((await AiConversation.findOrFail(offline.conversationId)).streamState?.run.status).toBe('completed');
 	});
 
-	it('persists completion attention without a viewer and acknowledges only the observed occurrence', async () => {
+	it('saves attention for the person who asked, once per occurrence, without a viewer', async () => {
 		const queued = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('Unread output', { queue: 'attention' });
 		const provider = controlledResponse(); provider.finish('Ready to read.'); fetch.mockResolvedValueOnce(provider.response);
 		expect((await application.queue.workNextJob('attention'))?.status).toBe('succeeded');
 		const service = application.ai.conversations;
-		const first = await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' });
-		expect(first.attention).toEqual({ id: `${queued.aiRequestId}:completed`, kind: 'completed', unread: true });
-		await service.markRead(reader, { conversationId: queued.conversationId, attentionId: first.attention!.id });
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention?.unread).toBe(false);
-		await service.requestAttention(queued.conversationId, { id: 'approval-1', kind: 'approval' });
-		await service.markRead(reader, { conversationId: queued.conversationId, attentionId: first.attention!.id });
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention).toEqual({ id: 'approval-1', kind: 'approval', unread: true });
-		await expect(service.markRead({ userId: 'intruder', scopeId: 'team' }, { conversationId: queued.conversationId, attentionId: 'approval-1' })).rejects.toMatchObject({ statusCode: 404 });
-		await expect(service.markRead({ ...reader, scopeId: 'foreign' }, { conversationId: queued.conversationId, attentionId: 'approval-1' })).rejects.toMatchObject({ statusCode: 404 });
-		await service.markRead(reader, { conversationId: queued.conversationId, attentionId: 'approval-1' });
-		await service.requestAttention(queued.conversationId, { id: 'approval-1', kind: 'approval' });
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention?.unread).toBe(false);
+		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention).toEqual({ id: `${queued.aiRequestId}:completed`, kind: 'completed', urgency: 'normal', note: null });
+		expect((await AiConversation.findOrFail(queued.conversationId)).streamState?.attention?.recipients).toEqual(['viewer']);
+		await service.requestAttention(queued.conversationId, { id: 'approval-1', kind: 'approval', recipients: ['viewer', 'viewer'], urgency: 'urgent', note: 'Approve the deploy.' });
+		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention).toEqual({ id: 'approval-1', kind: 'approval', urgency: 'urgent', note: 'Approve the deploy.' });
+		const saved = (await AiConversation.findOrFail(queued.conversationId)).streamState?.attention;
+		await service.requestAttention(queued.conversationId, { id: 'approval-1', kind: 'approval', recipients: ['someone-else'] });
+		expect((await AiConversation.findOrFail(queued.conversationId)).streamState?.attention).toEqual(saved);
 		await new StreamingAgent({ user: 'viewer', scope: 'team', conversationId: queued.conversationId }).queue('Follow up', { queue: 'attention' });
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention?.unread).toBe(false);
+		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention?.id).toBe('approval-1');
 	});
 
-	it('keeps read receipts per user and delivers attention invalidation only after commit', async () => {
+	it('turns a notify_user notice into the run\'s attention and notifies only after commit', async () => {
 		const queued = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('Attention', { queue: 'attention' });
-		const changed = vi.fn();
-		const service = new AgentConversations(application.ai, { enabled: true, authorize: () => true, onAttentionChanged: changed });
-		await expect(application.db.knex.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
-			await service.requestAttention(queued.conversationId, { id: 'rolled-back', kind: 'input' });
-			expect(changed).not.toHaveBeenCalled();
-			throw new Error('rollback');
-		}))).rejects.toThrow('rollback');
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention).toBeNull();
-		expect(changed).not.toHaveBeenCalled();
-		await service.requestAttention(queued.conversationId, { id: 'saved', kind: 'input' });
-		await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
-		await Promise.all([service.markRead(reader, { conversationId: queued.conversationId, attentionId: 'saved' }), service.markRead(reader, { conversationId: queued.conversationId, attentionId: 'saved' })]);
-		expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention?.unread).toBe(false);
-		expect((await service.load({ userId: 'another', scopeId: 'team' }, { conversationId: queued.conversationId, view: 'conversation' })).attention?.unread).toBe(true);
-		expect((await AiConversation.findOrFail(queued.conversationId)).streamState?.attention?.readBy).toEqual(['viewer']);
+		const send = vi.spyOn(application.notifications, 'send').mockResolvedValue([]);
+		try {
+			const service = new AgentConversations(application.ai, { enabled: true, authorize: () => true, attention: { target: conversation => ({ scope: { type: 'team', id: 'team' }, href: `/chats/${conversation.id}` }) } });
+			await expect(application.db.knex.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+				await service.requestAttention(queued.conversationId, { id: 'rolled-back', kind: 'input', recipients: ['viewer'] });
+				throw new Error('rollback');
+			}))).rejects.toThrow('rollback');
+			await service.drain();
+			expect(send).not.toHaveBeenCalled();
+			expect((await service.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).attention).toBeNull();
+			await service.requestAttention(queued.conversationId, { id: 'saved', kind: 'input', recipients: ['viewer'], urgency: 'urgent', note: 'Pick a colour.' });
+			await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+			const [recipients, notification] = send.mock.calls[0]!;
+			expect(recipients).toEqual(['viewer']);
+			expect(notification).toMatchObject({ type: 'ai.conversation' });
+			const sent = notification as import('../AiConversationNotification').AiConversationNotification;
+			expect(sent.subject()).toBe(`ai.conversation:${queued.conversationId}`);
+			expect(sent.important()).toBe(true);
+			expect(sent.holdUntilUnread('push')).toBe(5);
+			expect(sent.toInApp()).toMatchObject({ body: 'Pick a colour.', action: { href: `/chats/${queued.conversationId}` } });
+			const conversation = await AiConversation.findOrFail(queued.conversationId);
+			const run = conversation.streamState!.run.aiRequestId;
+			await service.requestNotice(queued.conversationId, { aiRequestId: run, note: 'Choose a plan.', needsInput: true, urgency: 'normal' });
+			expect((await AiConversation.findOrFail(queued.conversationId)).streamState?.notice).toMatchObject({ note: 'Choose a plan.' });
+			await service.requestNotice(queued.conversationId, { aiRequestId: 'another-run', note: 'Ignored.', needsInput: false, urgency: 'urgent' });
+			expect((await AiConversation.findOrFail(queued.conversationId)).streamState?.notice?.note).toBe('Choose a plan.');
+		} finally { send.mockRestore(); }
 	});
 
 	it('corrects saved state after transient publication overflows its bounded backlog', async () => {
