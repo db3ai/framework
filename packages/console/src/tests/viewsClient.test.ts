@@ -4,9 +4,15 @@ import { renderToString } from '@vue/server-renderer';
 import type { ViewRef } from '@db3.ai/app/views';
 import { markdownNodes } from '../views/markdownNodes';
 import { csvRows } from '../views/file/csvRows';
-import { fileRenderer } from '../views/file/fileRenderer';
+import { fileViewer, registerFileViewer } from '../views/file/fileViewers';
+import '../views/file/builtInViewers';
 import { useFileView, versionLabel } from '../views/file/useFileView';
-import { useFilePreview } from '../views/file/useFilePreview';
+import { useFileRead } from '../views/file/useFileRead';
+import { readText } from '../views/file/readText';
+import { readBytes } from '../views/file/readBytes';
+import { sandboxDocument, SANDBOX_FRAME } from '../views/file/sandbox/sandboxFrame';
+import { cellText, sheetsFrom } from '../views/file/viewers/excelSheets';
+import { pdfBlob } from '../views/file/viewers/pdfBlob';
 import { pageDocument } from '../views/file/pageFrame';
 import { fitZoom, svgSize, zoomAt } from '../views/file/zoomPan';
 import { useZoomPan } from '../views/file/useZoomPan';
@@ -30,8 +36,20 @@ describe('markdown view links', () => {
 });
 
 describe('file viewer', () => {
-	it('picks a renderer from the media type', () => {
-		expect(['text/markdown', 'text/html', 'image/svg+xml', 'image/png', 'text/vnd.mermaid', 'text/csv', 'application/json', 'application/pdf'].map(fileRenderer)).toEqual(['markdown', 'page', 'diagram', 'image', 'diagram', 'table', 'text', 'download']);
+	it('picks a viewer by file name, then extension, then media type, then any text', () => {
+		const pick = (name: string, mimeType = 'application/octet-stream') => fileViewer({ name, mimeType })?.name ?? 'download';
+		expect(['plan.md', 'mock.html', 'map.svg', 'cover.png', 'flow.mmd', 'people.csv', 'data.json', 'brief.docx', 'sums.xlsx', 'deck.pdf', 'notes.txt', 'archive.zip'].map(name => pick(name))).toEqual(['markdown', 'page', 'diagram', 'image', 'diagram', 'table', 'text', 'word', 'spreadsheet', 'pdf', 'text', 'download']);
+		expect(['text/markdown', 'image/svg+xml', 'application/pdf', 'text/x-anything', 'application/zip'].map(type => pick('file', type))).toEqual(['markdown', 'diagram', 'pdf', 'text', 'download']);
+		expect(pick('folder/BRIEF.DOCX')).toBe('word');
+	});
+
+	it('lets an app add a viewer for its own files, tried before the built-in ones', () => {
+		const remove = registerFileViewer({ name: 'db3-app', filenames: ['db3.app.json', /^\.env(\..+)?$/], component: {} });
+		expect(fileViewer({ name: 'apps/shop/db3.app.json', mimeType: 'application/json' })?.name).toBe('db3-app');
+		expect(fileViewer({ name: '.env.production', mimeType: 'text/plain' })?.name).toBe('db3-app');
+		expect(fileViewer({ name: 'other.json', mimeType: 'application/json' })?.name).toBe('text');
+		remove();
+		expect(fileViewer({ name: 'db3.app.json', mimeType: 'application/json' })?.name).toBe('text');
 	});
 
 	it('reads quoted CSV cells and stops at the row limit', () => {
@@ -62,17 +80,17 @@ describe('useFileView', () => {
 		const [file, preview] = scope.run(() => {
 			const opened = useFileView(ref({ kind: 'file', id: 'item', version: 'v1' }), id => `/files/${id}`);
 			const shown = computed(() => opened.about.value ? { name: opened.about.value.name, mimeType: opened.about.value.mimeType, url: opened.source.value } : null);
-			return [opened, useFilePreview(shown)] as const;
+			return [opened, useFileRead(computed(() => shown.value ?? { name: '', mimeType: '', url: '' }), (url, signal) => url ? readText(url, signal) : Promise.resolve({ text: '', truncated: false }))] as const;
 		})!;
 		await settle();
 		expect(file.version.value).toBe('v1');
 		expect(file.shown.value).toMatchObject({ id: 'v1', conversation: 'c1' });
-		expect(preview.text.value).toBe('text of v1');
+		expect(preview.value.value?.text).toBe('text of v1');
 		file.version.value = '';
 		await settle();
 		expect(file.shown.value).toMatchObject({ id: 'v2', conversation: 'c2' });
 		expect(file.source.value).toBe('/files/item');
-		expect(preview.text.value).toBe('text of item');
+		expect(preview.value.value?.text).toBe('text of item');
 		expect(requests).toEqual(['/files/v1?about', '/files/v1', '/files/item']);
 		scope.stop();
 		vi.unstubAllGlobals();
@@ -96,18 +114,11 @@ describe('useFileView', () => {
 	});
 });
 
-describe('useFilePreview', () => {
-	it('reads a page itself and puts its network policy before anything the page holds', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => new Response('<script>fetch("/api/me")</script>', { headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' } })));
-		const scope = effectScope();
-		const preview = scope.run(() => useFilePreview(ref({ name: 'mock.html', mimeType: 'text/html', url: '/storage/file?path=/mock.html' })))!;
-		for (let index = 0; index < 5; index++) { await new Promise(resolve => setTimeout(resolve)); await nextTick(); }
-		expect(preview.renderer.value).toBe('page');
-		const page = pageDocument(preview.text.value);
+describe('pages', () => {
+	it('puts a page\'s network policy before anything the page holds', () => {
+		const page = pageDocument('<script>fetch("/api/me")</script>');
 		expect(page.startsWith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
 		expect(page.endsWith('<script>fetch("/api/me")</script>')).toBe(true);
-		scope.stop();
-		vi.unstubAllGlobals();
 	});
 });
 
@@ -179,5 +190,51 @@ describe('useZoomPan', () => {
 		expect(zoom.view.value.scale).toBeCloseTo(Math.E);
 		expect(zoom.percent.value).toBe('272%');
 		scope.stop();
+	});
+});
+
+describe('sandbox frames', () => {
+	it('run only their own script, with no origin and no network', () => {
+		expect(SANDBOX_FRAME).not.toContain('allow-same-origin');
+		const page = sandboxDocument('https://cloud.example/assets/wordFrame-1.js', 'https://cloud.example', 'p{color:red}</style><script>x</script>');
+		expect(page).toContain(`content="default-src 'none'; script-src https://cloud.example/assets/wordFrame-1.js; style-src 'unsafe-inline'; img-src data:; font-src data:"`);
+		expect(page.match(/<script/g)).toHaveLength(1);
+		expect(page).toContain('<meta name="db3-parent-origin" content="https://cloud.example">');
+		expect(() => sandboxDocument('javascript:alert(1)', 'https://cloud.example')).toThrow();
+		expect(sandboxDocument('https://cloud.example/a.js?x=" onload="y;z', 'https://cloud.example')).not.toMatch(/" onload/);
+	});
+});
+
+describe('reading bytes', () => {
+	it('stops a file too big to show without reading all of it', async () => {
+		let pulled = 0;
+		const body = new ReadableStream<Uint8Array>({ pull(controller) { pulled++; controller.enqueue(new Uint8Array(4 * 1024 * 1024)); } });
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+		const scope = effectScope();
+		const read = scope.run(() => useFileRead(ref({ name: 'big.docx', mimeType: '', url: '/files/big' }), (url, signal) => readBytes(url, 25 * 1024 * 1024, signal)))!;
+		for (let index = 0; index < 20 && !read.tooLarge.value; index++) { await new Promise(resolve => setTimeout(resolve)); await nextTick(); }
+		expect(read.tooLarge.value).toBe(true);
+		expect(read.error.value).toBe('');
+		expect(pulled).toBeLessThanOrEqual(9);
+		scope.stop();
+		vi.unstubAllGlobals();
+	});
+
+	it('shows a PDF only when it starts like one, always labelled as a PDF', async () => {
+		expect((await pdfBlob(new Blob(['%PDF-1.7\n...'], { type: 'text/html' }))).type).toBe('application/pdf');
+		await expect(pdfBlob(new Blob(['<script>alert(1)</script>']))).rejects.toThrow('This file is not a PDF.');
+	});
+});
+
+describe('Excel sheets', () => {
+	it('keeps only names and text cells from the frame\'s answer', () => {
+		expect(cellText(new Date('2026-12-05T00:00:00Z'))).toBe('2026-12-05');
+		expect(cellText(new Date('2026-12-05T09:30:00Z'))).toBe('2026-12-05 09:30:00Z');
+		expect(cellText(null)).toBe('');
+		expect(sheetsFrom([{ name: 'Costs', rows: [['Item', 'Price'], ['Tea', 3], [{ toString: () => '<b>x</b>' }]] }, { name: 5, rows: 'nope' }])).toEqual([
+			{ name: 'Costs', rows: [['Item', 'Price'], ['Tea', '3'], ['<b>x</b>']], truncated: false },
+			{ name: 'Sheet 2', rows: [], truncated: false },
+		]);
+		expect(sheetsFrom('nope')).toEqual([]);
 	});
 });

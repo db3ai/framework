@@ -26,7 +26,7 @@ export function versionLabel(versions: FileVersion[], index: number, describe?: 
 /**
  * One file in a viewer: its details and versions, and the version shown. A link to an older
  * version opens on that version; choosing Latest (an empty `version`) shows the newest.
- * {@link useFilePreview} reads what the chosen version holds.
+ * `FilePreview` shows what the chosen version holds.
  *
  * @param view - The open view, `file/<item>[@<version>]`.
  * @param url - The download route address of a file item or version id.
