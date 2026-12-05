@@ -698,7 +698,7 @@ const errorEmailOptions: AppOptions = { log: { transports: [{ type: 'email', ...
 void errorEmailOptions;
 import { InApp, type InAppAcceptance, type InAppMessage, type InAppInboxPage } from '@db3.ai/app/in-app';
 import type { InAppScope } from '@db3.ai/app/in-app/contracts';
-import type { Notification, NotificationDelivery } from '@db3.ai/app/notifications';
+import { MailMessage as NotificationMail, type Notification, type NotificationDelivery } from '@db3.ai/app/notifications';
 import { defineChannel, defineWebSocket, type WebSocketContext, type WebSocketPresence } from '@db3.ai/app/websocket';
 import { WebSocket as NodeWebSocket } from 'ws';
 import { registerWebSockets } from '@db3.ai/app/websocket/fastify';
@@ -725,7 +725,7 @@ const inApp = new InApp({ onChanged: async (userId: string) => { void userId; },
 const acceptances: Promise<InAppAcceptance[]> = inApp.send([], inAppMessage, { scope, type: 'report.ready' });
 const page: Promise<InAppInboxPage> = inApp.inbox({ scope });
 void [acceptances, page];
-const notification: Notification = { type: 'report.ready', via: () => ['inApp', 'mail'], toInApp: () => inAppMessage, toMail: () => ({ to: 'owner@example.test', subject: 'Ready', text: 'Ready' }) };
+const notification: Notification = { type: 'report.ready', via: () => ['inApp', 'mail'], toInApp: () => inAppMessage, toMail: () => new NotificationMail({ to: 'owner@example.test', subject: 'Ready', text: 'Ready' }) };
 const alertLoggerOptions: import('@db3.ai/app/logging').LoggingOptions = { file: '/tmp/consumer.log', console: false, consoleFormat: 'pretty' };
 import { ScheduledJob, type ScheduleFrequency } from '@db3.ai/app/scheduler';
 const minuteFrequency: ScheduleFrequency = new ScheduledJob(() => { throw new Error('Declared only.'); }).name('consumer-minute').everyMinute().definition().frequency;

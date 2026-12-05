@@ -16,9 +16,11 @@ Add `InAppRecord` to the application's existing `server/database/models.ts` regi
 
 ```ts
 import { InAppRecord } from '@db3.ai/app/in-app';
+import { NotificationRecord } from '@db3.ai/app/notifications';
 
-// Include alongside the existing Auth and application models.
-export const notificationModels = [InAppRecord];
+// Include alongside the existing Auth and application models. NotificationRecord is the
+// history `app().notifications.send()` writes; leave it out if you only call app().inApp.
+export const notificationModels = [InAppRecord, NotificationRecord];
 ```
 
 Generate/review a committed migration with `db3 db:make-migration add_in_app_messages`, then apply it

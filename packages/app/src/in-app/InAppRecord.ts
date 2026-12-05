@@ -22,8 +22,6 @@ export class InAppRecord extends ActiveRecord {
 			readAt: field.timestamp({ column: 'read_at' }),
 			dismissedAt: field.timestamp({ column: 'dismissed_at' }),
 			archivedAt: field.timestamp({ column: 'archived_at' }),
-			pushedAt: field.timestamp({ column: 'pushed_at', comment: 'When a push about this unread item went out; claimed once so retries never send twice.' }),
-			mailedAt: field.timestamp({ column: 'mailed_at', comment: 'When an email about this unread item went out; claimed once so retries never send twice.' }),
 			createdAt: field.timestamp({ column: 'created_at', auto: 'create' }),
 		};
 	}
@@ -41,7 +39,5 @@ export class InAppRecord extends ActiveRecord {
 	declare readAt: Date | null;
 	declare dismissedAt: Date | null;
 	declare archivedAt: Date | null;
-	declare pushedAt: Date | null;
-	declare mailedAt: Date | null;
 	declare createdAt: Date;
 }
