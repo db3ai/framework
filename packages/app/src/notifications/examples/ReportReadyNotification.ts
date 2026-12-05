@@ -1,4 +1,4 @@
-import type { Notification } from '@db3.ai/app/notifications';
+import { MailMessage, type Notification } from '@db3.ai/app/notifications';
 import type { UserIdentity } from '@db3.ai/app/auth';
 
 /** Example code-owned notification with explicit in-app and email renderers. */
@@ -23,9 +23,9 @@ export class ReportReadyNotification implements Notification<UserIdentity> {
 		return { title: 'Your report is ready', body: 'Open the report to review it.', presentation: 'banner' as const };
 	}
 
-	/** Returns provider-neutral email content. */
+	/** Returns the email. */
 	toMail(user: UserIdentity) {
 		if (!user.email) throw new Error('Report notification requires a recipient email.');
-		return { to: user.email, subject: 'Your report is ready', text: 'Open the app to review it.' };
+		return new MailMessage({ to: user.email, subject: 'Your report is ready', text: 'Open the app to review it.' });
 	}
 }

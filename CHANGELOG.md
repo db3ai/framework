@@ -12,15 +12,20 @@ Pure, App and Create use one lockstep version and one release entry.
 	App options or config choose channels: `notifications.channels` and per-type
 	`notifications.types`. A channel goes out only when it reaches the user (mail needs an
 	address, push a saved device). Held sends wait on the in-app item for any channel.
-	New delivery log `notification_deliveries` (`NotificationDeliveryRecord`): every send
-	outside the inbox with address, status, provider id and error, content for types in
-	`notifications.log.content`; `notifications.deliveries()` reads it and
-	`pruneNotificationDeliveries(days)` prunes it. It is also the claim for held sends;
-	`in_app_messages.pushed_at` and `mailed_at` are removed. `send()` returns
-	`{ userId, inApp, channels }`. `NotificationFollowUp` is `{ deliveryId, message }`. `ai.streaming.attention.channels` is removed: use
-	`notifications.types['ai.conversation']`.
-- AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
-	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).
+	Each channel has a message class like Laravel's: `toMail()` returns `MailMessage` and
+	`toPush()` returns `PushMessage` (both from `@db3.ai/app/notifications`); app channels
+	implement `ChannelMessage`. Drivers get `render(notification, user, context)` and an
+	optional `store(message)`. New `notifications` table (`NotificationRecord`): one row per
+	channel sent, the in-app item included, with address, content as the driver stores it,
+	status, provider id and error; `notifications.withoutContent` lists types that keep none.
+	Read it with `NotificationRecord.where()`; send one message with
+	`NotificationRecord.compose({ user, type, message }).send()`; prune with
+	`pruneNotifications(days)`. It is also the claim for held sends;
+	`in_app_messages.pushed_at` and `mailed_at` are removed. A push sent with an in-app item
+	is tagged with its subject, and `closePushNotifications()` in `@db3.ai/app/push/client`
+	closes it when the item is read in the app. `send()` returns `{ userId, inApp, channels }`.
+	`NotificationFollowUp` is `{ notificationId, message }`. `ai.streaming.attention.channels`
+	is removed: use `notifications.types['ai.conversation']`.
 - Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
 	the viewer registry and `registerFileViewer`, diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
 	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to

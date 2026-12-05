@@ -2273,6 +2273,153 @@
 			"foreignKeys": []
 		},
 		{
+			"name": "notifications",
+			"comment": "Every notification sent, one row per channel: where it went, what it said and what happened.",
+			"columns": [
+				{
+					"name": "address",
+					"type": "varchar(320)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Where it went: email address, Slack user, phone number, or user id for inApp and push."
+				},
+				{
+					"name": "channel",
+					"type": "varchar(40)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "inApp, mail, push or an app channel such as slack."
+				},
+				{
+					"name": "content",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "The message as its channel driver stores it; null when the driver or the type keeps none."
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "error",
+					"type": "varchar(1000)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "in_app_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "The in-app item, or the one a held send waits on."
+				},
+				{
+					"name": "notification_key",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "The notification key, when it has one."
+				},
+				{
+					"name": "reference",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "The provider message id, when returned."
+				},
+				{
+					"name": "sent_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "status",
+					"type": "varchar(16)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "held, sending, sent, failed or skipped (read first)."
+				},
+				{
+					"name": "type",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "user_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "notifications_item_channel",
+					"columns": [
+						{
+							"name": "in_app_id"
+						},
+						{
+							"name": "channel"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "notifications_user_type",
+					"columns": [
+						{
+							"name": "user_id"
+						},
+						{
+							"name": "type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
 			"name": "password_reset_tokens",
 			"comment": null,
 			"columns": [

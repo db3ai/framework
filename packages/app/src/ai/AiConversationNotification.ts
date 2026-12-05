@@ -1,9 +1,8 @@
 import type { UserIdentity } from '../auth';
 import { app } from '../server/appContext';
 import type { InAppMessage } from '../in-app/contracts';
-import type { MailMessage } from '../mail';
 import type { Notification, NotificationChannel } from '../notifications/contracts';
-import type { PushMessage, PushSendOptions } from '../push/contracts';
+import { MailMessage, PushMessage } from '../notifications/messages';
 import type { AiConversation } from './AiConversation';
 import type { AgentAttentionOptions, AgentAttentionTarget } from './contracts/AgentAttentionOptions';
 import type { AgentConversationAttention } from './contracts/AgentConversationAttention';
@@ -66,15 +65,15 @@ export class AiConversationNotification implements Notification<UserIdentity> {
 	}
 
 	/** The phone or desktop notification. */
-	toPush(): PushMessage & PushSendOptions {
-		return { title: this.#title(), body: this.#body(), href: this.target.href, tag: this.subject(), urgency: this.attention.urgency === 'urgent' ? 'high' : 'normal' };
+	toPush(): PushMessage {
+		return new PushMessage({ title: this.#title(), body: this.#body(), href: this.target.href, tag: this.subject(), urgency: this.attention.urgency === 'urgent' ? 'high' : 'normal' });
 	}
 
 	/** The email, sent only if the chat stays unread. */
 	toMail(user: UserIdentity): MailMessage {
 		if (!user.email) throw new Error('The user has no email address.');
 		const href = app().url.to(this.target.href);
-		return { to: user.email, subject: this.#title(), text: `${this.#body()}\n\nOpen the chat: ${href}` };
+		return new MailMessage({ to: user.email, subject: this.#title(), text: `${this.#body()}\n\nOpen the chat: ${href}` });
 	}
 
 	/** "AI: <chat title>", with the chat's emoji when it has one. */

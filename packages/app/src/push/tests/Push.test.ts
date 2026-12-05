@@ -4,7 +4,7 @@ import { App } from '@db3.ai/app';
 import { UserIdentity } from '@db3.ai/app/auth';
 import { InAppRecord } from '@db3.ai/app/in-app';
 import { QueuedJob } from '@db3.ai/app/queue';
-import { NotificationFollowUpJob, NotificationDeliveryRecord, NotificationPreference } from '@db3.ai/app/notifications';
+import { NotificationFollowUpJob, NotificationRecord, NotificationPreference, PushMessage } from '@db3.ai/app/notifications';
 import { PushSubscriptionRecord } from '@db3.ai/app/push';
 import { Security } from '@db3.ai/app/security';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
@@ -45,7 +45,7 @@ beforeEach(async () => {
 	fetch.mockReset();
 	database = await createGeneratedTestDatabase('push');
 	application = new App({ db: database.db, url: { baseUrl: 'https://app.example.test' }, config: { security: { key: Security.generateKey() } } });
-	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord, NotificationDeliveryRecord, NotificationPreference, QueuedJob);
+	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord, NotificationRecord, NotificationPreference, QueuedJob);
 });
 
 afterEach(async () => {
@@ -101,23 +101,38 @@ describe('web push', () => {
 		const keys = browserKeys();
 		await application.push.subscribe(String(user.id), keys.subscription);
 		fetch.mockResolvedValue(new Response(null, { status: 201 }));
-		const notification = (key: string) => ({ type: 'chat.finished', key: () => key, subject: () => 'chat:1', via: () => ['inApp', 'push'] as const, toInApp: () => ({ title: 'Done', body: 'Finished.' }), toPush: () => ({ title: 'Done', body: 'Finished.' }) });
+		const notification = (key: string) => ({ type: 'chat.finished', key: () => key, subject: () => 'chat:1', via: () => ['inApp', 'push'] as const, toInApp: () => ({ title: 'Done', body: 'Finished.' }), toPush: () => new PushMessage({ title: 'Done', body: 'Finished.' }) });
 		const held = async (key: string) => {
 			await application.notifications.send(user, notification(key));
-			const [row] = await application.notifications.deliveries({ key });
-			return new NotificationFollowUpJob({ deliveryId: row!.id, message: { message: { title: 'Done', body: 'Finished.' }, options: {} } });
+			const row = await NotificationRecord.where({ key, channel: 'push' }).first();
+			return new NotificationFollowUpJob({ notificationId: row!.id, message: { channel: 'push', title: 'Done', body: 'Finished.' } });
 		};
 		const first = await held('one');
 		await first.handle();
 		await first.handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
-		expect((await application.notifications.deliveries({ key: 'one' }))[0]).toMatchObject({ channel: 'push', address: String(user.id), status: 'sent', sentAt: expect.any(Date) });
+		expect(await NotificationRecord.where({ key: 'one', channel: 'push' }).first()).toMatchObject({ channel: 'push', address: String(user.id), status: 'sent', sentAt: expect.any(Date) });
 
 		// Once read, a held push sends nothing and is logged as skipped.
 		const second = await held('two');
 		await application.auth.runWithUser(user, () => application.inApp.readSubject('chat:1', { type: 'account' }));
 		await second.handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
-		expect((await application.notifications.deliveries({ key: 'two' }))[0]).toMatchObject({ status: 'skipped' });
+		expect(await NotificationRecord.where({ key: 'two', channel: 'push' }).first()).toMatchObject({ status: 'skipped' });
+	});
+
+	it('sends a composed one-off message like a model: routed, recorded, sent', async () => {
+		const user = UserIdentity.create({ name: 'Ann', email: 'ann@example.test' });
+		await user.save();
+		const sms = { route: vi.fn(() => '+447700900123'), render: vi.fn(), send: vi.fn(async () => ({ id: 'sms-1' })) };
+		application.notifications.extend('sms', sms);
+		const message = { channel: 'sms', body: 'Your code is 123456' };
+
+		const record = await NotificationRecord.compose({ user, type: 'account.security', message }).send();
+
+		expect(sms.send).toHaveBeenCalledWith('+447700900123', message);
+		expect(record).toMatchObject({ channel: 'sms', address: '+447700900123', status: 'sent', reference: 'sms-1', content: message });
+		expect(await NotificationRecord.where({ userId: String(user.id), type: 'account.security' }).first()).toMatchObject({ status: 'sent', content: message });
+		await expect(NotificationRecord.create({ userId: String(user.id), type: 'x' }).send()).rejects.toThrow('Only a composed notification');
 	});
 });

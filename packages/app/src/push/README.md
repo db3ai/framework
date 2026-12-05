@@ -33,6 +33,9 @@ await enableWebPush({ serviceWorker: '/push-worker.js', publicKey, save: subscri
   every device and returns how many accepted. Messages with the same `tag`
   replace each other on the device. Clicking focuses an open tab of the app on
   `href`, or opens one.
+- `closePushNotifications(serviceWorker, tag)` from `@db3.ai/app/push/client` closes
+  this device's open notifications with a tag. Notifications tag a push sent with an
+  in-app item with its subject, so call it after the user reads that item in the app.
 - Only endpoints on the browsers' push services are accepted (`push.hosts`,
   default FCM, Mozilla, Apple and Windows), so the server never posts to an
   address a user picked. A device the push service reports gone (404/410) is removed.

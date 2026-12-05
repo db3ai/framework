@@ -14,28 +14,5 @@ export interface NotificationDelivery {
 	channels: Partial<Record<NotificationChannel, unknown>>;
 }
 
-/** Where a send outside the in-app inbox stands. `skipped` means the in-app item was read first. */
-export type NotificationDeliveryStatus = 'held' | 'sending' | 'sent' | 'failed' | 'skipped';
-
-/** One logged send: what went where, and what happened. */
-export interface NotificationDeliveryEntry {
-	id: string;
-	userId: string;
-	/** Notification type, such as `report.ready`. */
-	type: string;
-	/** The notification's `key()`, when it has one. */
-	key: string | null;
-	channel: NotificationChannel;
-	/** Where it went: the email address, Slack user, phone number or user (push). */
-	address: string;
-	/** The rendered message, kept only for types listed in `notifications.log.content`. */
-	content: unknown;
-	status: NotificationDeliveryStatus;
-	/** The provider's message id, when it returned one. */
-	reference: string | null;
-	error: string | null;
-	/** The in-app item it waited on, if any. */
-	inAppId: string | null;
-	sentAt: Date | null;
-	createdAt: Date;
-}
+/** Where one row of the history stands. `skipped` means the in-app item was read first. */
+export type NotificationStatus = 'held' | 'sending' | 'sent' | 'failed' | 'skipped';
