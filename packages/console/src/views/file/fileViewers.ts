@@ -65,7 +65,7 @@ export function registerFileViewer(viewer: FileViewer): () => void {
 export function fileViewer(file: Pick<PreviewFile, 'name' | 'mimeType'>): FileViewer | null {
 	const viewers = [...added, ...builtIn];
 	const name = file.name.split('/').at(-1) ?? file.name;
-	const extension = name.includes('.') ? name.split('.').at(-1)!.toLowerCase() : '';
+	const extension = name.includes('.') ? (name.split('.').at(-1) ?? '').toLowerCase() : '';
 	return viewers.find(viewer => viewer.filenames?.some(pattern => typeof pattern === 'string' ? pattern === name : pattern.test(name)))
 		?? viewers.find(viewer => extension !== '' && viewer.extensions?.includes(extension))
 		?? viewers.find(viewer => viewer.types?.includes(file.mimeType))

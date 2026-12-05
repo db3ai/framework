@@ -7,17 +7,22 @@ import type { SandboxMessage } from './sandboxFrame';
  * @param handle - Reads, and may draw, the file.
  */
 export function serveSandbox(handle: (bytes: ArrayBuffer) => Promise<unknown>): void {
-	const tell = (message: SandboxMessage) => { parent.postMessage(message, '*'); };
+	// Answers go only to the app that made the frame, not to whatever page might hold it later.
+	const origin = document.querySelector<HTMLMetaElement>('meta[name="db3-parent-origin"]')?.content ?? '';
+	const tell = (message: SandboxMessage) => { if (origin) parent.postMessage(message, origin); };
 	let taken = false;
 	// Not `once`: libraries post messages to this window themselves (setImmediate polyfills), and those must not use up the turn.
-	addEventListener('message', async event => {
-		if (taken || event.source !== parent || !(event.data instanceof ArrayBuffer)) return;
-		taken = true;
+	async function take(bytes: ArrayBuffer): Promise<void> {
 		try {
-			tell({ db3Sandbox: 'done', result: await handle(event.data) });
+			tell({ db3Sandbox: 'done', result: await handle(bytes) });
 		} catch {
 			tell({ db3Sandbox: 'failed' });
 		}
+	}
+	addEventListener('message', event => {
+		if (taken || event.source !== parent || !(event.data instanceof ArrayBuffer)) return;
+		taken = true;
+		void take(event.data);
 	});
 	tell({ db3Sandbox: 'ready' });
 }

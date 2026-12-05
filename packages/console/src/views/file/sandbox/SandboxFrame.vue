@@ -10,21 +10,24 @@ import { SANDBOX_FRAME, sandboxDocument, type SandboxMessage } from './sandboxFr
 const props = defineProps<{ script: string; bytes: Blob; title: string; frameStyle?: string; hidden?: boolean }>();
 const emit = defineEmits<{ done: [result: unknown]; failed: [] }>();
 const frame = ref<HTMLIFrameElement | null>(null);
-const page = computed(() => sandboxDocument(new URL(props.script, location.href).href, props.frameStyle));
+const page = computed(() => sandboxDocument(new URL(props.script, location.href).href, location.origin, props.frameStyle));
 
 /** Answers only the frame this component made. */
-async function heard(event: MessageEvent<SandboxMessage>): Promise<void> {
-	if (!frame.value || event.source !== frame.value.contentWindow) return;
+async function heard(event: MessageEvent<SandboxMessage | null>): Promise<void> {
+	const target = frame.value?.contentWindow;
+	if (!target || event.source !== target || !event.data) return;
 	const message = event.data;
-	if (message?.db3Sandbox === 'ready') {
+	if (message.db3Sandbox === 'ready') {
 		const buffer = await props.bytes.arrayBuffer();
-		frame.value?.contentWindow?.postMessage(buffer, '*', [buffer]);
-	} else if (message?.db3Sandbox === 'done') emit('done', message.result);
-	else if (message?.db3Sandbox === 'failed') emit('failed');
+		// The frame has no origin, so '*' is the only target that reaches it; it is the window this component made.
+		target.postMessage(buffer, '*', [buffer]);
+	} else if (message.db3Sandbox === 'done') emit('done', message.result);
+	else emit('failed');
 }
+const listener = (event: MessageEvent<SandboxMessage | null>) => { void heard(event); };
 
-onMounted(() => { addEventListener('message', heard); });
-onBeforeUnmount(() => { removeEventListener('message', heard); });
+onMounted(() => { addEventListener('message', listener); });
+onBeforeUnmount(() => { removeEventListener('message', listener); });
 </script>
 
 <template>

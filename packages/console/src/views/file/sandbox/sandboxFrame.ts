@@ -15,12 +15,14 @@ export type SandboxMessage = { db3Sandbox: 'ready' } | { db3Sandbox: 'done'; res
  * pictures and fonts come only as `data:` addresses from the file itself.
  *
  * @param scriptUrl - Absolute http(s) address of the frame's bundled script.
+ * @param parentOrigin - The app's origin; the frame answers only to it.
  * @param style - Styles for what the script draws.
  */
-export function sandboxDocument(scriptUrl: string, style = ''): string {
+export function sandboxDocument(scriptUrl: string, parentOrigin: string, style = ''): string {
 	const src = new URL(scriptUrl);
 	if (!/^https?:$/.test(src.protocol)) throw new Error('A sandbox script must load over http(s).');
 	const script = src.href.replace(/[";\s<>]/g, character => encodeURIComponent(character));
 	const policy = `default-src 'none'; script-src ${script}; style-src 'unsafe-inline'; img-src data:; font-src data:`;
-	return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${style.replaceAll('<', '\\3c ')}</style><script src="${script}"></script>`;
+	const origin = new URL(parentOrigin).origin;
+	return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="db3-parent-origin" content="${origin}"><style>${style.replaceAll('<', '\\3c ')}</style><script src="${script}"></script>`;
 }

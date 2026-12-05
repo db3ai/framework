@@ -27,9 +27,13 @@ export function cellText(value: unknown): string {
  */
 export function sheetsFrom(result: unknown): Sheet[] {
 	if (!Array.isArray(result)) return [];
-	return result.slice(0, MAX_SHEETS).map((sheet: { name?: unknown; rows?: unknown; truncated?: unknown }, index) => ({
-		name: typeof sheet?.name === 'string' && sheet.name ? sheet.name.slice(0, 100) : `Sheet ${index + 1}`,
-		rows: Array.isArray(sheet?.rows) ? sheet.rows.slice(0, MAX_SHEET_ROWS).map(row => Array.isArray(row) ? row.slice(0, MAX_COLUMNS).map(cell => cellText(cell).slice(0, MAX_CELL)) : []) : [],
-		truncated: sheet?.truncated === true || (Array.isArray(sheet?.rows) && sheet.rows.length > MAX_SHEET_ROWS),
-	}));
+	return result.slice(0, MAX_SHEETS).map((entry: unknown, index) => {
+		const sheet = (typeof entry === 'object' && entry !== null ? entry : {}) as { name?: unknown; rows?: unknown; truncated?: unknown };
+		const rows = Array.isArray(sheet.rows) ? sheet.rows as unknown[] : [];
+		return {
+			name: typeof sheet.name === 'string' && sheet.name ? sheet.name.slice(0, 100) : `Sheet ${index + 1}`,
+			rows: rows.slice(0, MAX_SHEET_ROWS).map(row => Array.isArray(row) ? row.slice(0, MAX_COLUMNS).map(cell => cellText(cell).slice(0, MAX_CELL)) : []),
+			truncated: sheet.truncated === true || rows.length > MAX_SHEET_ROWS,
+		};
+	});
 }

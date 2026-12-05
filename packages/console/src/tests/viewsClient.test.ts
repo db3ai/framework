@@ -196,11 +196,12 @@ describe('useZoomPan', () => {
 describe('sandbox frames', () => {
 	it('run only their own script, with no origin and no network', () => {
 		expect(SANDBOX_FRAME).not.toContain('allow-same-origin');
-		const page = sandboxDocument('https://cloud.example/assets/wordFrame-1.js', 'p{color:red}</style><script>x</script>');
+		const page = sandboxDocument('https://cloud.example/assets/wordFrame-1.js', 'https://cloud.example', 'p{color:red}</style><script>x</script>');
 		expect(page).toContain(`content="default-src 'none'; script-src https://cloud.example/assets/wordFrame-1.js; style-src 'unsafe-inline'; img-src data:; font-src data:"`);
 		expect(page.match(/<script/g)).toHaveLength(1);
-		expect(() => sandboxDocument('javascript:alert(1)')).toThrow();
-		expect(sandboxDocument('https://cloud.example/a.js?x=" onload="y;z')).not.toMatch(/" onload/);
+		expect(page).toContain('<meta name="db3-parent-origin" content="https://cloud.example">');
+		expect(() => sandboxDocument('javascript:alert(1)', 'https://cloud.example')).toThrow();
+		expect(sandboxDocument('https://cloud.example/a.js?x=" onload="y;z', 'https://cloud.example')).not.toMatch(/" onload/);
 	});
 });
 
