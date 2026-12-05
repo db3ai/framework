@@ -22,7 +22,8 @@ Pure, App and Create use one lockstep version and one release entry.
 - App AI: `ai.credits.wallet` maps a scope to the owner and wallet that pay; agent runs hold
 	their cost so far plus the next call's worst case before every provider call, and
 	`ai.credits.maxPerRun` caps one run. A refused hold ends the run with a
-	`credits_exhausted` error event.
+	`credits_exhausted` error event. A provider budget now passes file uploads and other
+	non-JSON calls straight through instead of refusing them.
 
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
 	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
