@@ -9,7 +9,7 @@ export const phase = "expand";
 /** Frozen schema lineage recorded when this migration was generated. */
 export const schema = {
 	from: "fe82db5fcee69839759bf20964c03f0c0ad72f95c8478e02aca8a3dbe771848d",
-	to: "5a945eeac81a11e2e9a1a737e484aeec10d110a8263ee3662e60544a674b65d7",
+	to: "cce3f0056fc4a45d7043a3c6e25e56a4c36d697e4b3e7c1e827e7d856271e681",
 };
 
 /**
@@ -19,6 +19,22 @@ export const schema = {
  * @returns Promise that resolves after every schema operation completes.
  */
 export async function up(knex: Knex): Promise<void> {
+	await knex.schema.alterTable("in_app_messages", table => {
+		{
+			const column = table.specificType("mailed_at", "timestamp");
+			column.nullable();
+			column.comment("When an email about this unread item went out; claimed once so retries never send twice.");
+		}
+	});
+
+	await knex.schema.alterTable("in_app_messages", table => {
+		{
+			const column = table.specificType("pushed_at", "timestamp");
+			column.nullable();
+			column.comment("When a push about this unread item went out; claimed once so retries never send twice.");
+		}
+	});
+
 	await knex.schema.alterTable("in_app_messages", table => {
 		{
 			const column = table.specificType("subject", "varchar(255)");

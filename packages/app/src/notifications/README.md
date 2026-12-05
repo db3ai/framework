@@ -65,9 +65,13 @@ only when `important()` returns true) or `inApp` (no push or email). In-app item
 are always stored. Read and change it with `app().notifications.level(userId)`
 and `setLevel(userId, level)`.
 
-When the in-app item already exists (a retry with the same `key()`), no second
-push or email is sent. The coordinator does not keep a per-channel delivery log
-or discover notification classes automatically.
+With an in-app item, push and email always go through `NotificationFollowUpJob`
+(at once when there is no hold). The job claims each channel on the item
+(`pushed_at`, `mailed_at`) before sending and gives the claim back if the send
+fails, so a retried `send()` with the same `key()` queues the follow-ups again
+and sends only what is missing, never twice. Without an in-app item, push and
+email go out directly. The coordinator does not discover notification classes
+automatically.
 
 ## Error reporting
 

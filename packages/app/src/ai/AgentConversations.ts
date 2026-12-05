@@ -51,12 +51,12 @@ export class AgentConversations {
 		const changed = await this.#transaction(async () => {
 			const conversation = await this.ai.models.conversation.where('id', conversationId).forUpdate().firstOrFail();
 			if (!conversation.streamState) throw new AgentConversationReadError(409, 'Conversation has no admitted run.');
-			if (conversation.streamState.attention?.id === input.id) return false;
+			if (conversation.streamState.attention?.id === input.id) return null;
 			conversation.streamState.attention = { id: input.id, kind: input.kind, createdAt: new Date().toISOString(), recipients: [...new Set(input.recipients)], urgency: input.urgency ?? 'normal', ...input.note ? { note: input.note.slice(0, 500) } : {} };
 			await this.ai.models.conversation.where('id', conversationId).patch({ streamState: conversation.streamState });
-			return true;
+			return conversation.streamState.attention;
 		});
-		if (changed) this.notifyAttention(conversationId, committed);
+		if (changed) this.notifyAttention(conversationId, committed, changed);
 	}
 
 	/**
@@ -73,12 +73,17 @@ export class AgentConversations {
 		});
 	}
 
-	/** Sends the current attention to its recipients after commit; saved state survives delivery failure. */
-	notifyAttention(conversationId: string, committed?: Promise<boolean>): void {
+	/**
+	 * Sends an attention occurrence to its recipients after commit; saved state survives delivery failure.
+	 *
+	 * @param occurrence - The occurrence the caller just saved. Later saves in the same transaction
+	 * replace the conversation's attention, so each caller delivers its own; omitted, the latest is sent.
+	 */
+	notifyAttention(conversationId: string, committed?: Promise<boolean>, occurrence?: AgentConversationAttention): void {
 		const options = this.options?.attention;
 		if (!options) return;
 		this.#notifyChange(conversationId, async conversation => {
-			const attention = conversation.streamState?.attention;
+			const attention = occurrence ?? conversation.streamState?.attention;
 			if (!attention?.recipients?.length) return;
 			try {
 				const target = await options.target(conversation);

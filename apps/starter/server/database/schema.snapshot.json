@@ -1797,6 +1797,14 @@
 					"comment": null
 				},
 				{
+					"name": "mailed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "When an email about this unread item went out; claimed once so retries never send twice."
+				},
+				{
 					"name": "message",
 					"type": "json",
 					"nullable": false,
@@ -1811,6 +1819,14 @@
 					"primary": false,
 					"unique": false,
 					"comment": null
+				},
+				{
+					"name": "pushed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "When a push about this unread item went out; claimed once so retries never send twice."
 				},
 				{
 					"name": "read_at",

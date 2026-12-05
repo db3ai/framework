@@ -104,8 +104,24 @@ describe('web push', () => {
 		const followUp = { userId: String(user.id), inAppId: item!.id, push: { message: { title: 'Done', body: 'Finished.' } } };
 		await new NotificationFollowUpJob(followUp).handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
-		await application.auth.runWithUser(user, () => application.inApp.readSubject('chat:1', { type: 'account' }));
+		// A repeated follow-up (a retried send queues it again) finds the push claimed.
 		await new NotificationFollowUpJob(followUp).handle();
+		expect(fetch).toHaveBeenCalledTimes(1);
+
+		// A failed send gives its claim back, so the job's retry sends, once.
+		const [second] = await application.inApp.send(String(user.id), { title: 'Again', body: 'Finished again.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
+		const mail = vi.spyOn(application.mail, 'send').mockRejectedValueOnce(new Error('mail provider down')).mockResolvedValue(undefined as never);
+		const retried = { userId: String(user.id), inAppId: second!.id, mail: { to: 'ann@example.test', subject: 'Done', text: 'Finished again.' } };
+		await expect(new NotificationFollowUpJob(retried).handle()).rejects.toThrow('mail provider down');
+		await new NotificationFollowUpJob(retried).handle();
+		await new NotificationFollowUpJob(retried).handle();
+		expect(mail).toHaveBeenCalledTimes(2);
+		mail.mockRestore();
+
+		// Once read, a held follow-up sends nothing.
+		const [third] = await application.inApp.send(String(user.id), { title: 'Third', body: 'Finished a third time.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
+		await application.auth.runWithUser(user, () => application.inApp.readSubject('chat:1', { type: 'account' }));
+		await new NotificationFollowUpJob({ ...followUp, inAppId: third!.id }).handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 });

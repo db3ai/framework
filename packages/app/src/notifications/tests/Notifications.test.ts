@@ -58,17 +58,15 @@ describe('Notifications', () => {
 
 		const result = await runtime.notifications.send(resolved, notification());
 
-		expect(runtime.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'mail']);
+		expect(runtime.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held']);
 		expect(runtime.inApp.send).toHaveBeenCalledWith('01ARZ3NDEKTSV4RRFFQ69G5FAV', expect.objectContaining({ title: 'Ready for Owner' }), {
 			scope: { type: 'organization', id: 'organization-1' },
 			type: 'report.ready',
 			key: 'report-1',
 		});
-		expect(runtime.mail.send).toHaveBeenCalledWith(expect.objectContaining({
-			to: '01arz3ndektsv4rrffq69g5fav@example.test',
-			idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/),
-		}));
-		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, mail: { id: 'mail-1' } }]);
+		// With an in-app item, email goes through a follow-up that claims it on the item, at once here.
+		expect(runtime.held).toEqual([{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', mail: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
+		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, mail: 'held' }]);
 	});
 
 	it('resolves IDs before delivery and removes duplicate recipients', async () => {
@@ -81,7 +79,7 @@ describe('Notifications', () => {
 		expect(runtime.identityModel.find).toHaveBeenCalledTimes(2);
 		expect(result.map(delivery => delivery.userId)).toEqual(['01ARZ3NDEKTSV4RRFFQ69G5FAV', '01ARZ3NDEKTSV4RRFFQ69G5FAW']);
 		expect(runtime.inApp.send).toHaveBeenCalledTimes(2);
-		expect(runtime.mail.send).toHaveBeenCalledTimes(2);
+		expect(runtime.queue.dispatch).toHaveBeenCalledTimes(2);
 	});
 
 	it('supports an empty audience and validates selected channel renderers', async () => {
@@ -127,13 +125,14 @@ describe('Notifications', () => {
 		expect(important.calls.slice(1)).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
 	});
 
-	it('sends push at once without a hold and never twice for a retried occurrence', async () => {
+	it('sends at once without an in-app item, and queues a retried occurrence follow-ups again for the item to dedupe', async () => {
 		const runtime = service();
-		const now = { ...loud(false), holdUntilUnread: undefined };
-		expect((await runtime.notifications.send(user(), now))[0]).toMatchObject({ push: 2, mail: { id: 'mail-1' } });
+		const direct = { ...loud(false), via: () => ['push', 'mail'] as const };
+		expect((await runtime.notifications.send(user(), direct))[0]).toMatchObject({ inApp: null, push: 2, mail: { id: 'mail-1' } });
 
+		// A retry after a failure part way: the item exists, so its follow-ups queue again and each channel's claim sends once.
 		const retry = service([user()], 'everything', 'existing');
-		expect((await retry.notifications.send(user(), now))[0]).toMatchObject({ push: null, mail: null });
-		expect(retry.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+		expect((await retry.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: 'held', mail: 'held' });
+		expect(retry.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
 	});
 });

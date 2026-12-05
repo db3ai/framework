@@ -63,8 +63,9 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	}
 
 	/**
-	 * Delivers selected channels for one canonical user. A retry that finds its in-app
-	 * item already stored sends no second push or email.
+	 * Delivers selected channels for one canonical user. With an in-app item, push and
+	 * email go through a follow-up job that claims each channel on the item, so a retry
+	 * whose earlier attempt failed part way still sends what is missing, and never twice.
 	 */
 	async #deliver(user: TUser, notification: notifications.Notification<TUser>): Promise<notifications.NotificationDelivery> {
 		const userId = String(user.id);
@@ -83,7 +84,6 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 			if (!notification.toInApp) throw new Error(`Notification "${notification.type}" selected inApp without a toInApp() renderer.`);
 			const subject = notification.subject?.(user);
 			[result.inApp] = await this.services.inApp().send(userId, notification.toInApp(user), { scope, type: notification.type, ...key === undefined ? {} : { key }, ...subject ? { subject } : {} });
-			if (result.inApp?.status === 'existing') return result;
 		}
 		const held: Record<'push' | 'mail', NotificationFollowUp> = { push: { userId, inAppId: result.inApp?.id ?? '' }, mail: { userId, inAppId: result.inApp?.id ?? '' } };
 		for (const channel of ['push', 'mail'] as const) {
@@ -93,12 +93,12 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 				if (!notification.toPush) throw new Error(`Notification "${notification.type}" selected push without a toPush() renderer.`);
 				const { ttlSeconds, urgency, ...message } = notification.toPush(user);
 				const options = { ...ttlSeconds === undefined ? {} : { ttlSeconds }, ...urgency ? { urgency } : {} };
-				if (hold) { held.push.push = { message, options }; await this.#hold(held.push, hold); result.push = 'held'; }
+				if (result.inApp) { held.push.push = { message, options }; await this.#hold(held.push, hold); result.push = 'held'; }
 				else result.push = await this.services.push().send(userId, message, options);
 			} else {
 				if (!notification.toMail) throw new Error(`Notification "${notification.type}" selected mail without a toMail() renderer.`);
 				const mail = withDeliveryKey(notification.toMail(user), notification.type, key, userId);
-				if (hold) { held.mail.mail = mail; await this.#hold(held.mail, hold); result.mail = 'held'; }
+				if (result.inApp) { held.mail.mail = mail; await this.#hold(held.mail, hold); result.mail = 'held'; }
 				else result.mail = await this.services.mail().send(mail);
 			}
 		}
@@ -108,7 +108,7 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 
 	/** Queues a follow-up that sends only if the in-app item is still unread after `seconds`. */
 	async #hold(followUp: NotificationFollowUp, seconds: number): Promise<void> {
-		await this.services.queue().dispatch(new NotificationFollowUpJob(followUp), { delaySeconds: seconds });
+		await this.services.queue().dispatch(new NotificationFollowUpJob(followUp), seconds ? { delaySeconds: seconds } : {});
 	}
 
 	/**

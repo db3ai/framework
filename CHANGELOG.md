@@ -11,11 +11,13 @@ Pure, App and Create use one lockstep version and one release entry.
 	`pushServiceWorkerSource` and browser helpers in `@db3.ai/app/push/client`.
 - App: notifications gain a `push` channel (`toPush()`), `subject()`, `important()` and
 	`holdUntilUnread()`: push or email waits as a `NotificationFollowUpJob` and goes only if the
-	in-app item is still unread. Each user's level (`everything`, `important`, `inApp`) lives in
+	in-app item is still unread, claimed once per channel on the item so retries send only what is
+	missing. Each user's level (`everything`, `important`, `inApp`) lives in
 	`notification_preferences` (`NotificationPreference`; `notifications.level()/setLevel()`).
 	The `Notifications` constructor takes a services object; deliveries report `push`.
-- App: in-app items carry an optional `subject` column and message `context` labels;
-	`readSubject()`, `readAll()`, `isUnread()` and the `unread` inbox view. Add the column with a migration.
+- App: in-app items carry an optional `subject` column, `pushed_at`/`mailed_at` claims and message
+	`context` labels; `readSubject()`, `readAll()`, `isUnread()`, `claimFollowUp()`/`releaseFollowUp()`
+	and the `unread` inbox view. Add the columns with a migration.
 - App: AI attention notifies the person who asked (`Agent.requesterId()`, saved as the root
 	request's `metadata.requestedBy`) through `ai.streaming.attention` and
 	`AiConversationNotification`; agents get a `notify_user` tool (note, needs input, normal or

@@ -1,3 +1,4 @@
+import type { AgentConversationAttention } from './contracts/AgentConversationAttention';
 import { randomUUID } from 'node:crypto';
 import { ulid } from '@db3.ai/pure/ulid';
 import { ActiveRecord } from '@db3.ai/app/db';
@@ -243,7 +244,7 @@ export class AgentStreamRecorder {
 		const committed = databaseTransactionCommit(connection);
 		const database = app().db.knex;
 		let frames: Array<{ event: stream.AgentConversationEvent; itemId: string | null }> = [];
-		let attentionChanged = false;
+		let attentionChanged: AgentConversationAttention | undefined;
 		let runStateChanged = false;
 		// Transaction invariant: Avoid stream messages/request changes committing without their conversation
 		// sequence, ownership and run state, or publishing frames for rolled-back writes.
@@ -256,7 +257,7 @@ export class AgentStreamRecorder {
 			if (fenced) await this.#assertRun(conversation);
 			await this.#assertOwnership();
 			const result = await work(conversation);
-			attentionChanged = conversation.streamState?.attention?.id !== attentionId;
+			attentionChanged = conversation.streamState?.attention?.id !== attentionId ? conversation.streamState?.attention : undefined;
 			runStateChanged = JSON.stringify([conversation.streamState?.run, conversation.streamState?.pending ?? []]) !== previousRun;
 			await app().ai.models.conversation.where('id', conversation.id).patch({ streamState: conversation.streamState });
 			frames = this.#pending.splice(0);
@@ -265,7 +266,7 @@ export class AgentStreamRecorder {
 		/** Leaves transaction scope before dispatching committed corrections. */
 		const publish = (): void => ActiveRecord.withDb(database, () => { this.#publish(frames); void this.#service.notifyState(String(this.state.conversation.id)).catch(() => undefined); });
 		if (committed) void committed.then(success => { if (success) publish(); }); else publish();
-		if (attentionChanged) this.#service.notifyAttention(String(this.state.conversation.id), committed);
+		if (attentionChanged) this.#service.notifyAttention(String(this.state.conversation.id), committed, structuredClone(attentionChanged));
 		if (runStateChanged) this.#service.notifyRunState(String(this.state.conversation.id), committed);
 		return result;
 	}
