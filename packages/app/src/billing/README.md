@@ -73,7 +73,8 @@ await app().billing.setPlan({ ownerId: org.id, plan: null }); // cancel: price s
 (await app().billing.summary(org.id)).plan; // 'pro'
 ```
 
-Changing plan changes the monthly credits from the next month; this month's credits stay as granted.
+Changing plan changes the monthly credits from the next month; this month's credits stay as granted,
+and cancelling then choosing a plan again in the same month does not refill it.
 
 ## Credits
 

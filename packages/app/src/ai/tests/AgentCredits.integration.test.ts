@@ -8,6 +8,10 @@ import { FailedJob, QueuedJob } from '@db3.ai/app/queue';
 import { BillingCreditsExhaustedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { HelpAgent } from '../examples/HelpAgent';
+import { aiExecutionContext } from '../AiExecutionContext';
+import { creditsProviderBudget } from '../creditsProviderBudget';
+import type { AgentPersistenceState } from '../contracts/Agent';
+import type { AIProviderBudgetInput } from '../contracts/AIProviderBudget';
 import { Conversation } from '../examples/Conversation';
 import { billingConfigJson } from '../../billing/tests/support/billingConfigJson';
 import { FakeBillingProvider } from '../../billing/tests/support/FakeBillingProvider';
@@ -163,6 +167,22 @@ describe('agent runs spend billing credits', () => {
 		expect(during!.held).toBeLessThanOrEqual(15);
 		expect(sent!.max_output_tokens).toBe(8192);
 		expect(await application.billing.credits.balance({ ownerId: 'org_hold', bucket: 'ai' })).toMatchObject({ held: 0, available: 1000 - result.creditCost! });
+	});
+
+	it('counts the calls an attempt already made when it holds for the next one', async () => {
+		await buyCredits('org_calls');
+		const budget = creditsProviderBudget({ bucket: 'ai' });
+		const state = { creditWallet: { ownerId: 'org_calls', bucket: 'ai' } } as AgentPersistenceState;
+		const input = { provider: 'openai', model: 'gpt-6-sol', endpoint: '/v1/responses', operation: 'agents.run.attempt', aiRequest: null, rootAiRequest: { id: 'run_calls' }, request: { model: 'gpt-6-sol', input: 'Hi', max_output_tokens: 1000 } } as unknown as AIProviderBudgetInput;
+		const held = async () => (await application.billing.credits.balance({ ownerId: 'org_calls', bucket: 'ai' })).held;
+		await aiExecutionContext.run(state, async () => {
+			const first = await budget(input);
+			const before = await held();
+			// The attempt's usage is saved only when it ends, so the hook adds up the calls it has seen.
+			await first!.settle({ status: 200, payload: { usage: { input_tokens: 20_000, output_tokens: 10_000 } }, uncertain: false });
+			await budget(input);
+			expect(await held()).toBeGreaterThan(before);
+		});
 	});
 
 	it('stops before the provider when the wallet cannot cover the next call', async () => {

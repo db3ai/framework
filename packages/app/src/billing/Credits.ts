@@ -136,9 +136,12 @@ export class Credits implements CreditsService {
 		positiveWhole(input.credits, 'Credit hold');
 		const account = await this.#host.account(input.ownerId);
 		const outcome = await this.#locked(account, input, async (wallet) => {
-			await BillingCreditHold.where('key', input.key).delete();
+			const existing = await BillingCreditHold.where('key', input.key).first();
 			const before = await this.#balance(wallet);
-			if (before.available < input.credits && !account.complimentary) return { held: false, balance: before };
+			// A refused replacement keeps the hold the work already has.
+			const ownHold = existing && existing.accountId === account.id && existing.bucket === wallet.bucket && (existing.wallet || null) === wallet.wallet ? existing.credits : 0;
+			if (before.available + ownHold < input.credits && !account.complimentary) return { held: false, balance: before };
+			if (existing) await BillingCreditHold.where('key', input.key).delete();
 			await BillingCreditHold.create({ accountId: account.id, wallet: wallet.wallet, bucket: wallet.bucket, credits: input.credits, key: input.key, until: input.until }).save();
 			return { held: true, balance: await this.#balance(wallet) };
 		});
@@ -262,7 +265,11 @@ export class Credits implements CreditsService {
 		return inWallet(BillingCreditAllowance.where('accountId', wallet.account.id).where('bucket', wallet.bucket), wallet).first();
 	}
 
-	/** Adds this period's allowance grant if it is missing. The grant's key makes it once per period. */
+	/**
+	 * Adds this period's allowance grant if it is missing. The key names the wallet and period, not the
+	 * allowance, so ending and restarting an allowance (cancelling and choosing a plan again) in one
+	 * period never grants twice.
+	 */
 	async #topUpAllowance(wallet: Wallet): Promise<void> {
 		const allowance = await this.#allowance(wallet);
 		if (!allowance || allowance.pausedAt) return;
@@ -273,7 +280,7 @@ export class Credits implements CreditsService {
 			credits = Math.floor(allowance.credits * (period.end.getTime() - allowance.startedAt.getTime()) / (period.end.getTime() - period.start.getTime()));
 		}
 		if (credits <= 0) return;
-		await this.#addGrant(wallet, { credits, key: `allowance:${allowance.id}:${period.start.toISOString()}`, source: 'allowance', expiresAt: period.end });
+		await this.#addGrant(wallet, { credits, key: `allowance:${wallet.account.id}:${wallet.wallet ?? ''}:${wallet.bucket}:${period.start.toISOString()}`, source: 'allowance', expiresAt: period.end });
 	}
 
 	/** Adds a grant once per key, then pays anything owed from it, oldest first. */

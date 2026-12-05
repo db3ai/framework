@@ -184,6 +184,10 @@ describe('plans', () => {
 		now = new Date('2026-12-01T00:00:00Z');
 		expect(await credits().balance(org)).toMatchObject({ available: 2000, monthly: { endsAt: new Date('2027-01-01T00:00:00Z') } });
 		await application.billing.setPlan({ ownerId: 'org_1', plan: null });
+		// Cancelling and choosing the plan again in one month never refills that month.
+		await application.billing.setPlan({ ownerId: 'org_1', plan: 'pro' });
+		expect(await credits().balance(org)).toMatchObject({ available: 2000 });
+		await application.billing.setPlan({ ownerId: 'org_1', plan: null });
 		now = new Date('2027-01-02T00:00:00Z');
 		expect(await credits().balance(org)).toMatchObject({ available: 0, monthly: null });
 		expect((await application.billing.summary('org_1')).plan).toBeNull();
@@ -210,6 +214,9 @@ describe('holds', () => {
 		const until = new Date('2026-11-10T13:00:00Z');
 		expect(await credits().hold({ ...org, credits: 80, key: 'ai-run:1', until })).toMatchObject({ available: 20, held: 80 });
 		await expect(credits().hold({ ...org, credits: 30, key: 'ai-run:2', until })).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
+		// A refused bigger hold keeps the one the work already has.
+		await expect(credits().hold({ ...org, credits: 120, key: 'ai-run:1', until })).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
+		expect(await credits().balance(org)).toMatchObject({ available: 20, held: 80 });
 		expect(await credits().hold({ ...org, credits: 60, key: 'ai-run:1', until })).toMatchObject({ available: 40, held: 60 });
 		expect(await credits().settle({ ...org, key: 'ai-run:1', total: 55, source: 'studio' })).toMatchObject({ spent: 55, balance: { available: 45, held: 0 } });
 		await credits().hold({ ...org, credits: 40, key: 'ai-run:3', until });

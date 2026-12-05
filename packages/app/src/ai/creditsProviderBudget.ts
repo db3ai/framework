@@ -21,11 +21,14 @@ const MIN_OUTPUT_TOKENS = 256;
  */
 export function creditsProviderBudget(options: AICreditsOptions): AIProviderBudgetHook {
 	return async (input) => {
-		const wallet = aiExecutionContext.getStore()?.creditWallet;
-		if (!wallet || !input.rootAiRequest?.id) return null;
+		const state = aiExecutionContext.getStore();
+		const wallet = state?.creditWallet;
+		if (!state || !wallet || !input.rootAiRequest?.id) return null;
 		const credits = app().billing.credits;
 		const run = String(input.rootAiRequest.id);
-		const spent = credits.forCost(wallet.bucket, ((await app().ai.models.request.runCostSummary(run))?.totalCostUSD ?? 0) * 100);
+		// Saved attempts, plus this attempt's earlier calls, which are saved only when the attempt ends.
+		const saved = (await app().ai.models.request.runCostSummary(run))?.totalCostUSD ?? 0;
+		const spent = credits.forCost(wallet.bucket, (saved + (state.creditAttemptCostUSD ?? 0)) * 100);
 		const inputTokens = Math.ceil(JSON.stringify(input.request).length / 4);
 		const field = Object.hasOwn(input.request, 'messages') ? 'max_completion_tokens' : 'max_output_tokens';
 		const requested = field === 'max_completion_tokens' ? input.request.max_completion_tokens : input.request.max_output_tokens;
@@ -39,6 +42,25 @@ export function creditsProviderBudget(options: AICreditsOptions): AIProviderBudg
 			if (outputTokens !== requested) request = { ...input.request, [field]: outputTokens };
 		}
 		await credits.hold({ ...wallet, key: `ai-run:${run}`, credits: Math.max(1, spent + cost(outputTokens)), until: new Date(Date.now() + HOLD_MS) });
-		return { ...(request ? { request } : {}), settle: async () => {} };
+		const worstUSD = calculateAIRequestCostUSD(input.model, { inputTokens, outputTokens }) ?? 0;
+		return {
+			...(request ? { request } : {}),
+			settle: async (result) => {
+				const usage = callUsage(result.payload);
+				// A call whose usage never arrived counts at its worst case, so the run cannot outspend its wallet.
+				const costUSD = usage ? calculateAIRequestCostUSD(input.model, usage) ?? worstUSD : result.status === null || result.uncertain ? worstUSD : 0;
+				state.creditAttemptCostUSD = (state.creditAttemptCostUSD ?? 0) + costUSD;
+			},
+		};
 	};
+}
+
+/** Token counts a Responses or Chat Completions result reports, or null when it reports none. */
+function callUsage(payload: Record<string, unknown> | null): { inputTokens: number; outputTokens: number; cachedTokens: number } | null {
+	const usage = payload?.usage as Record<string, unknown> | undefined;
+	if (!usage || typeof usage !== 'object') return null;
+	const inputTokens = Number(usage.input_tokens ?? usage.prompt_tokens ?? 0);
+	const outputTokens = Number(usage.output_tokens ?? usage.completion_tokens ?? 0);
+	const details = (usage.input_tokens_details ?? usage.prompt_tokens_details) as Record<string, unknown> | undefined;
+	return { inputTokens, outputTokens, cachedTokens: Number(details?.cached_tokens ?? 0) };
 }
