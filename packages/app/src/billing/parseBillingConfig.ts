@@ -62,12 +62,11 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		const path = `plans.${key}`;
 		const plan = object(value, path);
 		const price = string(plan.price, `${path}.price`);
-		if (prices[price]?.per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
-		const planCredits: Record<string, number> = {};
-		for (const [bucket, amountValue] of entries(plan.credits ?? {}, `${path}.credits`)) {
-			if (!credits[bucket]) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
-			planCredits[bucket] = positive(amountValue, `${path}.credits.${bucket}`);
-		}
+		if (!Object.hasOwn(prices, price) || prices[price].per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
+		const planCredits = Object.fromEntries(entries(plan.credits ?? {}, `${path}.credits`).map(([bucket, amountValue]) => {
+			if (!Object.hasOwn(credits, bucket)) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
+			return [bucket, positive(amountValue, `${path}.credits.${bucket}`)] as const;
+		}));
 		plans[key] = { label: string(plan.label, `${path}.label`), price, credits: planCredits };
 	}
 	let platformFee: BillingConfig['platformFee'];

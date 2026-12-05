@@ -28,7 +28,7 @@ export function creditsProviderBudget(options: AICreditsOptions): AIProviderBudg
 		const spent = credits.forCost(wallet.bucket, ((await app().ai.models.request.runCostSummary(run))?.totalCostUSD ?? 0) * 100);
 		const inputTokens = Math.ceil(JSON.stringify(input.request).length / 4);
 		const field = Object.hasOwn(input.request, 'messages') ? 'max_completion_tokens' : 'max_output_tokens';
-		const requested = input.request[field];
+		const requested = field === 'max_completion_tokens' ? input.request.max_completion_tokens : input.request.max_output_tokens;
 		let outputTokens = typeof requested === 'number' && requested > 0 ? requested : DEFAULT_OUTPUT_TOKENS;
 		const cost = (tokens: number) => credits.forCost(wallet.bucket, (calculateAIRequestCostUSD(input.model, { inputTokens, outputTokens: tokens }) ?? 0) * 100);
 		let request: Record<string, unknown> | undefined;

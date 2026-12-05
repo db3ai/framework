@@ -61,8 +61,7 @@ export class Billing implements BillingService {
 
 	async summary(ownerId: string): Promise<BillingAccountSummary> {
 		const account = await BillingAccount.where('ownerId', ownerId).first();
-		const credits: Record<string, number> = {};
-		for (const bucket of Object.keys(this.config.credits)) credits[bucket] = (await this.credits.balance({ ownerId, bucket })).available;
+		const credits = Object.fromEntries(await Promise.all(Object.keys(this.config.credits).map(async bucket => [bucket, (await this.credits.balance({ ownerId, bucket })).available] as const)));
 		if (!account) return { ownerId, status: 'none', card: null, monthToDate: 0, spendLimit: this.config.newAccountSpendLimit, graceEndsAt: null, credits, plan: null, complimentary: false };
 		const now = this.#now();
 		return {
@@ -128,15 +127,15 @@ export class Billing implements BillingService {
 	}
 
 	async setPlan(input: { ownerId: string; plan: string | null }): Promise<void> {
+		if (input.plan !== null && !Object.hasOwn(this.config.plans, input.plan)) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
 		const plan = input.plan === null ? null : this.config.plans[input.plan];
-		if (input.plan !== null && !plan) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
 		const account = await this.#account(input.ownerId);
-		const previous = account.plan ? this.config.plans[account.plan] : undefined;
+		const previous = account.plan && Object.hasOwn(this.config.plans, account.plan) ? this.config.plans[account.plan] : null;
 		if (plan) await this.startUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE, price: plan.price });
 		else await this.stopUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE });
 		for (const bucket of new Set([...Object.keys(previous?.credits ?? {}), ...Object.keys(plan?.credits ?? {})])) {
-			const credits = plan?.credits[bucket];
-			await this.credits.setAllowance({ ownerId: input.ownerId, bucket, allowance: credits ? { credits } : null });
+			const credits = plan && Object.hasOwn(plan.credits, bucket) ? plan.credits[bucket] : 0;
+			await this.credits.setAllowance({ ownerId: input.ownerId, bucket, allowance: credits > 0 ? { credits } : null });
 		}
 		const fresh = await BillingAccount.findOrFail(account.id);
 		fresh.plan = input.plan;
@@ -197,7 +196,7 @@ export class Billing implements BillingService {
 	}
 
 	async #buyPack(account: BillingAccount, input: { wallet: string | null; bucket: string; pack: string; ipAddress?: string }) {
-		const pack = this.config.credits[input.bucket]!.packs[input.pack]!;
+		const pack = this.config.credits[input.bucket].packs[input.pack];
 		if (!account.complimentary && (!account.cardLast4 || !account.providerCustomerId)) throw new BillingNotSetUpError(account.ownerId);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
 		const charge = BillingCharge.create({
@@ -355,7 +354,7 @@ export class Billing implements BillingService {
 		charge.paidAt = this.#now();
 		charge.failureReason = null;
 		await charge.save();
-		if (charge.kind === 'credits') await this.credits.grantPaidPack(account, { wallet: charge.wallet || null, bucket: charge.bucket!, credits: charge.credits!, chargeId: charge.id });
+		if (charge.kind === 'credits' && charge.bucket && charge.credits) await this.credits.grantPaidPack(account, { wallet: charge.wallet || null, bucket: charge.bucket, credits: charge.credits, chargeId: charge.id });
 		if (charge.kind === 'invoice') {
 			account.firstPaidAt ??= charge.paidAt;
 			const unpaid = await BillingCharge.where('accountId', account.id).where('kind', 'invoice').where('state', 'failed').count();

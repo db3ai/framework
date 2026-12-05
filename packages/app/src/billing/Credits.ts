@@ -178,7 +178,7 @@ export class Credits implements CreditsService {
 		const since = options.since ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 		let query = BillingCreditSpend.getDb()(BillingCreditSpend.table).where('account_id', account.id).whereNull('refunded_at').where('created_at', '>=', since);
 		if (options.wallet !== undefined) query = options.wallet ? query.where('wallet', options.wallet) : query.whereNull('wallet');
-		const rows = await query.groupBy('wallet', 'bucket', 'source').select('wallet', 'bucket', 'source').sum({ spent: 'credits' }) as Array<{ wallet: string; bucket: string; source: string; spent: number | string }>;
+		const rows = await query.groupBy('wallet', 'bucket', 'source').select('wallet', 'bucket', 'source').sum({ spent: 'credits' }) as Array<{ wallet: string | null; bucket: string; source: string; spent: number | string }>;
 		return rows
 			.map(row => ({ wallet: row.wallet == null ? null : String(row.wallet), bucket: String(row.bucket), source: String(row.source), credits: Number(row.spent) }))
 			.sort((a, b) => b.credits - a.credits);
@@ -192,13 +192,13 @@ export class Credits implements CreditsService {
 	}
 
 	async buy(input: CreditWalletRef & { pack: string; ipAddress?: string }) {
-		if (!this.#bucket(input.bucket).packs[input.pack]) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		if (!Object.hasOwn(this.#bucket(input.bucket).packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
 		const account = await this.#host.account(input.ownerId);
 		return this.#host.buyPack(account, { wallet: input.wallet || null, bucket: input.bucket, pack: input.pack, ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}) });
 	}
 
 	async setAutoTopUp(input: CreditWalletRef & { pack: string | null }): Promise<void> {
-		if (input.pack !== null && !this.#bucket(input.bucket).packs[input.pack]) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		if (input.pack !== null && !Object.hasOwn(this.#bucket(input.bucket).packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
 		const account = await this.#host.account(input.ownerId);
 		const wallet = input.wallet || null;
 		const rest = (account.autoTopUp ?? []).filter(topUp => !(topUp.wallet === wallet && topUp.bucket === input.bucket));
@@ -338,7 +338,7 @@ export class Credits implements CreditsService {
 		const left = current?.remaining ?? 0;
 		return {
 			available: left + extra - held - owed,
-			monthly: current ? { credits: current.credits, left, endsAt: current.expiresAt! } : null,
+			monthly: current?.expiresAt ? { credits: current.credits, left, endsAt: current.expiresAt } : null,
 			extra,
 			held,
 			owed,
@@ -372,9 +372,8 @@ export class Credits implements CreditsService {
 	}
 
 	#bucket(bucket: string) {
-		const config = this.#host.config.credits[bucket];
-		if (!config) throw new Error(`Credit bucket ${bucket} is not in db3/billing.json.`);
-		return config;
+		if (!Object.hasOwn(this.#host.config.credits, bucket)) throw new Error(`Credit bucket ${bucket} is not in db3/billing.json.`);
+		return this.#host.config.credits[bucket];
 	}
 }
 
