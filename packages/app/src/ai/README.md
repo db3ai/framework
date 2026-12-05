@@ -62,6 +62,10 @@ Zod parameter schema to expose an application function. Install `zod` as an app
 dependency when importing it in your tools.
 
 See [HelpAgent.ts](./examples/HelpAgent.ts) for a tested function-calling agent.
+To let an agent read or change what the app's routes offer, give it those routes
+with `appAgentTools` instead of writing tools that repeat them: it calls them with
+the same checks as people and MCP agents. See
+[Describe routes once](../apps/README.md#describe-routes-once-checks-docs-and-ai-tools) for choosing and pinning them.
 Its context selects a trusted storage path, user and scope. `run(message)`
 returns final output and saved IDs; `stream(message, emit)` emits typed events
 and returns null after a `run.error` event. A conversation can be resumed by
@@ -228,52 +232,46 @@ There is no delta replay or polling timer. `refresh()` also works when the socke
 is offline. `loadOlder()` pages saved history; loaded pages are reconciled on refresh.
 Disposal aborts viewer reads and listeners; it never stops worker execution.
 
-### Conversation attention and read state
+### Conversation attention, unread chats and notifications
 
 Completed, failed and blocked runs save the latest attention occurrence in
-`stream_state` atomically with the terminal state. Cancelled runs do not create
-attention. No table migration is required for applications already using this
-field, and historical runs are not retroactively marked unread. New admissions
-preserve the previous occurrence until another result needs attention.
+`stream_state` atomically with the terminal state, with the person who asked
+for the run as its recipient. Cancelled runs do not create attention. A new
+admission keeps the previous occurrence until another result needs attention.
+Snapshots include `attention: { id, kind, urgency, note } | null`.
 
-Snapshots include `attention: { id, kind, unread } | null`, projected for the
-authenticated reader. After rendering a visible conversation, acknowledge that
-exact occurrence with `conversations.markRead(actor, { conversationId,
-attentionId })`. This rechecks conversation authorization and serializes receipts
-under the conversation lock. A stale acknowledgement cannot clear a newer result;
-another reader retains their own unread state. Reading lists or snapshots alone
-does not mark anything read. Receipts live only on the latest occurrence, rather
-than retaining a history of every reader's activity.
+Set `ai.streaming.attention.target(conversation)` (where the chat lives) to notify recipients through
+`app().notifications` with `AiConversationNotification`: an in-app item whose
+subject is `aiConversationSubject(conversationId)` (the app's unread feed and
+badges), then web push after 15 seconds and email after 10 minutes, each only if
+the item is still unread. Urgent attention waits 5 and 60 seconds. Each user's
+notification level still applies. Opening the chat calls
+`app().inApp.readSubject(aiConversationSubject(id), scope)`, which also cancels
+the held push and email.
+
+```ts
+ai: { streaming: { enabled: true, authorize, attention: {
+	// Where the chat lives; may look things up. Return null to skip a conversation.
+	target: async conversation => ({
+		scope: { type: 'organization', id: String(conversation.scope) },
+		href: `/chats/${conversation.id}`,
+		context: { app: await appOf(conversation) },
+	}),
+} } }
+```
+
+With attention configured, agents get a `notify_user` tool. The AI calls it at
+most once, before it finishes, with a one-sentence note, whether it needs input
+(the kind becomes `input`) and `normal` or `urgent`. The notice is applied when
+the run ends, so a run notifies once. The person who asked is the root request's
+`metadata.requestedBy`, from `Agent.requesterId()`; shared conversations
+override it with the acting user so the rest of the team is not pinged.
 
 Trusted server workflows can call `conversations.requestAttention(conversationId,
-{ id: occurrenceKey, kind: 'approval' | 'input' })`. Repeating the current key
-preserves receipts. Hosts must not replay superseded occurrences or expose this
-producer API directly to browsers. Read state is distinct from approval/input
-resolution: acknowledging a view never grants permission or resumes execution.
-`attentionFor(actor, conversation)` projects already-authorized records for
-application-owned list endpoints; it is not itself an authorization boundary.
-
-Configure `ai.streaming.onAttentionChanged(conversation)` to invalidate the
-application's recipient channel after committed attention and read changes.
-Rollback suppresses invalidation; delivery failure cannot undo saved state.
-Register recipient-only channel authorization and reload authorized HTTP state on
-initial load, reconnect and focus. Signals are best effort, without an outbox or
-guaranteed delivery while disconnected. Keep this listener at application scope
-so navigating away from the conversation does not lose completion indicators.
-
-`admin` exposes diagnostic prompts, tools and provider reasoning summaries.
-`conversation` hides prompts, includes provider summaries, and exposes tools only
-through an explicit `projectTool` policy. `status` contains only activity and
-lifecycle. Provider summaries are optional model output, not private chain of
-thought. `Thinking…` remains useful when no summary is emitted. Running state is
-independent of socket connection and is available immediately on reopening.
-
-For legacy rejected direct-stream admissions, `repairRejectedRequests(conversationId)`
-is an explicit migration operation. It fails only pending roots without user input,
-provider work, queue identity or run ownership, preserving their audit records and
-the actual active run. Drain old processes before repair. App migrations must also
-exclude any request referenced by domain work. The runtime prevents new direct
-admission failures from leaving those rows by rolling back preparation atomically.
+{ id, kind: 'approval' | 'input', recipients, urgency?, note? })`. Repeating the
+current key notifies nobody again. Reading a notification never grants an
+approval or resumes execution. Delivery runs after commit; a rollback sends
+nothing and a delivery failure is logged without undoing saved state.
 
 ## Browser computer tools
 

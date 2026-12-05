@@ -14,6 +14,26 @@ Pure, App and Create use one lockstep version and one release entry.
 	`useFilePreview` and `fileRenderer` (use `fileViewer`, `useFileRead`, `readText`,
 	`readBytes`). New dependencies `docx-preview` and `read-excel-file`, loaded only inside
 	their frames.
+- App: web push (`app().push`, `@db3.ai/app/push`): devices saved in `push_subscriptions`
+	(`PushSubscriptionRecord`), RFC 8291 encryption, VAPID signing with a key derived from the
+	security key (`app().security.derive()`), push-service host allowlist, gone devices removed;
+	`pushServiceWorkerSource` and browser helpers in `@db3.ai/app/push/client`.
+- App: notifications gain a `push` channel (`toPush()`), `subject()`, `important()` and
+	`holdUntilUnread()`: push or email waits as a `NotificationFollowUpJob` and goes only if the
+	in-app item is still unread, claimed once per channel on the item so retries send only what is
+	missing. Each user's level (`everything`, `important`, `inApp`) lives in
+	`notification_preferences` (`NotificationPreference`; `notifications.level()/setLevel()`).
+	The `Notifications` constructor takes a services object; deliveries report `push`.
+- App: in-app items carry an optional `subject` column, `pushed_at`/`mailed_at` claims and message
+	`context` labels; `readSubject()`, `readAll()`, `isUnread()`, `claimFollowUp()`/`releaseFollowUp()`
+	and the `unread` inbox view. Add the columns with a migration.
+- App: AI attention notifies the person who asked (`Agent.requesterId()`, saved as the root
+	request's `metadata.requestedBy`) through `ai.streaming.attention` and
+	`AiConversationNotification`; agents get a `notify_user` tool (note, needs input, normal or
+	urgent). Removed per-conversation `readBy`, `conversations.markRead()` and
+	`streaming.onAttentionChanged`; snapshot attention is `{ id, kind, urgency, note }` and unread
+	lives in the in-app inbox. `requestAttention()` takes `recipients`.
+
 - App: the scheduler retries queueing a schedule's next run (5 s doubling to 5 min) when the
 	database, queue or app gate refuses it, and takes over a due minute whose row never
 	reached the queue. `db3 queue:work` with an empty `DB3_QUEUES` stops with an error

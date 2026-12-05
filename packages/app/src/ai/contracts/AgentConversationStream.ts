@@ -1,5 +1,5 @@
 import type { AgentConversationTimelineItem, AgentStreamEvent, AgentToolErrorPayload, QueuedAgentRunResponse } from './AgentProtocol';
-import type { AgentConversationAttention } from './AgentConversationAttention';
+import type { AgentConversationAttention, AgentConversationNotice } from './AgentConversationAttention';
 
 /** Measured input for the last model call, distinct from cumulative billed usage. */
 export interface AgentContextState {
@@ -61,8 +61,8 @@ export interface AgentLiveUpdate {
 /** Recent authoritative history and execution state. Older pages use database message order. */
 export interface AgentConversationSnapshot {
 	context?: AgentContextState | null;
-	/** Latest occurrence identity for race-safe read acknowledgement after rendering. */
-	attention?: { id: string; kind: AgentConversationAttention['kind']; unread: boolean } | null;
+	/** Latest reason the conversation needs attention; unread state lives in the in-app inbox. */
+	attention?: { id: string; kind: AgentConversationAttention['kind']; urgency: AgentConversationAttention['urgency']; note: string | null } | null;
 	conversationId: string;
 	view: AgentView;
 	timeline: AgentTimelineEntry[];
@@ -80,8 +80,10 @@ export interface AgentStreamState {
 	context?: AgentContextState;
 	/** Provider-only compacted input; the full transcript is retained separately. */
 	contextCheckpoint?: AgentContextCheckpoint;
-	/** Read state survives subsequent admissions and remains independent of execution. */
+	/** Survives later admissions and stays independent of execution. */
 	attention?: AgentConversationAttention;
+	/** `notify_user` request of the current run, turned into attention when it ends. */
+	notice?: AgentConversationNotice;
 	owner: string | null;
 	run: AgentRunState;
 	activity: AgentActivity | null;

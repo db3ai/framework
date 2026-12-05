@@ -23,9 +23,11 @@ export * from './contracts/Agent';
 export * from './AgentRunJob';
 export * from './registry';
 export * from './toolHelpers';
+export { appAgentTools } from './appAgentTools';
 export * from './coding';
 export * from './pastConversations';
 export * from './AiMemory';
+export { AiConversationNotification, aiConversationSubject } from './AiConversationNotification';
 export * from './agentMemory';
 export * from './agentCitations';
 export * from './OpenAIQuotaRetry';
@@ -45,6 +47,7 @@ export { AgentConversations, AgentConversationReadError } from './AgentConversat
 
 export type * from './contracts/AgentStreamingOptions';
 export type * from './contracts/AgentConversationAttention';
+export type * from './contracts/AgentAttentionOptions';
 
 export type * from './contracts/AIProviderBudget';
 export * from './defined';

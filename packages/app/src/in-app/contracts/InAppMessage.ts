@@ -16,4 +16,9 @@ export interface InAppMessage {
 	presentation?: 'inbox' | 'toast' | 'banner';
 	/** Root-relative or HTTP(S) action; the destination must enforce its own authorization. */
 	action?: { label: string; href: string };
+	/**
+	 * Short labels that place the item in the app, such as `{ app: 'shop' }`, so a
+	 * feed can count or group unread items. At most 8 keys; never put secrets here.
+	 */
+	context?: Record<string, string>;
 }
