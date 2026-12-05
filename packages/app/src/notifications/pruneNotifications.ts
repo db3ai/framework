@@ -10,8 +10,13 @@ const BATCH = 500;
  *
  * @returns Number of rows deleted.
  */
-export async function pruneNotifications(days: number, now = new Date()): Promise<number> {
-	const cutoff = cutoffId(days, now);
+export function pruneNotifications(days: number, now = new Date()): Promise<number> {
+	if (!Number.isFinite(days) || days < 1) return Promise.reject(new Error('Notification retention must be at least one day.'));
+	return pruneBefore(cutoffId(days, now));
+}
+
+/** Deletes finished rows with ids below the cutoff, in batches. */
+async function pruneBefore(cutoff: string): Promise<number> {
 	let deleted = 0;
 	for (;;) {
 		const rows = await NotificationRecord.query().where('id', '<', cutoff).whereIn('status', ['sending', 'sent', 'failed', 'skipped']).orderBy('id').limit(BATCH).all();
@@ -23,6 +28,5 @@ export async function pruneNotifications(days: number, now = new Date()): Promis
 
 /** Lowest-sorting ULID `days` before `now`; every id below it was created earlier. */
 function cutoffId(days: number, now: Date): string {
-	if (!Number.isFinite(days) || days < 1) throw new Error('Notification retention must be at least one day.');
 	return ulid(new Date(now.getTime() - days * DAY_MS)).slice(0, 10) + '0'.repeat(16);
 }

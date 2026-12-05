@@ -157,7 +157,7 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	 * sends it and leaves the outcome on the record. For `NotificationRecord#send()`.
 	 */
 	async sendRecord(record: NotificationRecord, message: notifications.ChannelMessage): Promise<void> {
-		if (!record.type?.trim()) throw new Error('Notification type is required.');
+		if (!record.type.trim()) throw new Error('Notification type is required.');
 		const driver = this.channel(message.channel);
 		if (!record.address) {
 			const [user] = await this.#resolveUsers(record.userId);
