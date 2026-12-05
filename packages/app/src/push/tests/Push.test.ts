@@ -32,7 +32,7 @@ function decrypt(body: Buffer, keys: ReturnType<typeof browserKeys>): string {
 	const contentKey = Buffer.from(hkdfSync('sha256', inputKey, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
 	const nonce = Buffer.from(hkdfSync('sha256', inputKey, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
 	const record = body.subarray(21 + idLength);
-	const decipher = createDecipheriv('aes-128-gcm', contentKey, nonce);
+	const decipher = createDecipheriv('aes-128-gcm', contentKey, nonce, { authTagLength: 16 });
 	decipher.setAuthTag(record.subarray(record.length - 16));
 	const plain = Buffer.concat([decipher.update(record.subarray(0, record.length - 16)), decipher.final()]);
 	expect(plain.at(-1)).toBe(2);

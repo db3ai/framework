@@ -33,7 +33,7 @@ export class AgentConversations {
 	/** The attention a reader sees in snapshots; unread state lives in the in-app inbox. */
 	attentionFor(conversation: AiConversation): stream.AgentConversationSnapshot['attention'] {
 		const attention = conversation.streamState?.attention;
-		return attention ? { id: attention.id, kind: attention.kind, urgency: attention.urgency ?? 'normal', note: attention.note ?? null } : null;
+		return attention ? { id: attention.id, kind: attention.kind, urgency: attention.urgency, note: attention.note ?? null } : null;
 	}
 
 	/**
@@ -84,7 +84,7 @@ export class AgentConversations {
 		if (!options) return;
 		this.#notifyChange(conversationId, async conversation => {
 			const attention = occurrence ?? conversation.streamState?.attention;
-			if (!attention?.recipients?.length) return;
+			if (!attention?.recipients.length) return;
 			try {
 				const target = await options.target(conversation);
 				if (target) await app().notifications.send(attention.recipients, new AiConversationNotification(conversation, attention, target, options));

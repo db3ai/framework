@@ -72,8 +72,9 @@ export class AiConversationNotification implements Notification<UserIdentity> {
 
 	/** The email, sent only if the chat stays unread. */
 	toMail(user: UserIdentity): MailMessage {
+		if (!user.email) throw new Error('The user has no email address.');
 		const href = app().url.to(this.target.href);
-		return { to: user.email!, subject: this.#title(), text: `${this.#body()}\n\nOpen the chat: ${href}` };
+		return { to: user.email, subject: this.#title(), text: `${this.#body()}\n\nOpen the chat: ${href}` };
 	}
 
 	/** "AI: <chat title>", with the chat's emoji when it has one. */

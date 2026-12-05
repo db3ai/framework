@@ -32,7 +32,7 @@ export class Push {
 		const fields = { userId, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, label: label?.trim().slice(0, 120) || null };
 		if (existing) await PushSubscriptionRecord.where('id', existing.id).patch(fields);
 		else await PushSubscriptionRecord.create({ ...fields, endpointHash }).save();
-		return device((await PushSubscriptionRecord.where('endpointHash', endpointHash).first())!);
+		return device(await PushSubscriptionRecord.where('endpointHash', endpointHash).firstOrFail());
 	}
 
 	/** Forgets one of the user's devices by its endpoint. */
