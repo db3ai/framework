@@ -4,6 +4,7 @@ import { App } from '@db3.ai/app/server';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { Notifications } from '../Notifications';
 import { NotificationDeliveryRecord } from '../NotificationDeliveryRecord';
+import { InAppRecord } from '../../in-app/InAppRecord';
 import { pruneNotificationDeliveries } from '../pruneNotificationDeliveries';
 import type { Notification, NotificationLevel, NotificationOptions } from '../contracts';
 
@@ -12,10 +13,10 @@ let application: App;
 beforeAll(async () => {
 	database = await createGeneratedTestDatabase('notifications');
 	application = new App({ db: database.db });
-	await application.db.install(NotificationDeliveryRecord);
+	await application.db.install(NotificationDeliveryRecord, InAppRecord);
 });
 afterAll(async () => { try { await application?.close(); } finally { await database?.destroy(); } });
-beforeEach(async () => { await NotificationDeliveryRecord.query().delete(); });
+beforeEach(async () => { await NotificationDeliveryRecord.query().delete(); await InAppRecord.query().delete(); });
 
 class TestUser extends UserIdentity {}
 
@@ -40,7 +41,7 @@ function notification(): Notification<TestUser> {
 function service(users: TestUser[] = [user()], level: NotificationLevel = 'everything', status: 'created' | 'existing' = 'created', options: NotificationOptions = {}, devices = true) {
 	const calls: string[] = [];
 	let unread = true;
-	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `M${userId.slice(1)}`, status }]; }), isUnread: vi.fn(async () => unread) };
+	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `7${userId.slice(1)}`, status }]; }), isUnread: vi.fn(async () => unread) };
 	const mail = { send: vi.fn(async () => { calls.push('mail'); return { id: 'mail-1', transport: 'test', accepted: ['owner@example.test'], rejected: [] }; }) };
 	const push = { send: vi.fn(async () => { calls.push('push'); return 2; }), hasDevices: vi.fn(async () => devices) };
 	const queue = { dispatch: vi.fn(async (job: { data: unknown }, options: unknown) => { calls.push('held'); held.push({ data: job.data, options }); return 1; }) };
@@ -81,7 +82,7 @@ describe('Notifications', () => {
 		});
 		// With an in-app item, email goes through a follow-up that claims it on the item, at once here.
 		expect(runtime.held).toEqual([{ data: { deliveryId: expect.any(String), message: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
-		expect(await runtime.notifications.deliveries({ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' })).toEqual([expect.objectContaining({ type: 'report.ready', key: 'report-1', channel: 'mail', address: '01arz3ndektsv4rrffq69g5fav@example.test', status: 'held', content: null, inAppId: 'M1ARZ3NDEKTSV4RRFFQ69G5FAV' })]);
+		expect(await runtime.notifications.deliveries({ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' })).toEqual([expect.objectContaining({ type: 'report.ready', key: 'report-1', channel: 'mail', address: '01arz3ndektsv4rrffq69g5fav@example.test', status: 'held', content: null, inAppId: '71ARZ3NDEKTSV4RRFFQ69G5FAV' })]);
 		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, channels: { mail: 'held' } }]);
 	});
 
@@ -158,6 +159,9 @@ describe('Notifications', () => {
 		expect(chatsInApp.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
 		await chatsInApp.notifications.send(user(), notification());
 		expect(chatsInApp.calls.slice(1)).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held']);
+		// A channel the app turned off needs no registered driver.
+		await chatsInApp.notifications.send(user(), { ...loud(false), via: () => ['inApp', 'slack'] });
+		expect(chatsInApp.calls.at(-1)).toBe('inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV');
 
 		const noMail = service([user()], 'everything', 'created', { channels: ['inApp', 'push'] });
 		expect((await noMail.notifications.send(user(), loud(false)))[0]).toEqual(expect.objectContaining({ channels: { push: 'held' } }));
@@ -187,6 +191,8 @@ describe('Notifications', () => {
 
 	it('logs what went where, keeps content only for listed types, sends a held message once and skips it once read', async () => {
 		const runtime = service([user()], 'everything', 'created', { log: { content: ['chat.finished'] } });
+		// The held send checks the stored in-app item, so store the one the inbox double reports.
+		const item = await InAppRecord.create({ id: '71ARZ3NDEKTSV4RRFFQ69G5FAV', userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', scopeType: 'account', scopeId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', type: 'chat.finished', message: { title: 'Done', body: 'Finished.' }, contentHash: '0'.repeat(64), presentation: 'inbox' }).save();
 		await runtime.notifications.send(user(), loud(true));
 		const [push, mail] = runtime.held.map(item => item.data as { deliveryId: string; message: unknown });
 		expect(await runtime.notifications.deliveries({ type: 'chat.finished' })).toEqual(expect.arrayContaining([
@@ -207,6 +213,7 @@ describe('Notifications', () => {
 		await expect(runtime.notifications.sendHeld(mail!.deliveryId, mail!.message)).rejects.toThrow('mail provider down');
 		expect(await NotificationDeliveryRecord.findOrFail(mail!.deliveryId)).toMatchObject({ status: 'held', error: 'mail provider down' });
 		runtime.read();
+		await InAppRecord.where('id', item.id).patch({ readAt: new Date() });
 		await runtime.notifications.sendHeld(mail!.deliveryId, mail!.message);
 		expect(await NotificationDeliveryRecord.findOrFail(mail!.deliveryId)).toMatchObject({ status: 'skipped' });
 		expect(runtime.mail.send).toHaveBeenCalledTimes(1);

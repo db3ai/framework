@@ -5,6 +5,7 @@ import type { Push } from '../push';
 import type { Queue } from '../queue';
 import { NotificationFollowUpJob } from './NotificationFollowUpJob';
 import { NotificationDeliveryRecord } from './NotificationDeliveryRecord';
+import { InAppRecord } from '../in-app/InAppRecord';
 import { mailChannel, pushChannel } from './channels';
 import { NotificationPreferences } from './NotificationPreferences';
 import type * as notifications from './contracts';
@@ -78,10 +79,12 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	async #deliver(user: TUser, notification: notifications.Notification<TUser>): Promise<notifications.NotificationDelivery> {
 		const userId = String(user.id);
 		const result: notifications.NotificationDelivery = { userId, inApp: null, channels: {} };
+		const sent = new Map<string, unknown>();
 		let channels = [...new Set(notification.via(user))];
-		for (const channel of channels) if (channel !== 'inApp') this.channel(channel);
-		const configured = this.options.types?.[notification.type] ?? this.options.channels;
+		const configured = new Map(Object.entries(this.options.types ?? {})).get(notification.type) ?? this.options.channels;
+		// Channels the app turned off need no driver; the rest must be registered.
 		if (configured) channels = channels.filter(channel => configured.includes(channel));
+		for (const channel of channels) if (channel !== 'inApp') this.channel(channel);
 		const routes = new Map<string, string>();
 		for (const channel of channels) {
 			if (channel === 'inApp') continue;
@@ -109,17 +112,17 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 			const entry = { userId, type: notification.type, key: key ?? null, channel, address: routes.get(channel)!, content: keepsContent ? message : null };
 			if (!result.inApp) {
 				const record = await NotificationDeliveryRecord.create({ ...entry, status: 'sending' }).save();
-				result.channels[channel] = await this.#send(record, message);
+				sent.set(channel, await this.#send(record, message));
 				continue;
 			}
 			const inAppId = result.inApp.id;
 			const record = await NotificationDeliveryRecord.where({ inAppId, channel }).first() ?? await NotificationDeliveryRecord.create({ ...entry, inAppId, status: 'held' }).save();
 			const seconds = Math.max(0, Math.trunc(notification.holdUntilUnread?.(channel, user) ?? 0));
 			await this.services.queue().dispatch(new NotificationFollowUpJob({ deliveryId: record.id, message }), seconds ? { delaySeconds: seconds } : {});
-			result.channels[channel] = 'held';
+			sent.set(channel, 'held');
 		}
 
-		return result;
+		return { ...result, channels: Object.fromEntries(sent) };
 	}
 
 	/**
@@ -129,12 +132,14 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	async sendHeld(deliveryId: string, message: unknown): Promise<void> {
 		const record = await NotificationDeliveryRecord.find(deliveryId);
 		if (!record?.inAppId) return;
-		if (!await this.services.inApp().isUnread(record.inAppId)) {
-			await NotificationDeliveryRecord.where('id', deliveryId).where('status', 'held').patch({ status: 'skipped' });
-			return;
-		}
-		if (await NotificationDeliveryRecord.where('id', deliveryId).where('status', 'held').patch({ status: 'sending' }) !== 1) return;
-		await this.#send(record, message);
+		const inAppId = record.inAppId;
+		// One statement: claimed only while held and while the item is unread, so a read that lands first always wins.
+		const claimed = await NotificationDeliveryRecord.getDb()(NotificationDeliveryRecord.table)
+			.where({ id: deliveryId, status: 'held' })
+			.whereExists(query => query.select(1).from(InAppRecord.table).where('id', inAppId).whereNull('read_at').whereNull('archived_at'))
+			.update({ status: 'sending', updated_at: new Date() });
+		if (claimed === 1) { await this.#send(record, message); return; }
+		if (!await this.services.inApp().isUnread(inAppId)) await NotificationDeliveryRecord.where('id', deliveryId).where('status', 'held').patch({ status: 'skipped' });
 	}
 
 	/** Sends through the channel and records the outcome; a failed held send goes back to held so the job's retry sends. */
