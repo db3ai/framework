@@ -108,8 +108,10 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 		const keepsContent = this.options.log?.content?.includes(notification.type) ?? false;
 		for (const channel of channels) {
 			if (channel === 'inApp') continue;
+			const address = routes.get(channel);
+			if (!address) continue;
 			const message = this.channel(channel).render(notification, user);
-			const entry = { userId, type: notification.type, key: key ?? null, channel, address: routes.get(channel)!, content: keepsContent ? message : null };
+			const entry = { userId, type: notification.type, key: key ?? null, channel, address, content: keepsContent ? message : null };
 			if (!result.inApp) {
 				const record = await NotificationDeliveryRecord.create({ ...entry, status: 'sending' }).save();
 				sent.set(channel, await this.#send(record, message));

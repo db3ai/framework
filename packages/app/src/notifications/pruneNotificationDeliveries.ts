@@ -11,8 +11,7 @@ const BATCH = 500;
  * @returns Number of rows deleted.
  */
 export async function pruneNotificationDeliveries(days: number, now = new Date()): Promise<number> {
-	if (!Number.isFinite(days) || days < 1) throw new Error('Notification delivery retention must be at least one day.');
-	const cutoff = ulid(new Date(now.getTime() - days * DAY_MS)).slice(0, 10) + '0'.repeat(16);
+	const cutoff = cutoffId(days, now);
 	let deleted = 0;
 	for (;;) {
 		const rows = await NotificationDeliveryRecord.query().where('id', '<', cutoff).whereIn('status', ['sending', 'sent', 'failed', 'skipped']).orderBy('id').limit(BATCH).all();
@@ -20,4 +19,10 @@ export async function pruneNotificationDeliveries(days: number, now = new Date()
 		deleted += await NotificationDeliveryRecord.query().whereIn('id', rows.map((row: NotificationDeliveryRecord) => row.id)).delete();
 		if (rows.length < BATCH) return deleted;
 	}
+}
+
+/** Lowest-sorting ULID `days` before `now`; every id below it was created earlier. */
+function cutoffId(days: number, now: Date): string {
+	if (!Number.isFinite(days) || days < 1) throw new Error('Notification delivery retention must be at least one day.');
+	return ulid(new Date(now.getTime() - days * DAY_MS)).slice(0, 10) + '0'.repeat(16);
 }
