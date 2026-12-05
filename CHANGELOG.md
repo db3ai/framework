@@ -5,6 +5,10 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
+	diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
+	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
+	billing credits" with code samples; the Cookbook credits recipe links the shipped guide.
 - App: web push (`app().push`, `@db3.ai/app/push`): devices saved in `push_subscriptions`
 	(`PushSubscriptionRecord`), RFC 8291 encryption, VAPID signing with a key derived from the
 	security key (`app().security.derive()`), push-service host allowlist, gone devices removed;

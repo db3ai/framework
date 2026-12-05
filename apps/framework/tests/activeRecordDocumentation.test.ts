@@ -90,12 +90,14 @@ test('Markdown preserves contextual links and stable HTML-equivalent anchors', (
 	assert.match(article, /## What this guide covers/);
 });
 
-test('the problem catalogue labels unavailable recipes as planned guides', () => {
+test('the problem catalogue labels unavailable recipes as planned guides and links shipped ones', () => {
 	const article = findArticle('solve-a-problem')!;
+	const delivery = article.sections.find(section => section.id === 'delivery')!;
+	assert.match(delivery.paragraphs.join(' '), /Planned guide/);
+	assert.equal(delivery.codeSampleId, undefined);
 	const credits = article.sections.find(section => section.id === 'ai-credits')!;
-	assert.match(credits.paragraphs.join(' '), /Planned guide/);
-	assert.match(credits.paragraphs.join(' '), /not available yet/);
-	assert.equal(credits.codeSampleId, undefined);
+	assert.doesNotMatch(credits.paragraphs.join(' '), /Planned guide/);
+	assert.deepEqual(credits.links?.[0], { label: 'Charge agent runs to billing credits', articleId: 'ai-usage', sectionId: 'credits' });
 	assert.equal(article.verifiedExample, undefined);
 	const recipe = findArticle('guide-workspace-notes')!;
 	assert.match(recipe.sections.flatMap(section => section.paragraphs).join(' '), /Obtain.*tarballs/);

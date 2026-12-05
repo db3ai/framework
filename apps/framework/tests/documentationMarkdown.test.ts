@@ -44,7 +44,7 @@ test('public documentation never references private products', () => {
 });
 
 test('generated framework source documents match registry files under the public package scope', () => {
-	const publicSources = [...new Set(docArticles.map(article => article.sourcePath).filter(path => /^packages\/app\/src\/[^/]+\/README\.md$/.test(path) || path === 'packages/pure/README.md' || path === 'apps/starter/README.md'))].sort();
+	const publicSources = [...new Set(docArticles.map(article => article.sourcePath).filter(path => /^packages\/app\/src\/[^/]+\/README\.md$/.test(path) || path === 'packages/pure/README.md' || path === 'apps/starter/README.md' || path === 'packages/console/README.md'))].sort();
 	assert.deepEqual(Object.keys(documentationSourceContent).sort(), publicSources);
 
 	for (const [sourcePath, generatedSource] of Object.entries(documentationSourceContent)) {
@@ -231,7 +231,7 @@ test('complete AI context contains every registered article and verified source'
 	// Agent past conversations, summaries and memory add their guide section.
 	// Agent views (files with versions, download routes, view links) add their guide and README sections.
 	// Agent runs spending billing credits add their AI and Billing README sections.
-	assert.ok(contentBytes < 1_960_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.96 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
+	assert.ok(contentBytes < 1_990_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 1.99 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
 	assert.doesNotMatch(document, /github\.com\/steve-obrien\/platform|git@github\.com:steve-obrien\/platform|\/Users\/steve\//);
 });
 
