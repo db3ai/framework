@@ -10,6 +10,12 @@ Pure, App and Create use one lockstep version and one release entry.
 	JSON note, so history never carries image data. `CodingWorkspace` gains
 	`readImage(path, maxBytes)` (relative or absolute path). `CODING_AGENT_INSTRUCTIONS` adds a
 	"Visual work" section: screenshot desktop and phone, review, fix, look again.
+- AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
+	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).
+- Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
+	the viewer registry and `registerFileViewer`, diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
+	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
+	billing credits" with code samples; the Cookbook credits recipe links the shipped guide.
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
 	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
 	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).

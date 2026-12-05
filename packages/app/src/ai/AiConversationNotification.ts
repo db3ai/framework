@@ -29,10 +29,13 @@ export class AiConversationNotification implements Notification<UserIdentity> {
 	readonly type = 'ai.conversation';
 
 	/** Captures the conversation's current attention and the app's presentation. */
-	constructor(readonly conversation: AiConversation, readonly attention: AgentConversationAttention, readonly target: AgentAttentionTarget, readonly options: Pick<AgentAttentionOptions, 'pushHoldSeconds' | 'mailHoldSeconds'> = {}) {}
+	constructor(readonly conversation: AiConversation, readonly attention: AgentConversationAttention, readonly target: AgentAttentionTarget, readonly options: Pick<AgentAttentionOptions, 'channels' | 'pushHoldSeconds' | 'mailHoldSeconds'> = {}) {}
 
-	/** In-app always; push to the user's devices; email when the user has an address. */
-	via(user: UserIdentity): readonly NotificationChannel[] { return user.email ? ['inApp', 'push', 'mail'] : ['inApp', 'push']; }
+	/** In-app always; then the app's channels (default push, and email when the user has an address). */
+	via(user: UserIdentity): readonly NotificationChannel[] {
+		const channels = this.options.channels ?? ['push', 'mail'];
+		return ['inApp', ...channels.filter(channel => channel !== 'mail' || user.email)];
+	}
 
 	/** The app's inbox scope for this conversation. */
 	scope() { return this.target.scope; }

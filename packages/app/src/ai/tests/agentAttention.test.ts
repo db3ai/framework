@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { endRunAttention, runRequester } from '../agentAttention';
+import { AiConversationNotification } from '../AiConversationNotification';
+import type { AiConversation } from '../AiConversation';
 import type { AgentStreamState } from '../contracts/AgentConversationStream';
 
 /** A conversation state whose run just ended. */
@@ -28,5 +30,16 @@ describe('run attention', () => {
 		expect(stale.attention).toMatchObject({ kind: 'completed', urgency: 'normal' });
 		expect(stale.attention?.note).toBeUndefined();
 		expect(runRequester(null)).toBeNull();
+	});
+
+	it('sends push and email by default, and only the in-app item when the app keeps chats in-app', () => {
+		const attention = { id: 'run-1:completed', kind: 'completed' as const, recipients: ['ann'], urgency: 'normal' as const };
+		const target = { scope: { type: 'team', id: 'team' }, href: '/chats/c1' };
+		const conversation = { id: 'c1' } as AiConversation;
+		const withEmail = { id: 'ann', email: 'ann@example.test' };
+		expect(new AiConversationNotification(conversation, attention, target).via(withEmail)).toEqual(['inApp', 'push', 'mail']);
+		expect(new AiConversationNotification(conversation, attention, target).via({ id: 'bob' })).toEqual(['inApp', 'push']);
+		expect(new AiConversationNotification(conversation, attention, target, { channels: ['push'] }).via(withEmail)).toEqual(['inApp', 'push']);
+		expect(new AiConversationNotification(conversation, attention, target, { channels: [] }).via(withEmail)).toEqual(['inApp']);
 	});
 });
