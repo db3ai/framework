@@ -8,6 +8,7 @@ export const billingConfigJson = {
 		'server.medium': { per: 'month', amount: 2400, label: 'db3 Server (4 GB)' },
 		'addon.security-monitor': { per: 'day', amount: 10, label: 'Security monitor' },
 		'domain.check': { per: 'use', amount: 2, label: 'Domain check' },
+		'plan.pro': { per: 'month', amount: 2000, label: 'Pro plan' },
 	},
 	credits: {
 		ai: {
@@ -16,5 +17,8 @@ export const billingConfigJson = {
 			autoTopUp: { below: 100, pack: 'ai-10' },
 			fromCost: { minorPerCredit: 1, markup: 0.2 },
 		},
+	},
+	plans: {
+		pro: { label: 'Pro', price: 'plan.pro', credits: { ai: 2000 } },
 	},
 };

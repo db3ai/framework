@@ -3,7 +3,6 @@ import { ActiveRecord } from '../db';
 import type {
 	BillingAccountStatus,
 	BillingAccountSummary,
-	BillingCreditUsage,
 	BillingInvoicePreview,
 	BillingInvoiceSummary,
 	BillingConfig,
@@ -15,11 +14,14 @@ import type {
 	BillingUsageSpan,
 	BillingUse,
 } from './contracts';
-import { BillingCreditsExhaustedError, BillingNotSetUpError } from './BillingErrors';
-import { BillingAccount, BillingCharge, BillingCreditEntry, BillingEventRecord, BillingUsageRecord, BillingUseRecord } from './models';
+import { BillingNotSetUpError } from './BillingErrors';
+import { Credits } from './Credits';
+import { BillingAccount, BillingCharge, BillingEventRecord, BillingUsageRecord, BillingUseRecord } from './models';
 import { usageInvoiceLines } from './usageInvoiceLines';
 
 const DAY = 86_400_000;
+/** The usage resource a plan's monthly price runs on. */
+const PLAN_RESOURCE = 'plan';
 
 export interface BillingOptions {
 	readonly config: BillingConfig;
@@ -41,18 +43,27 @@ export class Billing implements BillingService {
 	readonly #provider: BillingProvider | undefined;
 	readonly #now: () => Date;
 	readonly #waiters = new Map<string, Set<() => void>>();
+	readonly credits: Credits;
 
 	constructor(options: BillingOptions) {
 		this.config = options.config;
 		this.#provider = options.provider;
 		this.#now = options.now ?? (() => new Date());
+		this.credits = new Credits({
+			config: this.config,
+			now: () => this.#now(),
+			account: ownerId => this.#account(ownerId),
+			suspended: account => this.#status(account) === 'suspended',
+			buyPack: (account, input) => this.#buyPack(account, input),
+			packPending: async (account, wallet, bucket) => (await BillingCharge.where('accountId', account.id).where('kind', 'credits').where('bucket', bucket).where('state', 'pending').all()).some(charge => (charge.wallet || null) === wallet),
+		});
 	}
 
 	async summary(ownerId: string): Promise<BillingAccountSummary> {
 		const account = await BillingAccount.where('ownerId', ownerId).first();
 		const credits: Record<string, number> = {};
-		for (const bucket of Object.keys(this.config.credits)) credits[bucket] = account ? await this.#balance(account.id, bucket) : 0;
-		if (!account) return { ownerId, status: 'none', card: null, monthToDate: 0, spendLimit: this.config.newAccountSpendLimit, graceEndsAt: null, credits, complimentary: false };
+		for (const bucket of Object.keys(this.config.credits)) credits[bucket] = (await this.credits.balance({ ownerId, bucket })).available;
+		if (!account) return { ownerId, status: 'none', card: null, monthToDate: 0, spendLimit: this.config.newAccountSpendLimit, graceEndsAt: null, credits, plan: null, complimentary: false };
 		const now = this.#now();
 		return {
 			ownerId,
@@ -62,6 +73,7 @@ export class Billing implements BillingService {
 			spendLimit: this.#spendLimit(account),
 			graceEndsAt: this.#graceEndsAt(account),
 			credits,
+			plan: account.plan,
 			complimentary: account.complimentary,
 		};
 	}
@@ -113,6 +125,22 @@ export class Billing implements BillingService {
 		account.complimentary = input.complimentary;
 		await account.save();
 		for (const wake of [...(this.#waiters.get(account.ownerId) ?? [])]) wake();
+	}
+
+	async setPlan(input: { ownerId: string; plan: string | null }): Promise<void> {
+		const plan = input.plan === null ? null : this.config.plans[input.plan];
+		if (input.plan !== null && !plan) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
+		const account = await this.#account(input.ownerId);
+		const previous = account.plan ? this.config.plans[account.plan] : undefined;
+		if (plan) await this.startUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE, price: plan.price });
+		else await this.stopUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE });
+		for (const bucket of new Set([...Object.keys(previous?.credits ?? {}), ...Object.keys(plan?.credits ?? {})])) {
+			const credits = plan?.credits[bucket];
+			await this.credits.setAllowance({ ownerId: input.ownerId, bucket, allowance: credits ? { credits } : null });
+		}
+		const fresh = await BillingAccount.findOrFail(account.id);
+		fresh.plan = input.plan;
+		await fresh.save();
 	}
 
 	async checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck> {
@@ -168,113 +196,26 @@ export class Billing implements BillingService {
 		}
 	}
 
-	async creditBalance(ownerId: string, bucket: string): Promise<number> {
-		this.#bucket(bucket);
-		const account = await BillingAccount.where('ownerId', ownerId).first();
-		return account ? this.#balance(account.id, bucket) : 0;
-	}
-
-	async creditsAvailable(ownerId: string, bucket: string): Promise<boolean> {
-		this.#bucket(bucket);
-		const account = await BillingAccount.where('ownerId', ownerId).first();
-		if (!account) return false;
-		if (this.#status(account) === 'suspended') return false;
-		return account.complimentary || await this.#balance(account.id, bucket) > 0;
-	}
-
-	async spendCredits(input: { ownerId: string; bucket: string; amount: number; key: string; source?: string; overdraw?: boolean }): Promise<{ balance: number }> {
-		this.#bucket(input.bucket);
-		if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Credit spend must be a whole number above 0.');
-		const account = await this.#account(input.ownerId);
-		// The balance check and the spend must not interleave with another spend,
-		// or two concurrent spends could both pass on the same remaining credits.
-		const outcome = await this.#locked(account.id, async () => {
-			const balance = await this.#balance(account.id, input.bucket);
-			if (await BillingCreditEntry.where('key', `spend:${input.key}`).first()) return { spent: true, balance };
-			if (balance < input.amount && !input.overdraw) return { spent: false, balance };
-			await BillingCreditEntry.create({ accountId: account.id, bucket: input.bucket, amount: -input.amount, key: `spend:${input.key}`, source: input.source ?? null }).save();
-			return { spent: true, balance: balance - input.amount };
-		});
-		const topUpStarted = await this.#topUpIfLow(account, input.bucket, outcome.balance);
-		if (!outcome.spent) throw new BillingCreditsExhaustedError(input.ownerId, input.bucket, outcome.balance, topUpStarted);
-		return { balance: outcome.balance };
-	}
-
-	async settleCredits(input: { ownerId: string; bucket: string; key: string; total: number; source?: string }): Promise<{ spent: number; balance: number }> {
-		this.#bucket(input.bucket);
-		if (!Number.isSafeInteger(input.total) || input.total < 0) throw new Error('Credit total must be a whole number, 0 or more.');
-		const account = await this.#account(input.ownerId);
-		const outcome = await this.#locked(account.id, async () => {
-			const balance = await this.#balance(account.id, input.bucket);
-			// Each settlement is keyed by the total it brings the key up to, so a repeat of the same
-			// settlement finds its own row and spends nothing.
-			const earlier = await BillingCreditEntry.where('accountId', account.id).where('key', 'like', `spend:${likeEscaped(input.key)}@%`).all();
-			const spent = -earlier.reduce((sum, entry) => sum + entry.amount, 0);
-			const due = input.total - spent;
-			if (due <= 0) return { spent: 0, balance };
-			await BillingCreditEntry.create({ accountId: account.id, bucket: input.bucket, amount: -due, key: `spend:${input.key}@${input.total}`, source: input.source ?? null }).save();
-			return { spent: due, balance: balance - due };
-		});
-		if (outcome.spent) await this.#topUpIfLow(account, input.bucket, outcome.balance);
-		return outcome;
-	}
-
-	creditsForCost(bucket: string, cost: number): number {
-		const rate = this.#bucket(bucket).fromCost;
-		if (!rate) throw new Error(`db3/billing.json credits.${bucket} has no fromCost.`);
-		if (!Number.isFinite(cost) || cost < 0) throw new Error('Cost must be a number, 0 or more.');
-		return cost === 0 ? 0 : Math.max(1, Math.ceil(cost * (1 + rate.markup) / rate.minorPerCredit - 1e-9));
-	}
-
-	async creditUsage(ownerId: string, options: { since?: Date } = {}): Promise<BillingCreditUsage[]> {
-		const account = await BillingAccount.where('ownerId', ownerId).first();
-		if (!account) return [];
-		const now = this.#now();
-		const since = options.since ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-		const rows = await BillingCreditEntry.getDb()(BillingCreditEntry.table)
-			.where('account_id', account.id).where('amount', '<', 0).where('key', 'like', 'spend:%').where('created_at', '>=', since)
-			.groupBy('bucket', 'source').select('bucket', 'source').sum({ spent: 'amount' }) as Array<{ bucket: string; source: string | null; spent: number | string }>;
-		return rows
-			.map(row => ({ bucket: String(row.bucket), source: row.source == null ? null : String(row.source), credits: -Number(row.spent) }))
-			.sort((a, b) => b.credits - a.credits);
-	}
-
-	async buyCredits(input: { ownerId: string; bucket: string; pack: string; ipAddress?: string }) {
-		const pack = this.#bucket(input.bucket).packs[input.pack];
-		if (!pack) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
-		const account = await BillingAccount.where('ownerId', input.ownerId).first();
-		if (!account?.complimentary && (!account?.cardLast4 || !account.providerCustomerId)) throw new BillingNotSetUpError(input.ownerId);
-		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(input.ownerId, `Billing is suspended for ${input.ownerId}.`);
+	async #buyPack(account: BillingAccount, input: { wallet: string | null; bucket: string; pack: string; ipAddress?: string }) {
+		const pack = this.config.credits[input.bucket]!.packs[input.pack]!;
+		if (!account.complimentary && (!account.cardLast4 || !account.providerCustomerId)) throw new BillingNotSetUpError(account.ownerId);
+		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
 		const charge = BillingCharge.create({
 			accountId: account.id, kind: 'credits', idempotencyKey: `credits:${randomUUID()}`, state: 'pending',
-			amount: pack.amount, currency: this.config.currency, bucket: input.bucket, credits: pack.credits,
+			amount: pack.amount, currency: this.config.currency, bucket: input.bucket, wallet: input.wallet, credits: pack.credits,
 		});
 		await charge.save();
 		if (account.complimentary) {
 			await this.#chargeResult(charge, complimentary(charge));
 			return { status: 'paid' as const };
 		}
-		const result = await this.#requireProvider(input.ownerId).chargeOnce({
+		const result = await this.#requireProvider(account.ownerId).chargeOnce({
 			customerId: account.providerCustomerId!, currency: this.config.currency, amount: pack.amount,
 			description: `${this.config.credits[input.bucket]!.label}: ${pack.credits}`, idempotencyKey: charge.idempotencyKey,
 			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
 		});
 		await this.#chargeResult(charge, result);
 		return { status: result.status, ...(result.payUrl ? { payUrl: result.payUrl } : {}) };
-	}
-
-	async autoTopUp(ownerId: string): Promise<Readonly<Record<string, string>>> {
-		return (await BillingAccount.where('ownerId', ownerId).first())?.autoTopUp ?? {};
-	}
-
-	async setAutoTopUp(input: { ownerId: string; bucket: string; pack: string | null }): Promise<void> {
-		if (input.pack !== null && !this.#bucket(input.bucket).packs[input.pack]) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
-		const account = await this.#account(input.ownerId);
-		const next = { ...(account.autoTopUp ?? {}) };
-		if (input.pack === null) delete next[input.bucket];
-		else next[input.bucket] = input.pack;
-		account.autoTopUp = next;
-		await account.save();
 	}
 
 	async previewInvoice(ownerId: string): Promise<BillingInvoicePreview> {
@@ -291,7 +232,7 @@ export class Billing implements BillingService {
 		const charges = await BillingCharge.where('accountId', account.id).orderBy('createdAt', 'desc').orderBy('id', 'desc').limit(Math.min(options.limit ?? 24, 100)).all();
 		return charges.map(charge => ({
 			id: charge.id, kind: charge.kind, state: charge.state, amount: charge.amount, currency: charge.currency,
-			periodStart: charge.periodStart, lines: charge.lines ?? [], bucket: charge.bucket, credits: charge.credits,
+			periodStart: charge.periodStart, lines: charge.lines ?? [], bucket: charge.bucket, wallet: charge.wallet || null, credits: charge.credits,
 			payUrl: charge.state === 'paid' ? null : charge.payUrl, complimentary: Boolean(charge.providerId?.startsWith('complimentary:')),
 			paidAt: charge.paidAt, createdAt: charge.createdAt,
 		}));
@@ -414,7 +355,7 @@ export class Billing implements BillingService {
 		charge.paidAt = this.#now();
 		charge.failureReason = null;
 		await charge.save();
-		if (charge.kind === 'credits') await this.#grant(account.id, charge.bucket!, charge.credits!, `charge:${charge.id}`);
+		if (charge.kind === 'credits') await this.credits.grantPaidPack(account, { wallet: charge.wallet || null, bucket: charge.bucket!, credits: charge.credits!, chargeId: charge.id });
 		if (charge.kind === 'invoice') {
 			account.firstPaidAt ??= charge.paidAt;
 			const unpaid = await BillingCharge.where('accountId', account.id).where('kind', 'invoice').where('state', 'failed').count();
@@ -442,35 +383,7 @@ export class Billing implements BillingService {
 		const wasPaid = charge.state === 'paid';
 		charge.state = state;
 		await charge.save();
-		if (wasPaid && charge.kind === 'credits') await this.#grant(account.id, charge.bucket!, -charge.credits!, `reversal:${charge.id}`);
-	}
-
-	async #grant(accountId: string, bucket: string, amount: number, key: string) {
-		if (await BillingCreditEntry.where('key', key).first()) return;
-		try {
-			await BillingCreditEntry.create({ accountId, bucket, amount, key }).save();
-		} catch (error) {
-			if (!(await BillingCreditEntry.where('key', key).first())) throw error;
-		}
-	}
-
-	/** Starts the owner's automatic top-up when a spend left the bucket below its threshold. */
-	async #topUpIfLow(account: BillingAccount, bucket: string, balance: number): Promise<boolean> {
-		const below = this.#bucket(bucket).autoTopUp?.below ?? 0;
-		const pack = Object.entries(account.autoTopUp ?? {}).find(([name]) => name === bucket)?.[1];
-		if (!pack || balance >= below) return false;
-		return this.#autoTopUp(account, bucket, pack);
-	}
-
-	async #autoTopUp(account: BillingAccount, bucket: string, pack: string): Promise<boolean> {
-		const pending = await BillingCharge.where('accountId', account.id).where('kind', 'credits').where('bucket', bucket).where('state', 'pending').first();
-		if (pending) return true;
-		try {
-			const result = await this.buyCredits({ ownerId: account.ownerId, bucket, pack });
-			return result.status !== 'failed';
-		} catch {
-			return false;
-		}
+		if (wasPaid && charge.kind === 'credits') await this.credits.reversePack(account, charge.id);
 	}
 
 	async #customer(ownerId: string, name: string, email: string) {
@@ -503,11 +416,6 @@ export class Billing implements BillingService {
 		}));
 	}
 
-	async #balance(accountId: string, bucket: string): Promise<number> {
-		const row = await BillingCreditEntry.where('accountId', accountId).where('bucket', bucket).toKnex().sum({ total: 'amount' }).first() as { total?: number | string | null } | undefined;
-		return Number(row?.total ?? 0);
-	}
-
 	async #total(account: BillingAccount, period: BillingPeriod): Promise<number> {
 		const lines = usageInvoiceLines(this.config, period, await this.#spans(account.id), await this.#uses(account.id));
 		return lines.reduce((sum, line) => sum + line.amount, 0);
@@ -536,12 +444,6 @@ export class Billing implements BillingService {
 		return account.firstPaidAt ? null : this.config.newAccountSpendLimit;
 	}
 
-	#bucket(bucket: string) {
-		const config = this.config.credits[bucket];
-		if (!config) throw new Error(`Credit bucket ${bucket} is not in db3/billing.json.`);
-		return config;
-	}
-
 	#requireProvider(ownerId: string): BillingProvider {
 		if (!this.#provider) throw new BillingNotSetUpError(ownerId, 'No billing provider is configured; pass billing.provider to App.');
 		return this.#provider;
@@ -559,9 +461,4 @@ function monthStart(date: Date): Date {
 
 function nextMonth(date: Date): Date {
 	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
-}
-
-/** A value for a SQL LIKE pattern, with its own wildcards taken literally. */
-function likeEscaped(value: string): string {
-	return value.replace(/[\\%_]/g, character => `\\${character}`);
 }

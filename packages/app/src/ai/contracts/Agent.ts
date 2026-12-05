@@ -200,6 +200,8 @@ export interface AgentPersistenceState {
 	nextSequence: number;
 	model: string;
 	traceId: string;
+	/** The wallet this top-level run holds credits in before each provider call; null or absent holds nothing. */
+	creditWallet?: { ownerId: string; wallet?: string; bucket: string } | null;
 	startTimeMs: number;
 	metadata: Record<string, string>;
 	/**

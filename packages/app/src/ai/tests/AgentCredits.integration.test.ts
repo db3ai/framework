@@ -38,13 +38,18 @@ class PricedHelpAgent extends HelpAgent {
 	protected override readonly model = 'gpt-6-sol';
 }
 
+/** Credits available in an owner's own wallet. */
+async function balance(ownerId: string, wallet?: string): Promise<number> {
+	return (await application.billing.credits.balance({ ownerId, bucket: 'ai', ...(wallet ? { wallet } : {}) })).available;
+}
+
 /** Saves a card for `ownerId` and buys the 1,000-credit pack. */
 async function buyCredits(ownerId: string) {
 	await application.billing.cardSetupUrl({ ownerId, name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test/billing' });
 	const customerId = `cus_${provider.calls.filter(call => call.method === 'createCustomer').at(-1)!.input.accountId}`;
 	const event: BillingProviderEvent = { eventId: `evt_${++events}`, type: 'card.saved', customerId, card: { brand: 'visa', last4: '4242', fingerprint: 'fp_1', country: 'GB', expMonth: 12, expYear: 2030 } };
 	await application.billing.handleWebhook(Buffer.from(JSON.stringify(event)), 'ok');
-	await application.billing.buyCredits({ ownerId, bucket: 'ai', pack: 'ai-10' });
+	await application.billing.credits.buy({ ownerId, bucket: 'ai', pack: 'ai-10' });
 }
 
 beforeAll(async () => {
@@ -54,7 +59,7 @@ beforeAll(async () => {
 	provider = new FakeBillingProvider();
 	application = new App({
 		db: database.db,
-		ai: { apiKey: 'synthetic-test-key', model: 'gpt-6-sol', fetch, models: { conversation: Conversation }, credits: { bucket: 'ai' } },
+		ai: { apiKey: 'synthetic-test-key', model: 'gpt-6-sol', fetch, models: { conversation: Conversation }, credits: { bucket: 'ai', maxPerRun: 15, wallet: scope => scope.startsWith('site:') ? { ownerId: 'org_sites', wallet: scope } : { ownerId: scope } } },
 		billing: { provider, config: parseBillingConfig(billingConfigJson) },
 		queue: { driver: 'database', queueMonitor: false },
 		storage: { disks: { local: { driver: 'local', root: storageRoot } } },
@@ -86,11 +91,11 @@ describe('agent runs spend billing credits', () => {
 		fetch.mockResolvedValueOnce(answer('Use the settings page.'));
 		const result = await new PricedHelpAgent({ user: 'ada', scope: 'org_paid', guidePath: 'help.md' }).run('Help.');
 		const cost = (await AiRequest.runCostSummary(result.aiRequestId!))!.totalCostUSD;
-		const credits = application.billing.creditsForCost('ai', cost * 100);
+		const credits = application.billing.credits.forCost('ai', cost * 100);
 		expect(credits).toBeGreaterThan(0);
 		expect(result.creditCost).toBe(credits);
-		expect(await application.billing.creditBalance('org_paid', 'ai')).toBe(1000 - credits);
-		expect(await application.billing.creditUsage('org_paid')).toEqual([{ bucket: 'ai', source: 'PricedHelpAgent', credits }]);
+		expect(await balance('org_paid')).toBe(1000 - credits);
+		expect(await application.billing.credits.usage('org_paid')).toEqual([{ wallet: null, bucket: 'ai', source: 'PricedHelpAgent', credits }]);
 	});
 
 	it('runs for a complimentary owner with no credits and still records what it spent', async () => {
@@ -98,7 +103,7 @@ describe('agent runs spend billing credits', () => {
 		fetch.mockResolvedValueOnce(answer('Done.'));
 		const result = await new PricedHelpAgent({ user: 'ada', scope: 'org_free', guidePath: 'help.md' }).run('Help.');
 		expect(result.creditCost).toBeGreaterThan(0);
-		expect(await application.billing.creditBalance('org_free', 'ai')).toBe(-result.creditCost!);
+		expect(await balance('org_free')).toBe(-result.creditCost!);
 	});
 
 	it('charges what a failed run already cost', async () => {
@@ -110,7 +115,7 @@ describe('agent runs spend billing credits', () => {
 			protected override async afterFinalOutput(): Promise<never> { throw new Error('Could not save the answer.'); }
 		}
 		await expect(new FailingAgent({ user: 'ada', scope: 'org_failed', guidePath: 'help.md' }).run('Help.')).rejects.toThrow();
-		const [usage] = await application.billing.creditUsage('org_failed');
+		const [usage] = await application.billing.credits.usage('org_failed');
 		expect(usage).toMatchObject({ bucket: 'ai', source: 'help' });
 		expect(usage!.credits).toBeGreaterThan(0);
 	});
@@ -123,16 +128,51 @@ describe('agent runs spend billing credits', () => {
 		fetch.mockResolvedValueOnce(answer('Cleaned up.'));
 		const result = await new CleanupAgent({ user: 'ada', scope: 'org_cleanup', guidePath: 'help.md' }).run('Clean up.');
 		expect(result.creditCost).toBeGreaterThan(0);
-		expect(await application.billing.creditBalance('org_cleanup', 'ai')).toBe(-result.creditCost!);
+		expect(await balance('org_cleanup')).toBe(-result.creditCost!);
 	});
 
 	it('queues only while credits are left, yet a repeated submission still returns its accepted run', async () => {
 		await buyCredits('org_queue');
 		const agent = () => new PricedHelpAgent({ user: 'ada', scope: 'org_queue', guidePath: 'help.md' });
 		const accepted = await agent().queue('Help.', { idempotencyKey: 'submission-1' });
-		await application.billing.spendCredits({ ownerId: 'org_queue', bucket: 'ai', amount: 1000, key: 'all-of-it' });
+		await application.billing.credits.spend({ ownerId: 'org_queue', bucket: 'ai', credits: 1000, key: 'all-of-it', source: 'other' });
 		expect((await agent().queue('Help.', { idempotencyKey: 'submission-1' })).conversationId).toBe(accepted.conversationId);
 		await expect(agent().queue('Help again.', { idempotencyKey: 'submission-2' })).rejects.toBeInstanceOf(BillingCreditsExhaustedError);
+	});
+
+	it('charges a scope to the owner and wallet the app maps it to', async () => {
+		await application.billing.credits.grant({ ownerId: 'org_sites', wallet: 'site:1', bucket: 'ai', credits: 500, key: 'site-1-plan', source: 'plan' });
+		fetch.mockResolvedValueOnce(answer('Done.'));
+		const result = await new PricedHelpAgent({ user: 'ada', scope: 'site:1', guidePath: 'help.md' }).run('Help.');
+		expect(await balance('org_sites', 'site:1')).toBe(500 - result.creditCost!);
+		expect(await balance('org_sites')).toBe(0);
+		await expect(new PricedHelpAgent({ user: 'ada', scope: 'site:2', guidePath: 'help.md' }).run('Help.')).rejects.toMatchObject({ ownerId: 'org_sites', wallet: 'site:2' });
+	});
+
+	it('holds what a run may cost while it calls the provider, within its run limit', async () => {
+		await buyCredits('org_hold');
+		let during: { held: number } | null = null;
+		let sent: Record<string, unknown> | null = null;
+		fetch.mockImplementationOnce(async (_url, init) => {
+			sent = JSON.parse(String(init!.body));
+			during = await application.billing.credits.balance({ ownerId: 'org_hold', bucket: 'ai' });
+			return answer('Done.');
+		});
+		const result = await new PricedHelpAgent({ user: 'ada', scope: 'org_hold', guidePath: 'help.md' }).run('Help.');
+		expect(during!.held).toBeGreaterThan(0);
+		expect(during!.held).toBeLessThanOrEqual(15);
+		expect(sent!.max_output_tokens).toBe(8192);
+		expect(await application.billing.credits.balance({ ownerId: 'org_hold', bucket: 'ai' })).toMatchObject({ held: 0, available: 1000 - result.creditCost! });
+	});
+
+	it('stops before the provider when the wallet cannot cover the next call', async () => {
+		await application.billing.credits.grant({ ownerId: 'org_low', bucket: 'ai', credits: 3, key: 'low', source: 'coupon' });
+		const errors: Array<{ code?: string; message: string }> = [];
+		const agent = new PricedHelpAgent({ user: 'ada', scope: 'org_low', guidePath: 'help.md' });
+		expect(await agent.stream('Help.', event => { if (event.type === 'run.error') errors.push(event.error); })).toBeNull();
+		expect(errors).toMatchObject([{ code: 'credits_exhausted', message: expect.stringContaining('Not enough ai credits') }]);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(await application.billing.credits.balance({ ownerId: 'org_low', bucket: 'ai' })).toMatchObject({ available: 3, held: 0 });
 	});
 
 	it('spends nothing for an agent that charges its own work', async () => {
@@ -144,6 +184,6 @@ describe('agent runs spend billing credits', () => {
 		fetch.mockResolvedValueOnce(answer('Done.'));
 		const result = await new SelfChargingAgent({ user: 'ada', scope: 'org_self', guidePath: 'help.md' }).run('Help.');
 		expect(result.creditCost).toBeNull();
-		expect(await application.billing.creditBalance('org_self', 'ai')).toBe(1000);
+		expect(await balance('org_self')).toBe(1000);
 	});
 });

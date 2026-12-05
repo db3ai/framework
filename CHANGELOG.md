@@ -5,6 +5,25 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App billing: credits move to `app().billing.credits` (`CreditsService`): wallets inside an owner
+	(optional `wallet`, such as `website:42`), grants that may expire and are spent
+	soonest-expiring first, monthly use-or-lose allowances added on first touch in each period
+	(`setAllowance`, `pauseAllowance`, `resumeAllowance`; calendar months or an `anchor`),
+	`hold`/`release` for running work, `refund` back to the grants that paid, and owed credits
+	taken from the next grant. Plans (`plans` in `db3/billing.json`, `billing.setPlan`): one
+	monthly price plus monthly credits. Removed `creditBalance`, `creditsAvailable`,
+	`spendCredits`, `settleCredits`, `creditsForCost`, `creditUsage`, `buyCredits`,
+	`setAutoTopUp` and `autoTopUp` from `app().billing` (use `credits.balance`, `canStart`,
+	`spend`, `settle`, `forCost`, `usage`, `buy`, `setAutoTopUp`, `autoTopUps`).
+	`billing_credit_entries` is replaced by `billing_credit_grants`, `billing_credit_spends`,
+	`billing_credit_allowances` and `billing_credit_holds`; `billing_accounts` gains `plan` and
+	`auto_top_up` becomes a list; `billing_charges` gains `wallet`. Apps need a migration that
+	moves existing balances.
+- App AI: `ai.credits.wallet` maps a scope to the owner and wallet that pay; agent runs hold
+	their cost so far plus the next call's worst case before every provider call, and
+	`ai.credits.maxPerRun` caps one run. A refused hold ends the run with a
+	`credits_exhausted` error event.
+
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
 	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
 	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).

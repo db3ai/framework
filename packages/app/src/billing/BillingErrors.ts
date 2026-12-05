@@ -6,10 +6,10 @@ export class BillingNotSetUpError extends Error {
 	}
 }
 
-/** A credit spend was refused because the bucket balance is too low. */
+/** A credit spend or hold was refused because too few credits are available in the wallet. */
 export class BillingCreditsExhaustedError extends Error {
-	constructor(readonly ownerId: string, readonly bucket: string, readonly balance: number, readonly topUpStarted: boolean) {
-		super(`Not enough ${bucket} credits for ${ownerId}: ${balance} left${topUpStarted ? '; a top-up has started' : ''}.`);
+	constructor(readonly ownerId: string, readonly bucket: string, readonly balance: number, readonly topUpStarted: boolean, readonly wallet: string | null = null) {
+		super(`Not enough ${bucket} credits for ${ownerId}${wallet ? ` (${wallet})` : ''}: ${balance} available${topUpStarted ? '; a top-up has started' : ''}.`);
 		this.name = 'BillingCreditsExhaustedError';
 	}
 }

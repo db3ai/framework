@@ -1,4 +1,4 @@
-import type { BillingConfig, BillingCreditBucket, BillingPrice } from './contracts';
+import type { BillingConfig, BillingCreditBucket, BillingPlan, BillingPrice } from './contracts';
 
 const PRICE_PER = ['month', 'day', 'use'] as const;
 const KEY = /^[a-z0-9][a-z0-9._-]*$/;
@@ -57,6 +57,19 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		}
 		credits[key] = { label: string(bucket.label, `${path}.label`), packs, ...(autoTopUp ? { autoTopUp } : {}), ...(fromCost ? { fromCost } : {}) };
 	}
+	const plans: Record<string, BillingPlan> = {};
+	for (const [key, value] of entries(root.plans ?? {}, 'plans')) {
+		const path = `plans.${key}`;
+		const plan = object(value, path);
+		const price = string(plan.price, `${path}.price`);
+		if (prices[price]?.per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
+		const planCredits: Record<string, number> = {};
+		for (const [bucket, amountValue] of entries(plan.credits ?? {}, `${path}.credits`)) {
+			if (!credits[bucket]) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
+			planCredits[bucket] = positive(amountValue, `${path}.credits.${bucket}`);
+		}
+		plans[key] = { label: string(plan.label, `${path}.label`), price, credits: planCredits };
+	}
 	let platformFee: BillingConfig['platformFee'];
 	if (root.platformFee !== undefined) {
 		const fee = object(root.platformFee, 'platformFee');
@@ -68,6 +81,7 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		newAccountSpendLimit: amount(root.newAccountSpendLimit, 'newAccountSpendLimit'),
 		prices,
 		credits,
+		plans,
 		...(platformFee ? { platformFee } : {}),
 	};
 }
