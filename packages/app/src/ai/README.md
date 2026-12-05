@@ -302,10 +302,19 @@ for the provider contract.
 ## Coding agents
 
 `codingTools(workspace)` returns the native Responses `shell` and `apply_patch`
-tools plus a Codex-style `update_plan`. `CODING_AGENT_INSTRUCTIONS` holds coding
-instructions adapted from Codex (Apache-2.0); append your workspace facts. A
+tools plus Codex-style `update_plan` and `view_image`. `CODING_AGENT_INSTRUCTIONS` holds coding
+instructions adapted from Codex (Apache-2.0), including a short review checklist
+for visual work; append your workspace facts. A
 `CodingWorkspace` runs a command and reads, writes or deletes files; paths are
-validated and patches applied by the framework. `LocalCodingWorkspace` is
+validated and patches applied by the framework. Its `readImage(path, maxBytes)`
+returns an image's bytes for `view_image`; the path may be absolute (a screenshot
+outside the source), which reads nothing `run` could not already read.
+`readImageThroughShell(workspace, path, maxBytes)` implements it with `run` and base64,
+so a workspace needs no binary file operation; keep `maxBytes` within 3/4 of its output limit.
+
+`view_image` lets the model look at a screenshot it took. The image is scaled to
+fit 2048px and sent as WebP in that turn only: the saved tool result is a JSON
+note with the path and size, so history and replays never carry image data. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
 

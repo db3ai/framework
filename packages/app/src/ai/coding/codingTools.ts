@@ -1,4 +1,5 @@
 import { applyDiff, applyPatchTool, shellTool, tool, type ApplyPatchOperation, type Editor, type Shell, type ShellAction, type ShellResult } from '@openai/agents';
+import sharp, { type OutputInfo } from 'sharp';
 import { z } from 'zod';
 import type { AgentTool } from '../contracts/Agent';
 import type { CodingWorkspace } from './CodingWorkspace';
@@ -21,9 +22,15 @@ const planStep = z.object({
 	status: z.enum(['pending', 'in_progress', 'completed']),
 });
 
+/** Largest image file `view_image` reads. */
+const MAX_IMAGE_BYTES = 20_000_000;
+
+/** Longest side of the picture the model sees; providers scale larger images down to about this anyway. */
+const VIEW_IMAGE_SIDE = 2048;
+
 /**
  * The tools coding models are trained on: the Responses API's native `shell` and
- * `apply_patch`, and Codex's `update_plan`, all working through `workspace`.
+ * `apply_patch`, Codex's `update_plan` and `view_image`, all working through `workspace`.
  */
 export function codingTools(workspace: CodingWorkspace, options: CodingToolOptions = {}): AgentTool[] {
 	return [
@@ -39,6 +46,40 @@ export function codingTools(workspace: CodingWorkspace, options: CodingToolOptio
 			/** The plan is shown from the call itself; the model only needs an acknowledgement. */
 			execute: async () => 'Plan updated',
 		}), { title: 'Update plan', description: 'Show the steps of the current task.' }),
+		Object.assign(tool({
+			name: 'view_image',
+			description: 'Shows you an image file from the workspace, such as a screenshot of the app you are building, so you can check how it looks. Give a path relative to the workspace root or an absolute path. PNG, JPEG, WebP and GIF work. Images larger than 2048 pixels on a side are scaled down, so take viewport-sized screenshots rather than very tall full-page ones.',
+			parameters: z.object({ path: z.string().min(1).max(1_000).describe('Image file path.') }),
+			execute: async ({ path }) => viewImage(workspace, path),
+		}), { title: 'View image', description: 'Look at an image, such as a screenshot.' }),
+	];
+}
+
+/**
+ * Reads an image for the model as WebP no larger than {@link VIEW_IMAGE_SIDE}. The first part
+ * is JSON naming the image: that is what the conversation keeps, so replayed history never
+ * carries image data and the model sees each picture only in the turn that viewed it.
+ *
+ * @param workspace - Where the image is.
+ * @param path - Image path from the model.
+ * @returns The image's description and picture, or an error the model can act on.
+ */
+async function viewImage(workspace: CodingWorkspace, path: string) {
+	const bytes = await workspace.readImage(path.trim(), MAX_IMAGE_BYTES);
+	if (!bytes) return { status: 'error', message: `${path} does not exist.` };
+	let picture: { data: Buffer; info: OutputInfo };
+	try {
+		picture = await sharp(bytes, { limitInputPixels: 40_000_000, animated: false })
+			.resize({ width: VIEW_IMAGE_SIDE, height: VIEW_IMAGE_SIDE, fit: 'inside', withoutEnlargement: true })
+			.webp({ quality: 82 })
+			.toBuffer({ resolveWithObject: true });
+	} catch (error) {
+		return { status: 'error', message: `${path} could not be read as an image: ${error instanceof Error ? error.message : String(error)}` };
+	}
+	const note = { status: 'success', path, width: picture.info.width, height: picture.info.height, note: 'The picture was shown in the turn that viewed it and is not kept in the conversation.' };
+	return [
+		{ type: 'text' as const, text: JSON.stringify(note) },
+		{ type: 'image' as const, image: { data: picture.data.toString('base64'), mediaType: 'image/webp' }, detail: 'high' as const },
 	];
 }
 
