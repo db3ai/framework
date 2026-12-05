@@ -5,6 +5,11 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- AI: coding agents can look at images. `codingTools()` adds `view_image`, which scales an
+	image to fit 2048px and shows it to the model as WebP in that turn; the saved result is a
+	JSON note, so history never carries image data. `CodingWorkspace` gains
+	`readImage(path, maxBytes)` (relative or absolute path). `CODING_AGENT_INSTRUCTIONS` adds a
+	"Visual work" section: screenshot desktop and phone, review, fix, look again.
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
 	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
 	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).

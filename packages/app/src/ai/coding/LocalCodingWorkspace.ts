@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import type { CodingCommandResult, CodingWorkspace } from './CodingWorkspace';
 
 /** A folder on this machine. Commands run unsandboxed, so use it only for trusted work. */
@@ -56,4 +56,13 @@ export class LocalCodingWorkspace implements CodingWorkspace {
 
 	/** Deletes a file. */
 	async deleteFile(path: string): Promise<void> { await rm(join(this.root, path)); }
+
+	/** Reads an image from the folder or an absolute path, refusing one over `maxBytes`. */
+	async readImage(path: string, maxBytes: number): Promise<Uint8Array | null> {
+		const target = resolve(this.root, path);
+		try {
+			if ((await stat(target)).size > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes.`);
+			return await readFile(target);
+		} catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+	}
 }
