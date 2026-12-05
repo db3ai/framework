@@ -5,3 +5,4 @@ export { NotificationPreferences, NOTIFICATION_LEVELS } from './NotificationPref
 export { NotificationFollowUpJob, type NotificationFollowUp } from './NotificationFollowUpJob';
 export { NotificationDeliveryRecord } from './NotificationDeliveryRecord';
 export { mailChannel, pushChannel } from './channels';
+export { pruneNotificationDeliveries } from './pruneNotificationDeliveries';

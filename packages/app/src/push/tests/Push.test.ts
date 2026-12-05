@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@db3.ai/app';
 import { UserIdentity } from '@db3.ai/app/auth';
 import { InAppRecord } from '@db3.ai/app/in-app';
-import { NotificationFollowUpJob, NotificationDeliveryRecord } from '@db3.ai/app/notifications';
+import { QueuedJob } from '@db3.ai/app/queue';
+import { NotificationFollowUpJob, NotificationDeliveryRecord, NotificationPreference } from '@db3.ai/app/notifications';
 import { PushSubscriptionRecord } from '@db3.ai/app/push';
 import { Security } from '@db3.ai/app/security';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
@@ -44,7 +45,7 @@ beforeEach(async () => {
 	fetch.mockReset();
 	database = await createGeneratedTestDatabase('push');
 	application = new App({ db: database.db, url: { baseUrl: 'https://app.example.test' }, config: { security: { key: Security.generateKey() } } });
-	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord, NotificationDeliveryRecord);
+	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord, NotificationDeliveryRecord, NotificationPreference, QueuedJob);
 });
 
 afterEach(async () => {
@@ -94,34 +95,29 @@ describe('web push', () => {
 		expect(await application.push.unsubscribe('user-2', keys.subscription.endpoint)).toBe(true);
 	});
 
-	it('sends a held follow-up only while its in-app item is unread', async () => {
+	it('sends a held push only while its in-app item is unread, once, and logs it', async () => {
 		const user = UserIdentity.create({ name: 'Ann', email: 'ann@example.test' });
 		await user.save();
 		const keys = browserKeys();
 		await application.push.subscribe(String(user.id), keys.subscription);
-		const [item] = await application.inApp.send(String(user.id), { title: 'Done', body: 'Finished.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
 		fetch.mockResolvedValue(new Response(null, { status: 201 }));
-		const followUp = { userId: String(user.id), inAppId: item!.id, channel: 'push', message: { message: { title: 'Done', body: 'Finished.' }, options: {} } };
-		await new NotificationFollowUpJob(followUp).handle();
+		const notification = (key: string) => ({ type: 'chat.finished', key: () => key, subject: () => 'chat:1', via: () => ['inApp', 'push'] as const, toInApp: () => ({ title: 'Done', body: 'Finished.' }), toPush: () => ({ title: 'Done', body: 'Finished.' }) });
+		const held = async (key: string) => {
+			await application.notifications.send(user, notification(key));
+			const [row] = await application.notifications.deliveries({ key });
+			return new NotificationFollowUpJob({ deliveryId: row!.id, message: { message: { title: 'Done', body: 'Finished.' }, options: {} } });
+		};
+		const first = await held('one');
+		await first.handle();
+		await first.handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
-		// A repeated follow-up (a retried send queues it again) finds the push claimed.
-		await new NotificationFollowUpJob(followUp).handle();
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect((await application.notifications.deliveries({ key: 'one' }))[0]).toMatchObject({ channel: 'push', address: String(user.id), status: 'sent', sentAt: expect.any(Date) });
 
-		// A failed send gives its claim back, so the job's retry sends, once.
-		const [second] = await application.inApp.send(String(user.id), { title: 'Again', body: 'Finished again.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
-		const mail = vi.spyOn(application.mail, 'send').mockRejectedValueOnce(new Error('mail provider down')).mockResolvedValue(undefined as never);
-		const retried = { userId: String(user.id), inAppId: second!.id, channel: 'mail', message: { to: 'ann@example.test', subject: 'Done', text: 'Finished again.' } };
-		await expect(new NotificationFollowUpJob(retried).handle()).rejects.toThrow('mail provider down');
-		await new NotificationFollowUpJob(retried).handle();
-		await new NotificationFollowUpJob(retried).handle();
-		expect(mail).toHaveBeenCalledTimes(2);
-		mail.mockRestore();
-
-		// Once read, a held follow-up sends nothing.
-		const [third] = await application.inApp.send(String(user.id), { title: 'Third', body: 'Finished a third time.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
+		// Once read, a held push sends nothing and is logged as skipped.
+		const second = await held('two');
 		await application.auth.runWithUser(user, () => application.inApp.readSubject('chat:1', { type: 'account' }));
-		await new NotificationFollowUpJob({ ...followUp, inAppId: third!.id }).handle();
+		await second.handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
+		expect((await application.notifications.deliveries({ key: 'two' }))[0]).toMatchObject({ status: 'skipped' });
 	});
 });

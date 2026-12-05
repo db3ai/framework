@@ -59,15 +59,16 @@ like Laravel's `Notification::extend`:
 
 ```ts
 app().notifications.extend('slack', {
-	// Laravel's routeNotificationFor: can this channel reach the user?
-	reachable: user => Boolean(user.slackUserId),
+	// Laravel's routeNotificationFor: where this channel reaches the user, or null.
+	route: user => user.slackUserId ?? null,
 	// The notification's message for this channel; plain JSON so a held send can wait in a job.
 	render: (notification, user) => (notification as SlackNotification).toSlack(user),
-	send: (userId, message) => slack.postMessage(userId, message),
+	// Sends to the routed address; a result with an id is logged as the provider reference.
+	send: (slackUserId, message) => slack.postMessage(slackUserId, message),
 });
 ```
 
-`mail` reaches users with an email address and `push` users with a saved device
+`mail` routes to the user's email address and `push` to users with a saved device
 ([web push](../push/README.md)). `toPush()` returns `{ title, body, href, tag, urgency }`.
 
 ## Which channels go out
@@ -85,7 +86,7 @@ For each user, `via()` is narrowed in this order:
    }
    ```
 
-2. **Reach.** Each driver's `reachable(user)`.
+2. **Reach.** Each driver's `route(user)` returns an address, or null.
 3. **The user's level**, saved in `notification_preferences` (install
    `NotificationPreference`): `everything` (default), `important` (other channels
    only when `important()` returns true) or `inApp`. Read and change it with
@@ -105,6 +106,27 @@ The job claims the channel for the item in `notification_deliveries` (install
 fails, so a retried `send()` with the same `key()` sends only what is missing,
 never twice. Without an in-app item, channels send directly. `send()` returns, per
 user, the in-app acceptance and `channels`: each driver's result, or `held`.
+
+## Delivery log
+
+Every send outside the in-app inbox is a row in `notification_deliveries` (install
+`NotificationDeliveryRecord`): user, type, key, channel, the address it went to,
+status (`held`, `sending`, `sent`, `failed`, `skipped` when the item was read first),
+the provider's message id and any error. The rendered content is kept only for types
+you list, because it holds personal data:
+
+```ts
+notifications: { log: { content: ['account.security', 'key-information'] } }
+```
+
+```ts
+// What went where, newest first (at most 100).
+await app().notifications.deliveries({ userId, type: 'key-information' });
+// [{ channel: 'mail', address: 'ann@example.com', status: 'sent', reference: 're_123', content: { subject, text }, sentAt, … }]
+```
+
+Rows are kept until you prune them: schedule `pruneNotificationDeliveries(days)` like
+`pruneJobRuns`. Held rows still waiting are never pruned.
 
 ## Error reporting
 

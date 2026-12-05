@@ -13,18 +13,22 @@ export type NotificationChannel = 'inApp' | 'mail' | 'push' | (string & {});
  * `app().notifications.extend(name, driver)`; notifications pick it in `via()`.
  */
 export interface NotificationChannelDriver<TUser extends NotificationUser = NotificationUser, TMessage = unknown> {
-	/** Whether the channel can reach this user, such as an address or a saved device (Laravel's `routeNotificationFor`). */
-	reachable(user: TUser): boolean | Promise<boolean>;
+	/**
+	 * Where this channel reaches the user, such as an email address, a Slack user or a
+	 * phone number, or null when it can't (Laravel's `routeNotificationFor`). It is
+	 * recorded with each delivery.
+	 */
+	route(user: TUser): string | null | Promise<string | null>;
 	/** The notification's message for this channel, such as `notification.toSlack(user)`. Plain JSON, so a held send can wait in a queue job. */
 	render(notification: Notification<TUser>, user: TUser): TMessage;
-	/** Sends one rendered message to the user; the result is reported in the delivery. */
-	send(userId: string, message: TMessage): Promise<unknown>;
+	/** Sends one rendered message to the routed address. A result with an `id` is recorded as the provider reference. */
+	send(address: string, message: TMessage): Promise<unknown>;
 }
 
 /**
  * Which channels the app delivers on, from app options or `notifications` config. A
  * notification's `via()` is narrowed to these, then to the channels that can reach the
- * user (each channel driver's `reachable`), then by the user's level. The in-app inbox
+ * user (each channel driver's `route`), then by the user's level. The in-app inbox
  * is the channel with read state; every other channel waits on it.
  */
 export interface NotificationOptions {
@@ -32,6 +36,14 @@ export interface NotificationOptions {
 	channels?: readonly NotificationChannel[];
 	/** Channels per notification type, such as `{ 'ai.conversation': ['inApp'] }`; wins over `channels`. */
 	types?: Readonly<Record<string, readonly NotificationChannel[]>>;
+	/** What the delivery log keeps. Every send outside the in-app inbox is logged with its address and status. */
+	log?: NotificationLogOptions;
+}
+
+/** What `notification_deliveries` keeps besides address and status. */
+export interface NotificationLogOptions {
+	/** Notification types whose rendered content is kept too, such as `['account.security']`. Content holds personal data, so it is opt-in. */
+	content?: readonly string[];
 }
 
 /**

@@ -6,15 +6,18 @@ Pure, App and Create use one lockstep version and one release entry.
 ## [Unreleased]
 
 - Notifications (breaking): channels work like Laravel's. Every channel but the in-app
-	inbox is a driver (`reachable`, `render`, `send`); `mail` and `push` are built in and apps
+	inbox is a driver (`route`, `render`, `send`; `route(user)` returns the address like
+	Laravel's `routeNotificationFor`); `mail` and `push` are built in and apps
 	add their own with `app().notifications.extend(name, driver)`, such as Slack or SMS.
 	App options or config choose channels: `notifications.channels` and per-type
 	`notifications.types`. A channel goes out only when it reaches the user (mail needs an
-	address, push a saved device). Held sends wait on the in-app item for any channel,
-	claimed once in the new `notification_deliveries` table (`NotificationDeliveryRecord`);
+	address, push a saved device). Held sends wait on the in-app item for any channel.
+	New delivery log `notification_deliveries` (`NotificationDeliveryRecord`): every send
+	outside the inbox with address, status, provider id and error, content for types in
+	`notifications.log.content`; `notifications.deliveries()` reads it and
+	`pruneNotificationDeliveries(days)` prunes it. It is also the claim for held sends;
 	`in_app_messages.pushed_at` and `mailed_at` are removed. `send()` returns
-	`{ userId, inApp, channels }`. `NotificationFollowUp` is `{ userId, inAppId, channel,
-	message }`. `ai.streaming.attention.channels` is removed: use
+	`{ userId, inApp, channels }`. `NotificationFollowUp` is `{ deliveryId, message }`. `ai.streaming.attention.channels` is removed: use
 	`notifications.types['ai.conversation']`.
 - AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
 	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).

@@ -1,4 +1,3 @@
-import { ulid } from '@db3.ai/pure/ulid';
 import type { UserIdentity, UserIdentityModel } from '../auth';
 import type { InApp } from '../in-app';
 import type { Mail } from '../mail';
@@ -71,10 +70,10 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	}
 
 	/**
-	 * Delivers selected channels for one canonical user. With an in-app item, every other
-	 * channel goes through a follow-up job that claims that channel for the item, so a
-	 * retry whose earlier attempt failed part way still sends what is missing, never twice,
-	 * and nothing once the item is read.
+	 * Delivers selected channels for one canonical user and logs each send outside the
+	 * inbox. With an in-app item, every other channel waits in a follow-up job and goes
+	 * out only while the item is unread; its log row is the claim, so a retry whose
+	 * earlier attempt failed part way sends only what is missing, never twice.
 	 */
 	async #deliver(user: TUser, notification: notifications.Notification<TUser>): Promise<notifications.NotificationDelivery> {
 		const userId = String(user.id);
@@ -83,32 +82,82 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 		for (const channel of channels) if (channel !== 'inApp') this.channel(channel);
 		const configured = this.options.types?.[notification.type] ?? this.options.channels;
 		if (configured) channels = channels.filter(channel => configured.includes(channel));
-		const reachable = await Promise.all(channels.map(channel => channel === 'inApp' || this.channel(channel).reachable(user)));
-		channels = channels.filter((_channel, index) => reachable[index]);
+		const routes = new Map<string, string>();
+		for (const channel of channels) {
+			if (channel === 'inApp') continue;
+			const address = await this.channel(channel).route(user);
+			if (address) routes.set(channel, address);
+		}
+		channels = channels.filter(channel => channel === 'inApp' || routes.has(channel));
 		if (channels.some(channel => channel !== 'inApp')) {
 			const level = await this.level(userId);
 			if (level === 'inApp' || level === 'important' && !notification.important?.(user)) channels = channels.filter(channel => channel === 'inApp');
 		}
 		if (!channels.length) return result;
+		const key = notification.key?.(user);
 
 		if (channels.includes('inApp')) {
 			if (!notification.toInApp) throw new Error(`Notification "${notification.type}" selected inApp without a toInApp() renderer.`);
 			const scope = notification.scope?.(user) ?? { type: 'account' as const };
-			const key = notification.key?.(user);
 			const subject = notification.subject?.(user);
 			[result.inApp] = await this.services.inApp().send(userId, notification.toInApp(user), { scope, type: notification.type, ...key === undefined ? {} : { key }, ...subject ? { subject } : {} });
 		}
+		const keepsContent = this.options.log?.content?.includes(notification.type) ?? false;
 		for (const channel of channels) {
 			if (channel === 'inApp') continue;
-			const driver = this.channel(channel);
-			const message = driver.render(notification, user);
-			if (!result.inApp) { result.channels[channel] = await driver.send(userId, message); continue; }
+			const message = this.channel(channel).render(notification, user);
+			const entry = { userId, type: notification.type, key: key ?? null, channel, address: routes.get(channel)!, content: keepsContent ? message : null };
+			if (!result.inApp) {
+				const record = await NotificationDeliveryRecord.create({ ...entry, status: 'sending' }).save();
+				result.channels[channel] = await this.#send(record, message);
+				continue;
+			}
+			const inAppId = result.inApp.id;
+			const record = await NotificationDeliveryRecord.where({ inAppId, channel }).first() ?? await NotificationDeliveryRecord.create({ ...entry, inAppId, status: 'held' }).save();
 			const seconds = Math.max(0, Math.trunc(notification.holdUntilUnread?.(channel, user) ?? 0));
-			await this.services.queue().dispatch(new NotificationFollowUpJob({ userId, inAppId: result.inApp.id, channel, message }), seconds ? { delaySeconds: seconds } : {});
+			await this.services.queue().dispatch(new NotificationFollowUpJob({ deliveryId: record.id, message }), seconds ? { delaySeconds: seconds } : {});
 			result.channels[channel] = 'held';
 		}
 
 		return result;
+	}
+
+	/**
+	 * Sends a held message if its in-app item is still unread and nobody sent it yet;
+	 * otherwise records it as skipped or leaves it. For `NotificationFollowUpJob`.
+	 */
+	async sendHeld(deliveryId: string, message: unknown): Promise<void> {
+		const record = await NotificationDeliveryRecord.find(deliveryId);
+		if (!record?.inAppId) return;
+		if (!await this.services.inApp().isUnread(record.inAppId)) {
+			await NotificationDeliveryRecord.where('id', deliveryId).where('status', 'held').patch({ status: 'skipped' });
+			return;
+		}
+		if (await NotificationDeliveryRecord.where('id', deliveryId).where('status', 'held').patch({ status: 'sending' }) !== 1) return;
+		await this.#send(record, message);
+	}
+
+	/** Sends through the channel and records the outcome; a failed held send goes back to held so the job's retry sends. */
+	async #send(record: NotificationDeliveryRecord, message: unknown): Promise<unknown> {
+		try {
+			const sent = await this.channel(record.channel).send(record.address, message);
+			const id = (sent as { id?: unknown } | null)?.id;
+			await NotificationDeliveryRecord.where('id', record.id).patch({ status: 'sent', sentAt: new Date(), reference: typeof id === 'string' ? id.slice(0, 255) : null, error: null });
+			return sent;
+		} catch (error) {
+			await NotificationDeliveryRecord.where('id', record.id).patch({ status: record.inAppId ? 'held' : 'failed', error: (error instanceof Error ? error.message : String(error)).slice(0, 1000) });
+			throw error;
+		}
+	}
+
+	/** What was sent where, newest first: for a user, a notification type and/or its key. At most 100. */
+	async deliveries(filter: { userId?: string; type?: string; key?: string }): Promise<notifications.NotificationDeliveryEntry[]> {
+		let query = NotificationDeliveryRecord.query();
+		if (filter.userId) query = query.where('userId', filter.userId);
+		if (filter.type) query = query.where('type', filter.type);
+		if (filter.key) query = query.where('key', filter.key);
+		const rows = await query.orderBy('id', 'desc').limit(100).all();
+		return rows.map(row => ({ id: row.id, userId: row.userId, type: row.type, key: row.key, channel: row.channel, address: row.address, content: row.content ?? null, status: row.status, reference: row.reference, error: row.error, inAppId: row.inAppId, sentAt: row.sentAt, createdAt: row.createdAt }));
 	}
 
 	/** Adds a channel, such as Slack or SMS; notifications then pick it by name in `via()`. */
@@ -122,23 +171,6 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 		const driver = this.#drivers.get(name);
 		if (!driver) throw new Error(`Notification channel "${name}" is not registered.`);
 		return driver;
-	}
-
-	/**
-	 * Claims one channel's send about an in-app item while the item is unread. A retry
-	 * or duplicate job finds it claimed and sends nothing.
-	 *
-	 * @returns Whether this caller won the claim and should send.
-	 */
-	async claim(inAppId: string, channel: notifications.NotificationChannel): Promise<boolean> {
-		if (!await this.services.inApp().isUnread(inAppId)) return false;
-		await NotificationDeliveryRecord.getDb()(NotificationDeliveryRecord.table).insert({ id: ulid(), in_app_id: inAppId, channel, sent_at: null, created_at: new Date() }).onConflict(['in_app_id', 'channel']).ignore();
-		return await NotificationDeliveryRecord.where({ inAppId, channel }).whereNull('sentAt').patch({ sentAt: new Date() }) === 1;
-	}
-
-	/** Gives back a claim whose send failed, so the next attempt sends. */
-	async release(inAppId: string, channel: notifications.NotificationChannel): Promise<void> {
-		await NotificationDeliveryRecord.where({ inAppId, channel }).patch({ sentAt: null });
 	}
 
 	/**

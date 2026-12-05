@@ -5,28 +5,28 @@ import type { Push } from '../push';
 import type { PushMessage, PushSendOptions } from '../push/contracts';
 import type { NotificationChannelDriver } from './contracts';
 
-/** Email through `app().mail`; reaches users with an address and renders `toMail()`. */
+/** Email through `app().mail`; routes to the user's email address and renders `toMail()`. */
 export function mailChannel(mail: () => Mail): NotificationChannelDriver<UserIdentity, MailMessage> {
 	return {
-		reachable: user => Boolean(user.email),
+		route: user => user.email || null,
 		render(notification, user) {
 			if (!notification.toMail) throw new Error(`Notification "${notification.type}" selected mail without a toMail() renderer.`);
 			return withDeliveryKey(notification.toMail(user), notification.type, notification.key?.(user), String(user.id));
 		},
-		send: (_userId, message) => mail().send(message),
+		send: (_address, message) => mail().send(message),
 	};
 }
 
-/** Web push through `app().push`; reaches users with a saved device and renders `toPush()`. */
+/** Web push through `app().push`; routes to users with a saved device and renders `toPush()`. */
 export function pushChannel(push: () => Push): NotificationChannelDriver<UserIdentity, { message: PushMessage; options: PushSendOptions }> {
 	return {
-		reachable: user => push().hasDevices(String(user.id)),
+		route: async user => await push().hasDevices(String(user.id)) ? String(user.id) : null,
 		render(notification, user) {
 			if (!notification.toPush) throw new Error(`Notification "${notification.type}" selected push without a toPush() renderer.`);
 			const { ttlSeconds, urgency, ...message } = notification.toPush(user);
 			return { message, options: { ...ttlSeconds === undefined ? {} : { ttlSeconds }, ...urgency ? { urgency } : {} } };
 		},
-		send: (userId, { message, options }) => push().send(userId, message, options),
+		send: async (userId, { message, options }) => ({ devices: await push().send(userId, message, options) }),
 	};
 }
 

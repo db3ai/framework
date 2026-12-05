@@ -1,7 +1,21 @@
 import { UserIdentity, type UserIdentityModel } from '../../auth';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@db3.ai/app/server';
+import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { Notifications } from '../Notifications';
+import { NotificationDeliveryRecord } from '../NotificationDeliveryRecord';
+import { pruneNotificationDeliveries } from '../pruneNotificationDeliveries';
 import type { Notification, NotificationLevel, NotificationOptions } from '../contracts';
+
+let database: GeneratedTestDatabase;
+let application: App;
+beforeAll(async () => {
+	database = await createGeneratedTestDatabase('notifications');
+	application = new App({ db: database.db });
+	await application.db.install(NotificationDeliveryRecord);
+});
+afterAll(async () => { try { await application?.close(); } finally { await database?.destroy(); } });
+beforeEach(async () => { await NotificationDeliveryRecord.query().delete(); });
 
 class TestUser extends UserIdentity {}
 
@@ -25,7 +39,8 @@ function notification(): Notification<TestUser> {
 /** Creates a coordinator with isolated channel and identity doubles. */
 function service(users: TestUser[] = [user()], level: NotificationLevel = 'everything', status: 'created' | 'existing' = 'created', options: NotificationOptions = {}, devices = true) {
 	const calls: string[] = [];
-	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `message-${userId}`, status }]; }) };
+	let unread = true;
+	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `M${userId.slice(1)}`, status }]; }), isUnread: vi.fn(async () => unread) };
 	const mail = { send: vi.fn(async () => { calls.push('mail'); return { id: 'mail-1', transport: 'test', accepted: ['owner@example.test'], rejected: [] }; }) };
 	const push = { send: vi.fn(async () => { calls.push('push'); return 2; }), hasDevices: vi.fn(async () => devices) };
 	const queue = { dispatch: vi.fn(async (job: { data: unknown }, options: unknown) => { calls.push('held'); held.push({ data: job.data, options }); return 1; }) };
@@ -35,7 +50,7 @@ function service(users: TestUser[] = [user()], level: NotificationLevel = 'every
 	const identityModel = { find: vi.fn(async (id: string) => byId.get(id) ?? null) } as unknown as UserIdentityModel<TestUser>;
 	const notifications = new Notifications({ inApp: () => inApp as never, mail: () => mail as never, push: () => push as never, queue: () => queue as never, preferences: () => preferences }, identityModel, options);
 
-	return { calls, inApp, mail, push, queue, held, preferences, identityModel, notifications };
+	return { calls, inApp, mail, push, queue, held, preferences, identityModel, notifications, read: () => { unread = false; } };
 }
 
 /** A notification on every channel that holds push and mail until the item stays unread. */
@@ -65,7 +80,8 @@ describe('Notifications', () => {
 			key: 'report-1',
 		});
 		// With an in-app item, email goes through a follow-up that claims it on the item, at once here.
-		expect(runtime.held).toEqual([{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'mail', message: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
+		expect(runtime.held).toEqual([{ data: { deliveryId: expect.any(String), message: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
+		expect(await runtime.notifications.deliveries({ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' })).toEqual([expect.objectContaining({ type: 'report.ready', key: 'report-1', channel: 'mail', address: '01arz3ndektsv4rrffq69g5fav@example.test', status: 'held', content: null, inAppId: 'M1ARZ3NDEKTSV4RRFFQ69G5FAV' })]);
 		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, channels: { mail: 'held' } }]);
 	});
 
@@ -107,8 +123,8 @@ describe('Notifications', () => {
 		expect(runtime.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
 		expect(runtime.inApp.send).toHaveBeenCalledWith('01ARZ3NDEKTSV4RRFFQ69G5FAV', expect.anything(), expect.objectContaining({ subject: 'chat:1' }));
 		expect(runtime.held).toEqual([
-			{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'push', message: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }, options: { delaySeconds: 15 } },
-			{ data: expect.objectContaining({ inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'mail', message: expect.objectContaining({ subject: 'Ready' }) }), options: { delaySeconds: 600 } },
+			{ data: { deliveryId: expect.any(String), message: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }, options: { delaySeconds: 15 } },
+			{ data: { deliveryId: expect.any(String), message: expect.objectContaining({ subject: 'Ready' }) }, options: { delaySeconds: 600 } },
 		]);
 		expect(delivery).toMatchObject({ channels: { push: 'held', mail: 'held' } });
 	});
@@ -128,7 +144,7 @@ describe('Notifications', () => {
 	it('sends at once without an in-app item, and queues a retried occurrence follow-ups again for the item to dedupe', async () => {
 		const runtime = service();
 		const direct = { ...loud(false), via: () => ['push', 'mail'] as const };
-		expect((await runtime.notifications.send(user(), direct))[0]).toMatchObject({ inApp: null, channels: { push: 2, mail: { id: 'mail-1' } } });
+		expect((await runtime.notifications.send(user(), direct))[0]).toMatchObject({ inApp: null, channels: { push: { devices: 2 }, mail: { id: 'mail-1' } } });
 
 		// A retry after a failure part way: the item exists, so its follow-ups queue again and each channel's claim sends once.
 		const retry = service([user()], 'everything', 'existing');
@@ -156,14 +172,45 @@ describe('Notifications', () => {
 
 	it('takes app channels such as Slack like the built-in ones: config, reach, render, hold', async () => {
 		const runtime = service();
-		const slack = { reachable: vi.fn((resolved: TestUser) => resolved.name === 'Owner'), render: vi.fn(() => ({ text: 'Chat finished' })), send: vi.fn(async () => 'ok') };
+		const slack = { route: vi.fn((resolved: TestUser) => resolved.name === 'Owner' ? 'U123' : null), render: vi.fn(() => ({ text: 'Chat finished' })), send: vi.fn(async () => ({ id: 'slack-ts-1' })) };
 		runtime.notifications.extend('slack', slack);
 		await expect(runtime.notifications.send(user(), { ...notification(), via: () => ['sms'] })).rejects.toThrow('"sms" is not registered');
 		const [held] = await runtime.notifications.send(user(), { ...notification(), via: () => ['inApp', 'slack'] });
 		expect(held).toMatchObject({ channels: { slack: 'held' } });
-		expect(runtime.held.at(-1)).toEqual({ data: expect.objectContaining({ channel: 'slack', message: { text: 'Chat finished' } }), options: {} });
+		expect(runtime.held.at(-1)).toEqual({ data: { deliveryId: expect.any(String), message: { text: 'Chat finished' } }, options: {} });
 		const [direct] = await runtime.notifications.send(user(), { ...notification(), via: () => ['slack'] });
-		expect(direct).toMatchObject({ inApp: null, channels: { slack: 'ok' } });
+		expect(direct).toMatchObject({ inApp: null, channels: { slack: { id: 'slack-ts-1' } } });
+		expect(slack.send).toHaveBeenCalledWith('U123', { text: 'Chat finished' });
+		expect((await runtime.notifications.deliveries({ type: 'report.ready' }))[0]).toMatchObject({ channel: 'slack', address: 'U123', status: 'sent', reference: 'slack-ts-1' });
 		expect(() => runtime.notifications.extend('inApp', slack)).toThrow('not a channel driver');
+	});
+
+	it('logs what went where, keeps content only for listed types, sends a held message once and skips it once read', async () => {
+		const runtime = service([user()], 'everything', 'created', { log: { content: ['chat.finished'] } });
+		await runtime.notifications.send(user(), loud(true));
+		const [push, mail] = runtime.held.map(item => item.data as { deliveryId: string; message: unknown });
+		expect(await runtime.notifications.deliveries({ type: 'chat.finished' })).toEqual(expect.arrayContaining([
+			expect.objectContaining({ channel: 'push', address: '01ARZ3NDEKTSV4RRFFQ69G5FAV', status: 'held', content: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }),
+			expect.objectContaining({ channel: 'mail', status: 'held', content: expect.objectContaining({ subject: 'Ready' }) }),
+		]));
+
+		// A retried send finds the rows and queues them again; each still sends once.
+		await runtime.notifications.send(user(), loud(true));
+		expect(await NotificationDeliveryRecord.query().count()).toBe(2);
+		await runtime.notifications.sendHeld(push!.deliveryId, push!.message);
+		await runtime.notifications.sendHeld(push!.deliveryId, push!.message);
+		expect(runtime.push.send).toHaveBeenCalledTimes(1);
+		expect(await NotificationDeliveryRecord.findOrFail(push!.deliveryId)).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
+
+		// A failed send goes back to held with its error, so the job's retry sends.
+		runtime.mail.send.mockRejectedValueOnce(new Error('mail provider down'));
+		await expect(runtime.notifications.sendHeld(mail!.deliveryId, mail!.message)).rejects.toThrow('mail provider down');
+		expect(await NotificationDeliveryRecord.findOrFail(mail!.deliveryId)).toMatchObject({ status: 'held', error: 'mail provider down' });
+		runtime.read();
+		await runtime.notifications.sendHeld(mail!.deliveryId, mail!.message);
+		expect(await NotificationDeliveryRecord.findOrFail(mail!.deliveryId)).toMatchObject({ status: 'skipped' });
+		expect(runtime.mail.send).toHaveBeenCalledTimes(1);
+
+		expect(await pruneNotificationDeliveries(1, new Date(Date.now() + 2 * 86_400_000))).toBe(2);
 	});
 });
