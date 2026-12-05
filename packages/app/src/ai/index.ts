@@ -23,6 +23,7 @@ export * from './contracts/Agent';
 export * from './AgentRunJob';
 export * from './registry';
 export * from './toolHelpers';
+export { appAgentTools } from './appAgentTools';
 export * from './coding';
 export * from './pastConversations';
 export * from './AiMemory';

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { App } from '@db3.ai/app/server';
 import { defineSubApp, AppRouteError, appOpenApi, appReference, appTools, type SubAppDefinition } from '@db3.ai/app/apps';
 import { registerAppMcp, registerAppRoutes } from '@db3.ai/app/apps/fastify';
+import { appAgentTools } from '@db3.ai/app/ai';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 /** A notes app with described routes: a read, a change and a delete, scoped to a team. */
@@ -136,5 +137,15 @@ describe('the MCP server', () => {
 		expect((await rpc('tools/list', undefined, { authorization: 'Bearer key', origin })).statusCode).toBe(200);
 		expect((await server.inject({ method: 'POST', url: '/mcp', headers: { authorization: 'Bearer key' }, payload: [] })).statusCode).toBe(400);
 		expect((await server.inject({ method: 'GET', url: '/mcp' })).statusCode).toBe(405);
+	});
+});
+
+describe('agent tools', () => {
+	it('run routes for the caller, with the parameters it fixes and refusals as text', async () => {
+		const tools = appAgentTools(application.apps, appTools(application.apps.routes(), { fixed: ['team'], risks: ['read', 'destructive'] }), { actor: { id: 'studio' }, params: { team: 't7' } });
+		expect(tools.map(tool => tool.name)).toEqual(['notes', 'delete_notes']);
+		const invoke = (name: string, args: object) => (tools.find(tool => tool.name === name) as unknown as { invoke(context: unknown, input: string): Promise<string> }).invoke({}, JSON.stringify(args));
+		expect(JSON.parse(await invoke('notes', { team: 'other', query: { limit: '2' } }))).toMatchObject({ team: 't7', limit: 2 });
+		expect(await invoke('delete_notes', { note: 'missing' })).toBe('No such note.');
 	});
 });
