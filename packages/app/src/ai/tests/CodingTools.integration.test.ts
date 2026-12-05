@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { App } from '@db3.ai/app/server';
-import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
+import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, readImageThroughShell, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 let database: GeneratedTestDatabase;
@@ -163,6 +163,18 @@ describe('Workspace paths', () => {
 });
 
 describe('Local coding workspace', () => {
+	it('reads an image through its shell, outside the folder and with quotes in the name, and refuses one too large', async () => {
+		const workspace = new LocalCodingWorkspace(root);
+		const outside = await mkdtemp(join(tmpdir(), 'db3-image-'));
+		try {
+			const png = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#fff' } }).png().toBuffer();
+			await writeFile(join(outside, "it's.png"), png);
+			expect(Buffer.from((await workspace.readImage(join(outside, "it's.png"), 20_000_000))!)).toEqual(png);
+			expect(await workspace.readImage('missing.png', 20_000_000)).toBeNull();
+			await expect(readImageThroughShell(workspace, join(outside, "it's.png"), 10)).rejects.toThrow('viewport-sized screenshot');
+		} finally { await rm(outside, { recursive: true, force: true }); }
+	});
+
 	it('stops a command at its time limit and reports a timeout', async () => {
 		const workspace = new LocalCodingWorkspace(root);
 		const [tool] = codingTools(workspace, { defaultTimeoutMs: 1_000 });

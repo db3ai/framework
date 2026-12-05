@@ -310,6 +310,8 @@ for visual work; append your workspace facts. A
 validated and patches applied by the framework. Its `readImage(path, maxBytes)`
 returns an image's bytes for `view_image`; the path may be absolute (a screenshot
 outside the source), which reads nothing `run` could not already read.
+`readImageThroughShell(workspace, path, maxBytes)` implements it with `run` and base64,
+so a workspace needs no binary file operation; keep `maxBytes` within 3/4 of its output limit.
 
 `view_image` lets the model look at a screenshot it took. The image is scaled to
 fit 2048px and sent as WebP in that turn only: the saved tool result is a JSON
