@@ -28,4 +28,12 @@ export interface CodingWorkspace {
 
 	/** Removes a file. */
 	deleteFile(path: string): Promise<void>;
+
+	/**
+	 * Reads an image's bytes for `view_image`, or null when it does not exist. The path is
+	 * relative to the workspace root or absolute, such as a screenshot outside the source;
+	 * reading is no wider than what `run` can already read. Refuse files over `maxBytes`.
+	 * `readImageThroughShell(this, path, maxBytes)` implements it with `run`.
+	 */
+	readImage(path: string, maxBytes: number): Promise<Uint8Array | null>;
 }
