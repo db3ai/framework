@@ -1,7 +1,6 @@
 import type { DocArticle } from '../docs';
-import { serviceExampleSources } from '../generated/service-examples';
+import { serviceExampleSources as examples } from '../generated/service-examples';
 
-const examples = serviceExampleSources as Readonly<Record<string, string>>;
 
 /** Guide to the shared browser pieces in @db3.ai/console: file previews, the storage browser and AI views. */
 export const consoleArticle: DocArticle = {
@@ -21,11 +20,11 @@ export const consoleArticle: DocArticle = {
 		{ id: 'testing', title: 'Test it', paragraphs: ['The console tests run with Vitest from the framework root: `npm test --workspace @db3.ai/console`. They cover view links, version labels, viewer matching, the zoom maths and the storage browser’s workflows without a browser. The samples on this page are files in `packages/console/src/examples/`, type-checked with the package by `npm run check --workspace @db3.ai/console`.'] },
 	],
 	codeSamples: [
-		{ id: 'preview', title: 'FilePage.vue', language: 'vue', code: examples.consoleFilePage ?? '' },
-		{ id: 'viewer', title: 'registerAppViewers.ts', language: 'typescript', code: examples.consoleRegisterViewers ?? '' },
-		{ id: 'viewer-component', title: 'AppConfigViewer.vue', language: 'vue', code: examples.consoleAppConfigViewer ?? '' },
-		{ id: 'storage', title: 'StoragePage.vue', language: 'vue', code: examples.consoleStoragePage ?? '' },
-		{ id: 'views', title: 'ChatViews.vue', language: 'vue', code: examples.consoleChatViews ?? '' },
+		{ id: 'preview', title: 'FilePage.vue', language: 'vue', code: examples.consoleFilePage },
+		{ id: 'viewer', title: 'registerAppViewers.ts', language: 'typescript', code: examples.consoleRegisterViewers },
+		{ id: 'viewer-component', title: 'AppConfigViewer.vue', language: 'vue', code: examples.consoleAppConfigViewer },
+		{ id: 'storage', title: 'StoragePage.vue', language: 'vue', code: examples.consoleStoragePage },
+		{ id: 'views', title: 'ChatViews.vue', language: 'vue', code: examples.consoleChatViews },
 	],
 	relatedIds: ['media', 'storage', 'ai-views'],
 	keywords: ['file preview viewer word excel pdf docx xlsx registerFileViewer sandbox storage browser upload download diagram mermaid zoom view link markdown console vue'],
