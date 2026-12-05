@@ -5,7 +5,7 @@ import type { NotificationLevel } from './contracts';
 export class NotificationPreference extends ActiveRecord {
 	static override table = 'notification_preferences';
 	static override requestFillable: string[] = [];
-	static override comment = 'Each user\'s choice of which notifications may reach them outside the app.';
+	static override comment = 'Which notifications may reach each user outside the app.';
 
 	/** Defines the owner and their chosen level. */
 	static override fields(field: FieldBuilder) {
