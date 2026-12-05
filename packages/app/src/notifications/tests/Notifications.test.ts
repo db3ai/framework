@@ -1,7 +1,7 @@
 import { UserIdentity, type UserIdentityModel } from '../../auth';
 import { describe, expect, it, vi } from 'vitest';
 import { Notifications } from '../Notifications';
-import type { Notification, NotificationLevel } from '../contracts';
+import type { Notification, NotificationLevel, NotificationOptions } from '../contracts';
 
 class TestUser extends UserIdentity {}
 
@@ -23,17 +23,17 @@ function notification(): Notification<TestUser> {
 }
 
 /** Creates a coordinator with isolated channel and identity doubles. */
-function service(users: TestUser[] = [user()], level: NotificationLevel = 'everything', status: 'created' | 'existing' = 'created') {
+function service(users: TestUser[] = [user()], level: NotificationLevel = 'everything', status: 'created' | 'existing' = 'created', options: NotificationOptions = {}, devices = true) {
 	const calls: string[] = [];
 	const inApp = { send: vi.fn(async (userId: string) => { calls.push(`inApp:${userId}`); return [{ userId, id: `message-${userId}`, status }]; }) };
 	const mail = { send: vi.fn(async () => { calls.push('mail'); return { id: 'mail-1', transport: 'test', accepted: ['owner@example.test'], rejected: [] }; }) };
-	const push = { send: vi.fn(async () => { calls.push('push'); return 2; }) };
+	const push = { send: vi.fn(async () => { calls.push('push'); return 2; }), hasDevices: vi.fn(async () => devices) };
 	const queue = { dispatch: vi.fn(async (job: { data: unknown }, options: unknown) => { calls.push('held'); held.push({ data: job.data, options }); return 1; }) };
 	const held: Array<{ data: unknown; options: unknown }> = [];
 	const preferences = { level: vi.fn(async () => level), setLevel: vi.fn(async (_id: string, next: NotificationLevel) => next) };
 	const byId = new Map(users.map(resolved => [String(resolved.id), resolved]));
 	const identityModel = { find: vi.fn(async (id: string) => byId.get(id) ?? null) } as unknown as UserIdentityModel<TestUser>;
-	const notifications = new Notifications({ inApp: () => inApp as never, mail: () => mail as never, push: () => push as never, queue: () => queue as never, preferences: () => preferences }, identityModel);
+	const notifications = new Notifications({ inApp: () => inApp as never, mail: () => mail as never, push: () => push as never, queue: () => queue as never, preferences: () => preferences }, identityModel, options);
 
 	return { calls, inApp, mail, push, queue, held, preferences, identityModel, notifications };
 }
@@ -134,5 +134,23 @@ describe('Notifications', () => {
 		const retry = service([user()], 'everything', 'existing');
 		expect((await retry.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: 'held', mail: 'held' });
 		expect(retry.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
+	});
+
+	it('delivers only on the channels the app configures, per type first, and only where they reach the user', async () => {
+		const chatsInApp = service([user()], 'everything', 'created', { channels: ['inApp', 'mail', 'push'], types: { 'chat.finished': ['inApp'] } });
+		await chatsInApp.notifications.send(user(), loud(true));
+		expect(chatsInApp.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+		await chatsInApp.notifications.send(user(), notification());
+		expect(chatsInApp.calls.slice(1)).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held']);
+
+		const noMail = service([user()], 'everything', 'created', { channels: ['inApp', 'push'] });
+		expect((await noMail.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: 'held', mail: null });
+
+		const noDevices = service([user()], 'everything', 'created', {}, false);
+		expect((await noDevices.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: null, mail: 'held' });
+		const noAddress = TestUser.create({ id: '01ARZ3NDEKTSV4RRFFQ69G5FAW', name: 'No address', email: null });
+		const unreachable = service([noAddress], 'everything', 'created', {}, false);
+		expect((await unreachable.notifications.send(noAddress, loud(false)))[0]).toMatchObject({ push: null, mail: null });
+		expect(unreachable.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAW']);
 	});
 });

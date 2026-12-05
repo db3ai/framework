@@ -6,6 +6,19 @@ import type { PushMessage, PushSendOptions } from '../../push/contracts';
 export type NotificationChannel = 'inApp' | 'mail' | 'push';
 
 /**
+ * Which channels the app delivers on, from app options or `notifications` config. A
+ * notification's `via()` is narrowed to these, then to the channels that can reach the
+ * user (mail needs an address, push a saved device), then by the user's level. The
+ * in-app inbox is the channel with read state; held push and email wait on it.
+ */
+export interface NotificationOptions {
+	/** Channels this app delivers on; omit for all of them. */
+	channels?: readonly NotificationChannel[];
+	/** Channels per notification type, such as `{ 'ai.conversation': ['inApp'] }`; wins over `channels`. */
+	types?: Readonly<Record<string, readonly NotificationChannel[]>>;
+}
+
+/**
  * How loudly a user wants to be told about things outside the app. `everything` lets
  * every push and email through, `important` only those a notification marks important
  * (urgent, or waiting on the user), `inApp` keeps everything in the app's inbox.

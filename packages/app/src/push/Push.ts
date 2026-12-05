@@ -40,6 +40,11 @@ export class Push {
 		return await PushSubscriptionRecord.where({ userId, endpointHash: hash(endpoint) }).delete() > 0;
 	}
 
+	/** Whether the user has saved at least one device. */
+	async hasDevices(userId: string): Promise<boolean> {
+		return Boolean(await PushSubscriptionRecord.where('userId', userId).first());
+	}
+
 	/** The user's devices, newest first. */
 	async devices(userId: string): Promise<push.PushDevice[]> {
 		return (await PushSubscriptionRecord.where('userId', userId).orderBy('createdAt', 'desc').limit(50).all()).map(device);

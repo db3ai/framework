@@ -26,10 +26,12 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	 *
 	 * @param services - In-app inbox, mail, push, queue and preference stores.
 	 * @param identityModel - Application identity model used to resolve ID recipients.
+	 * @param options - Channels the app delivers on, overall and per notification type.
 	 */
 	constructor(
 		private readonly services: NotificationServices,
 		private readonly identityModel: UserIdentityModel<TUser>,
+		private readonly options: notifications.NotificationOptions = {},
 	) {
 		const preferences = new NotificationPreferences();
 		this.#preferences = services.preferences ?? (() => preferences);
@@ -43,7 +45,8 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 
 	/**
 	 * Delivers one notification to one or more users through its `via()` channels,
-	 * filtered by each user's level.
+	 * narrowed to the app's configured channels, the ones that reach each user, and
+	 * each user's level.
 	 *
 	 * @param recipients - User model, ID, or an array mixing both forms.
 	 * @param notification - Application-owned routing and channel renderers.
@@ -72,6 +75,9 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 		const result: notifications.NotificationDelivery = { userId, inApp: null, mail: null, push: null };
 		let channels = [...new Set(notification.via(user))];
 		if (channels.some(channel => !['inApp', 'mail', 'push'].includes(channel))) throw new Error(`Notification "${notification.type}" selected an unsupported channel.`);
+		const configured = this.options.types?.[notification.type] ?? this.options.channels;
+		if (configured) channels = channels.filter(channel => configured.includes(channel));
+		channels = await this.#reachable(user, channels);
 		if (channels.some(channel => channel !== 'inApp')) {
 			const level = await this.level(userId);
 			if (level === 'inApp' || level === 'important' && !notification.important?.(user)) channels = channels.filter(channel => channel === 'inApp');
@@ -104,6 +110,13 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 		}
 
 		return result;
+	}
+
+	/** Keeps channels that can reach the user: mail needs an email address, push a saved device. */
+	async #reachable(user: TUser, channels: notifications.NotificationChannel[]): Promise<notifications.NotificationChannel[]> {
+		const email = (user as { email?: string | null }).email;
+		const devices = channels.includes('push') && await this.services.push().hasDevices(String(user.id));
+		return channels.filter(channel => channel === 'mail' ? Boolean(email) : channel === 'push' ? devices : true);
 	}
 
 	/** Queues a follow-up that sends only if the in-app item is still unread after `seconds`. */
