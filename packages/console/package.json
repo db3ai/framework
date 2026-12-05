@@ -11,7 +11,9 @@
 	},
 	"scripts": {
 		"check": "vue-tsc --noEmit -p tsconfig.json",
-		"test": "vitest run"
+		"test": "npm run build:frames && vitest run",
+		"build:frames": "node scripts/buildFrames.mjs",
+		"prepack": "npm run build:frames"
 	},
 	"dependencies": {
 		"@db3.ai/app": "0.1.0",
@@ -21,19 +23,23 @@
 		"marked": "18.2.0",
 		"mermaid": "12.3.0",
 		"pinia": "^3.0.4",
+		"read-excel-file": "9.3.20",
 		"vue-router": "^4.6.4"
 	},
 	"peerDependencies": {
 		"vue": "^3.5.44"
 	},
 	"devDependencies": {
+		"@vitejs/plugin-vue": "^6.0.6",
+		"esbuild": "^0.28.2",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.12",
 		"vue": "^3.5.44",
 		"vue-tsc": "^3.3.4"
 	},
 	"files": [
-		"src"
+		"src",
+		"frames"
 	],
 	"license": "MIT"
 }

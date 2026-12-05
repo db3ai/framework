@@ -5,9 +5,15 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
-- Console: `FilePreview` shows Word documents (`.docx`) as pages, in the storage
-	browser and file views, drawn in the browser in a frame with no scripts or network
-	(new dependency `docx-preview`; files over 25 MB are offered as a download).
+- Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
+	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
+	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).
+	New viewers: Word (`.docx`, drawn as pages) and Excel (`.xlsx`, a table per sheet), both
+	read inside a sandbox frame with no origin (`SandboxFrame`, `serveSandbox`, frame scripts
+	bundled by `npm run build:frames`), and PDF in the browser's own viewer. Removed
+	`useFilePreview` and `fileRenderer` (use `fileViewer`, `useFileRead`, `readText`,
+	`readBytes`). New dependencies `docx-preview` and `read-excel-file`, loaded only inside
+	their frames.
 - App: the scheduler retries queueing a schedule's next run (5 s doubling to 5 min) when the
 	database, queue or app gate refuses it, and takes over a due minute whose row never
 	reached the queue. `db3 queue:work` with an empty `DB3_QUEUES` stops with an error

@@ -21,8 +21,8 @@ export interface FileViewKindOptions {
 
 /**
  * The client half of the `file` kind: shows files an agent wrote or a person attached, read
- * from an app route that declares `download`. Markdown, HTML prototypes, SVG, Mermaid diagrams,
- * images, CSV tables and text are shown; anything else is offered as a download.
+ * from an app route that declares `download`, with the viewer that matches each file
+ * (`registerFileViewer` adds more); anything no viewer takes is offered as a download.
  *
  * @example
  * const kinds = [fileViewKind({ url: id => `/api/apps/notes/projects/${project}/files/${id}` })];
