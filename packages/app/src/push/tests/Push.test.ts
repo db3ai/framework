@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@db3.ai/app';
 import { UserIdentity } from '@db3.ai/app/auth';
 import { InAppRecord } from '@db3.ai/app/in-app';
-import { NotificationFollowUpJob } from '@db3.ai/app/notifications';
+import { NotificationFollowUpJob, NotificationDeliveryRecord } from '@db3.ai/app/notifications';
 import { PushSubscriptionRecord } from '@db3.ai/app/push';
 import { Security } from '@db3.ai/app/security';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
@@ -44,7 +44,7 @@ beforeEach(async () => {
 	fetch.mockReset();
 	database = await createGeneratedTestDatabase('push');
 	application = new App({ db: database.db, url: { baseUrl: 'https://app.example.test' }, config: { security: { key: Security.generateKey() } } });
-	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord);
+	await application.db.install(UserIdentity, PushSubscriptionRecord, InAppRecord, NotificationDeliveryRecord);
 });
 
 afterEach(async () => {
@@ -101,7 +101,7 @@ describe('web push', () => {
 		await application.push.subscribe(String(user.id), keys.subscription);
 		const [item] = await application.inApp.send(String(user.id), { title: 'Done', body: 'Finished.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
 		fetch.mockResolvedValue(new Response(null, { status: 201 }));
-		const followUp = { userId: String(user.id), inAppId: item!.id, push: { message: { title: 'Done', body: 'Finished.' } } };
+		const followUp = { userId: String(user.id), inAppId: item!.id, channel: 'push', message: { message: { title: 'Done', body: 'Finished.' }, options: {} } };
 		await new NotificationFollowUpJob(followUp).handle();
 		expect(fetch).toHaveBeenCalledTimes(1);
 		// A repeated follow-up (a retried send queues it again) finds the push claimed.
@@ -111,7 +111,7 @@ describe('web push', () => {
 		// A failed send gives its claim back, so the job's retry sends, once.
 		const [second] = await application.inApp.send(String(user.id), { title: 'Again', body: 'Finished again.' }, { scope: { type: 'account' }, type: 'chat', subject: 'chat:1' });
 		const mail = vi.spyOn(application.mail, 'send').mockRejectedValueOnce(new Error('mail provider down')).mockResolvedValue(undefined as never);
-		const retried = { userId: String(user.id), inAppId: second!.id, mail: { to: 'ann@example.test', subject: 'Done', text: 'Finished again.' } };
+		const retried = { userId: String(user.id), inAppId: second!.id, channel: 'mail', message: { to: 'ann@example.test', subject: 'Done', text: 'Finished again.' } };
 		await expect(new NotificationFollowUpJob(retried).handle()).rejects.toThrow('mail provider down');
 		await new NotificationFollowUpJob(retried).handle();
 		await new NotificationFollowUpJob(retried).handle();

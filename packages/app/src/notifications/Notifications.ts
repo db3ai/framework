@@ -1,10 +1,12 @@
-import { createHash } from 'node:crypto';
+import { ulid } from '@db3.ai/pure/ulid';
 import type { UserIdentity, UserIdentityModel } from '../auth';
 import type { InApp } from '../in-app';
-import type { Mail, MailMessage } from '../mail';
+import type { Mail } from '../mail';
 import type { Push } from '../push';
 import type { Queue } from '../queue';
-import { NotificationFollowUpJob, type NotificationFollowUp } from './NotificationFollowUpJob';
+import { NotificationFollowUpJob } from './NotificationFollowUpJob';
+import { NotificationDeliveryRecord } from './NotificationDeliveryRecord';
+import { mailChannel, pushChannel } from './channels';
 import { NotificationPreferences } from './NotificationPreferences';
 import type * as notifications from './contracts';
 
@@ -20,6 +22,7 @@ export interface NotificationServices {
 /** Coordinates application-owned notification classes with framework channels. */
 export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	readonly #preferences: () => Pick<NotificationPreferences, 'level' | 'setLevel'>;
+	readonly #drivers = new Map<string, notifications.NotificationChannelDriver<TUser>>();
 
 	/**
 	 * Creates the notification coordinator used by app().notifications.
@@ -35,6 +38,8 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	) {
 		const preferences = new NotificationPreferences();
 		this.#preferences = services.preferences ?? (() => preferences);
+		this.#drivers.set('mail', mailChannel(services.mail) as unknown as notifications.NotificationChannelDriver<TUser>);
+		this.#drivers.set('push', pushChannel(services.push) as unknown as notifications.NotificationChannelDriver<TUser>);
 	}
 
 	/** The user's chosen level: `everything` (default), `important` or `inApp`. */
@@ -66,62 +71,74 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 	}
 
 	/**
-	 * Delivers selected channels for one canonical user. With an in-app item, push and
-	 * email go through a follow-up job that claims each channel on the item, so a retry
-	 * whose earlier attempt failed part way still sends what is missing, and never twice.
+	 * Delivers selected channels for one canonical user. With an in-app item, every other
+	 * channel goes through a follow-up job that claims that channel for the item, so a
+	 * retry whose earlier attempt failed part way still sends what is missing, never twice,
+	 * and nothing once the item is read.
 	 */
 	async #deliver(user: TUser, notification: notifications.Notification<TUser>): Promise<notifications.NotificationDelivery> {
 		const userId = String(user.id);
-		const result: notifications.NotificationDelivery = { userId, inApp: null, mail: null, push: null };
+		const result: notifications.NotificationDelivery = { userId, inApp: null, channels: {} };
 		let channels = [...new Set(notification.via(user))];
-		if (channels.some(channel => !['inApp', 'mail', 'push'].includes(channel))) throw new Error(`Notification "${notification.type}" selected an unsupported channel.`);
+		for (const channel of channels) if (channel !== 'inApp') this.channel(channel);
 		const configured = this.options.types?.[notification.type] ?? this.options.channels;
 		if (configured) channels = channels.filter(channel => configured.includes(channel));
-		channels = await this.#reachable(user, channels);
+		const reachable = await Promise.all(channels.map(channel => channel === 'inApp' || this.channel(channel).reachable(user)));
+		channels = channels.filter((_channel, index) => reachable[index]);
 		if (channels.some(channel => channel !== 'inApp')) {
 			const level = await this.level(userId);
 			if (level === 'inApp' || level === 'important' && !notification.important?.(user)) channels = channels.filter(channel => channel === 'inApp');
 		}
 		if (!channels.length) return result;
-		const scope = notification.scope?.(user) ?? { type: 'account' as const };
-		const key = notification.key?.(user);
 
 		if (channels.includes('inApp')) {
 			if (!notification.toInApp) throw new Error(`Notification "${notification.type}" selected inApp without a toInApp() renderer.`);
+			const scope = notification.scope?.(user) ?? { type: 'account' as const };
+			const key = notification.key?.(user);
 			const subject = notification.subject?.(user);
 			[result.inApp] = await this.services.inApp().send(userId, notification.toInApp(user), { scope, type: notification.type, ...key === undefined ? {} : { key }, ...subject ? { subject } : {} });
 		}
-		const held: Record<'push' | 'mail', NotificationFollowUp> = { push: { userId, inAppId: result.inApp?.id ?? '' }, mail: { userId, inAppId: result.inApp?.id ?? '' } };
-		for (const channel of ['push', 'mail'] as const) {
-			if (!channels.includes(channel)) continue;
-			const hold = result.inApp ? Math.max(0, Math.trunc(notification.holdUntilUnread?.(channel, user) ?? 0)) : 0;
-			if (channel === 'push') {
-				if (!notification.toPush) throw new Error(`Notification "${notification.type}" selected push without a toPush() renderer.`);
-				const { ttlSeconds, urgency, ...message } = notification.toPush(user);
-				const options = { ...ttlSeconds === undefined ? {} : { ttlSeconds }, ...urgency ? { urgency } : {} };
-				if (result.inApp) { held.push.push = { message, options }; await this.#hold(held.push, hold); result.push = 'held'; }
-				else result.push = await this.services.push().send(userId, message, options);
-			} else {
-				if (!notification.toMail) throw new Error(`Notification "${notification.type}" selected mail without a toMail() renderer.`);
-				const mail = withDeliveryKey(notification.toMail(user), notification.type, key, userId);
-				if (result.inApp) { held.mail.mail = mail; await this.#hold(held.mail, hold); result.mail = 'held'; }
-				else result.mail = await this.services.mail().send(mail);
-			}
+		for (const channel of channels) {
+			if (channel === 'inApp') continue;
+			const driver = this.channel(channel);
+			const message = driver.render(notification, user);
+			if (!result.inApp) { result.channels[channel] = await driver.send(userId, message); continue; }
+			const seconds = Math.max(0, Math.trunc(notification.holdUntilUnread?.(channel, user) ?? 0));
+			await this.services.queue().dispatch(new NotificationFollowUpJob({ userId, inAppId: result.inApp.id, channel, message }), seconds ? { delaySeconds: seconds } : {});
+			result.channels[channel] = 'held';
 		}
 
 		return result;
 	}
 
-	/** Keeps channels that can reach the user: mail needs an email address, push a saved device. */
-	async #reachable(user: TUser, channels: notifications.NotificationChannel[]): Promise<notifications.NotificationChannel[]> {
-		const email = (user as { email?: string | null }).email;
-		const devices = channels.includes('push') && await this.services.push().hasDevices(String(user.id));
-		return channels.filter(channel => channel === 'mail' ? Boolean(email) : channel === 'push' ? devices : true);
+	/** Adds a channel, such as Slack or SMS; notifications then pick it by name in `via()`. */
+	extend(name: string, driver: notifications.NotificationChannelDriver<TUser>): void {
+		if (name === 'inApp') throw new Error('The in-app inbox is not a channel driver.');
+		this.#drivers.set(name, driver);
 	}
 
-	/** Queues a follow-up that sends only if the in-app item is still unread after `seconds`. */
-	async #hold(followUp: NotificationFollowUp, seconds: number): Promise<void> {
-		await this.services.queue().dispatch(new NotificationFollowUpJob(followUp), seconds ? { delaySeconds: seconds } : {});
+	/** The driver for a channel other than `inApp`. */
+	channel(name: notifications.NotificationChannel): notifications.NotificationChannelDriver<TUser> {
+		const driver = this.#drivers.get(name);
+		if (!driver) throw new Error(`Notification channel "${name}" is not registered.`);
+		return driver;
+	}
+
+	/**
+	 * Claims one channel's send about an in-app item while the item is unread. A retry
+	 * or duplicate job finds it claimed and sends nothing.
+	 *
+	 * @returns Whether this caller won the claim and should send.
+	 */
+	async claim(inAppId: string, channel: notifications.NotificationChannel): Promise<boolean> {
+		if (!await this.services.inApp().isUnread(inAppId)) return false;
+		await NotificationDeliveryRecord.getDb()(NotificationDeliveryRecord.table).insert({ id: ulid(), in_app_id: inAppId, channel, sent_at: null, created_at: new Date() }).onConflict(['in_app_id', 'channel']).ignore();
+		return await NotificationDeliveryRecord.where({ inAppId, channel }).whereNull('sentAt').patch({ sentAt: new Date() }) === 1;
+	}
+
+	/** Gives back a claim whose send failed, so the next attempt sends. */
+	async release(inAppId: string, channel: notifications.NotificationChannel): Promise<void> {
+		await NotificationDeliveryRecord.where({ inAppId, channel }).patch({ sentAt: null });
 	}
 
 	/**
@@ -143,19 +160,4 @@ export class Notifications<TUser extends UserIdentity = UserIdentity> {
 
 		return [...users.values()];
 	}
-}
-
-/**
- * Adds a stable provider retry identity when the renderer did not provide one.
- *
- * @param message - Provider-neutral mail content rendered by the notification.
- * @param type - Stable notification type.
- * @param key - Optional application-owned occurrence key.
- * @param userId - Canonical recipient identity.
- * @returns Original or copied message with an idempotency key when possible.
- */
-function withDeliveryKey(message: MailMessage, type: string, key: string | undefined, userId: string): MailMessage {
-	if (message.idempotencyKey || !key) return message;
-	const hash = createHash('sha256').update(JSON.stringify([type, key, userId])).digest('hex');
-	return { ...message, idempotencyKey: `notification/${hash}` };
 }

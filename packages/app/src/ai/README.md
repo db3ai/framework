@@ -247,8 +247,9 @@ badges), then web push after 15 seconds and email after 10 minutes, each only if
 the item is still unread. Urgent attention waits 5 and 60 seconds. Each user's
 notification level still applies. Opening the chat calls
 `app().inApp.readSubject(aiConversationSubject(id), scope)`, which also cancels
-the held push and email. Set `attention.channels` to choose the channels after the
-in-app item: the default is `['push', 'mail']`, and `[]` keeps chat notices in-app only.
+the held push and email. The notice type is `ai.conversation`, so the app's
+`notifications.types` config decides its channels, for example
+`{ 'ai.conversation': ['inApp'] }` to keep chat notices in-app only.
 
 ```ts
 ai: { streaming: { enabled: true, authorize, attention: {
@@ -258,8 +259,6 @@ ai: { streaming: { enabled: true, authorize, attention: {
 		href: `/chats/${conversation.id}`,
 		context: { app: await appOf(conversation) },
 	}),
-	// Optional: channels after the in-app item; [] keeps chat notices in-app only.
-	channels: ['push', 'mail'],
 } } }
 ```
 

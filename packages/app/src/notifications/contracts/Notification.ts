@@ -2,14 +2,30 @@ import type { InAppMessage, InAppScope } from '../../in-app';
 import type { MailMessage } from '../../mail';
 import type { PushMessage, PushSendOptions } from '../../push/contracts';
 
-/** Framework delivery channels supported by notification classes. */
-export type NotificationChannel = 'inApp' | 'mail' | 'push';
+/**
+ * A delivery channel name: the in-app inbox, the built-in `mail` and `push`, or one an
+ * app registers with `app().notifications.extend(name, driver)`, such as `slack` or `sms`.
+ */
+export type NotificationChannel = 'inApp' | 'mail' | 'push' | (string & {});
+
+/**
+ * A way to reach users outside the app (Laravel's channel classes). Register one with
+ * `app().notifications.extend(name, driver)`; notifications pick it in `via()`.
+ */
+export interface NotificationChannelDriver<TUser extends NotificationUser = NotificationUser, TMessage = unknown> {
+	/** Whether the channel can reach this user, such as an address or a saved device (Laravel's `routeNotificationFor`). */
+	reachable(user: TUser): boolean | Promise<boolean>;
+	/** The notification's message for this channel, such as `notification.toSlack(user)`. Plain JSON, so a held send can wait in a queue job. */
+	render(notification: Notification<TUser>, user: TUser): TMessage;
+	/** Sends one rendered message to the user; the result is reported in the delivery. */
+	send(userId: string, message: TMessage): Promise<unknown>;
+}
 
 /**
  * Which channels the app delivers on, from app options or `notifications` config. A
  * notification's `via()` is narrowed to these, then to the channels that can reach the
- * user (mail needs an address, push a saved device), then by the user's level. The
- * in-app inbox is the channel with read state; held push and email wait on it.
+ * user (each channel driver's `reachable`), then by the user's level. The in-app inbox
+ * is the channel with read state; every other channel waits on it.
  */
 export interface NotificationOptions {
 	/** Channels this app delivers on; omit for all of them. */
@@ -100,11 +116,11 @@ export interface Notification<TUser extends NotificationUser = NotificationUser>
 	important?(user: TUser): boolean;
 
 	/**
-	 * Seconds to hold `push` or `mail` back. It is sent only if the in-app item is
-	 * still unread by then, so someone already looking at the thing is not pinged.
-	 * Needs `inApp` in `via()`. Defaults to 0 (send at once).
+	 * Seconds to hold a channel other than `inApp` back. It is sent only if the in-app
+	 * item is still unread by then, so someone already looking at the thing is not
+	 * pinged. Needs `inApp` in `via()`. Defaults to 0 (send at once, still only while unread).
 	 */
-	holdUntilUnread?(channel: 'push' | 'mail', user: TUser): number;
+	holdUntilUnread?(channel: NotificationChannel, user: TUser): number;
 }
 
 /** User model or stable ID accepted by notification delivery. */

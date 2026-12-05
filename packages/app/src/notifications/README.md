@@ -1,8 +1,9 @@
 # Notifications
 
 `@db3.ai/app/notifications` coordinates application-owned notification classes
-with the framework's durable in-app and mail services. A notification owns its
-channel policy and renderers; it returns content and never performs delivery.
+with delivery channels, much like Laravel notifications. A notification picks
+channels in `via()` and renders each one (`toInApp()`, `toMail()`, `toPush()`,
+`toSlack()`…); it returns content and never performs delivery.
 
 ```ts
 import type { Notification } from '@db3.ai/app/notifications';
@@ -13,8 +14,8 @@ class ReportReadyNotification implements Notification<User> {
 
 	constructor(private readonly reportId: string) {}
 
-	via(user: User) {
-		return user.email ? ['inApp', 'mail'] as const : ['inApp'] as const;
+	via(_user: User) {
+		return ['inApp', 'mail'] as const;
 	}
 
 	key(_user: User) {
@@ -49,29 +50,61 @@ duplicate recipients, then stores in-app content before submitting email for
 each user. A stable notification `key()` deduplicates inbox retries and supplies
 a stable mail-provider idempotency key.
 
-## Push, holds and each user's level
+## Channels
 
-Channels are `inApp`, `push` and `mail`. `toPush()` returns `{ title, body, href,
-tag, urgency }` for [web push](../push/README.md) to every device the user turned on.
+The in-app inbox (`inApp`) is the channel with read state: unread counts, and
+`app().inApp.readSubject()` when the user opens the thing. Every other channel is a
+driver: `mail` and `push` are built in, and an app adds its own, such as Slack or SMS,
+like Laravel's `Notification::extend`:
 
-`holdUntilUnread(channel)` returns seconds: push or email then waits as a delayed
-`NotificationFollowUpJob` and goes out only if the in-app item is still unread,
-so someone already looking at the thing is not pinged. A `subject()` on the
-notification names that thing; opening it calls `app().inApp.readSubject()`.
+```ts
+app().notifications.extend('slack', {
+	// Laravel's routeNotificationFor: can this channel reach the user?
+	reachable: user => Boolean(user.slackUserId),
+	// The notification's message for this channel; plain JSON so a held send can wait in a job.
+	render: (notification, user) => (notification as SlackNotification).toSlack(user),
+	send: (userId, message) => slack.postMessage(userId, message),
+});
+```
 
-Each user has a level, saved in `notification_preferences` (install
-`NotificationPreference`): `everything` (default), `important` (push and email
-only when `important()` returns true) or `inApp` (no push or email). In-app items
-are always stored. Read and change it with `app().notifications.level(userId)`
-and `setLevel(userId, level)`.
+`mail` reaches users with an email address and `push` users with a saved device
+([web push](../push/README.md)). `toPush()` returns `{ title, body, href, tag, urgency }`.
 
-With an in-app item, push and email always go through `NotificationFollowUpJob`
-(at once when there is no hold). The job claims each channel on the item
-(`pushed_at`, `mailed_at`) before sending and gives the claim back if the send
-fails, so a retried `send()` with the same `key()` queues the follow-ups again
-and sends only what is missing, never twice. Without an in-app item, push and
-email go out directly. The coordinator does not discover notification classes
-automatically.
+## Which channels go out
+
+For each user, `via()` is narrowed in this order:
+
+1. **App config.** `notifications.channels` lists the channels the app delivers on
+   (default: all), and `notifications.types` overrides it per notification type. Set
+   them in app options or the `notifications` config:
+
+   ```ts
+   notifications: {
+   	channels: ['inApp', 'mail', 'push'],
+   	types: { 'ai.conversation': ['inApp'] }, // chat notices stay in the app
+   }
+   ```
+
+2. **Reach.** Each driver's `reachable(user)`.
+3. **The user's level**, saved in `notification_preferences` (install
+   `NotificationPreference`): `everything` (default), `important` (other channels
+   only when `important()` returns true) or `inApp`. Read and change it with
+   `app().notifications.level(userId)` and `setLevel(userId, level)`.
+
+In-app items are always stored when `via()` and config include `inApp`.
+
+## Waiting on unread
+
+With an in-app item, every other channel goes through `NotificationFollowUpJob`
+and is sent only while the item is unread. `holdUntilUnread(channel)` returns seconds
+to wait first (default 0), so someone already looking at the thing is not pinged. A
+`subject()` names that thing; opening it calls `app().inApp.readSubject()`.
+
+The job claims the channel for the item in `notification_deliveries` (install
+`NotificationDeliveryRecord`) before sending and gives the claim back if the send
+fails, so a retried `send()` with the same `key()` sends only what is missing,
+never twice. Without an in-app item, channels send directly. `send()` returns, per
+user, the in-app acceptance and `channels`: each driver's result, or `held`.
 
 ## Error reporting
 

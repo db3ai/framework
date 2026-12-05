@@ -5,6 +5,17 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- Notifications (breaking): channels work like Laravel's. Every channel but the in-app
+	inbox is a driver (`reachable`, `render`, `send`); `mail` and `push` are built in and apps
+	add their own with `app().notifications.extend(name, driver)`, such as Slack or SMS.
+	App options or config choose channels: `notifications.channels` and per-type
+	`notifications.types`. A channel goes out only when it reaches the user (mail needs an
+	address, push a saved device). Held sends wait on the in-app item for any channel,
+	claimed once in the new `notification_deliveries` table (`NotificationDeliveryRecord`);
+	`in_app_messages.pushed_at` and `mailed_at` are removed. `send()` returns
+	`{ userId, inApp, channels }`. `NotificationFollowUp` is `{ userId, inAppId, channel,
+	message }`. `ai.streaming.attention.channels` is removed: use
+	`notifications.types['ai.conversation']`.
 - AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
 	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).
 - Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,

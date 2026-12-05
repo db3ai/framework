@@ -65,8 +65,8 @@ describe('Notifications', () => {
 			key: 'report-1',
 		});
 		// With an in-app item, email goes through a follow-up that claims it on the item, at once here.
-		expect(runtime.held).toEqual([{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', mail: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
-		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, mail: 'held' }]);
+		expect(runtime.held).toEqual([{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'mail', message: expect.objectContaining({ to: '01arz3ndektsv4rrffq69g5fav@example.test', idempotencyKey: expect.stringMatching(/^notification\/[a-f0-9]{64}$/) }) }, options: {} }]);
+		expect(result).toMatchObject([{ userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inApp: { status: 'created' }, channels: { mail: 'held' } }]);
 	});
 
 	it('resolves IDs before delivery and removes duplicate recipients', async () => {
@@ -107,10 +107,10 @@ describe('Notifications', () => {
 		expect(runtime.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
 		expect(runtime.inApp.send).toHaveBeenCalledWith('01ARZ3NDEKTSV4RRFFQ69G5FAV', expect.anything(), expect.objectContaining({ subject: 'chat:1' }));
 		expect(runtime.held).toEqual([
-			{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', push: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }, options: { delaySeconds: 15 } },
-			{ data: expect.objectContaining({ inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', mail: expect.objectContaining({ subject: 'Ready' }) }), options: { delaySeconds: 600 } },
+			{ data: { userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'push', message: { message: { title: 'Done', body: 'Your chat finished.', href: '/chats/1' }, options: { urgency: 'high' } } }, options: { delaySeconds: 15 } },
+			{ data: expect.objectContaining({ inAppId: 'message-01ARZ3NDEKTSV4RRFFQ69G5FAV', channel: 'mail', message: expect.objectContaining({ subject: 'Ready' }) }), options: { delaySeconds: 600 } },
 		]);
-		expect(delivery).toMatchObject({ push: 'held', mail: 'held' });
+		expect(delivery).toMatchObject({ channels: { push: 'held', mail: 'held' } });
 	});
 
 	it('keeps notifications in the app for users who chose so, and lets important ones through at the important level', async () => {
@@ -128,11 +128,11 @@ describe('Notifications', () => {
 	it('sends at once without an in-app item, and queues a retried occurrence follow-ups again for the item to dedupe', async () => {
 		const runtime = service();
 		const direct = { ...loud(false), via: () => ['push', 'mail'] as const };
-		expect((await runtime.notifications.send(user(), direct))[0]).toMatchObject({ inApp: null, push: 2, mail: { id: 'mail-1' } });
+		expect((await runtime.notifications.send(user(), direct))[0]).toMatchObject({ inApp: null, channels: { push: 2, mail: { id: 'mail-1' } } });
 
 		// A retry after a failure part way: the item exists, so its follow-ups queue again and each channel's claim sends once.
 		const retry = service([user()], 'everything', 'existing');
-		expect((await retry.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: 'held', mail: 'held' });
+		expect((await retry.notifications.send(user(), loud(false)))[0]).toMatchObject({ channels: { push: 'held', mail: 'held' } });
 		expect(retry.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held', 'held']);
 	});
 
@@ -144,13 +144,26 @@ describe('Notifications', () => {
 		expect(chatsInApp.calls.slice(1)).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'held']);
 
 		const noMail = service([user()], 'everything', 'created', { channels: ['inApp', 'push'] });
-		expect((await noMail.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: 'held', mail: null });
+		expect((await noMail.notifications.send(user(), loud(false)))[0]).toEqual(expect.objectContaining({ channels: { push: 'held' } }));
 
 		const noDevices = service([user()], 'everything', 'created', {}, false);
-		expect((await noDevices.notifications.send(user(), loud(false)))[0]).toMatchObject({ push: null, mail: 'held' });
+		expect((await noDevices.notifications.send(user(), loud(false)))[0]).toEqual(expect.objectContaining({ channels: { mail: 'held' } }));
 		const noAddress = TestUser.create({ id: '01ARZ3NDEKTSV4RRFFQ69G5FAW', name: 'No address', email: null });
 		const unreachable = service([noAddress], 'everything', 'created', {}, false);
-		expect((await unreachable.notifications.send(noAddress, loud(false)))[0]).toMatchObject({ push: null, mail: null });
+		expect((await unreachable.notifications.send(noAddress, loud(false)))[0]).toEqual(expect.objectContaining({ channels: {} }));
 		expect(unreachable.calls).toEqual(['inApp:01ARZ3NDEKTSV4RRFFQ69G5FAW']);
+	});
+
+	it('takes app channels such as Slack like the built-in ones: config, reach, render, hold', async () => {
+		const runtime = service();
+		const slack = { reachable: vi.fn((resolved: TestUser) => resolved.name === 'Owner'), render: vi.fn(() => ({ text: 'Chat finished' })), send: vi.fn(async () => 'ok') };
+		runtime.notifications.extend('slack', slack);
+		await expect(runtime.notifications.send(user(), { ...notification(), via: () => ['sms'] })).rejects.toThrow('"sms" is not registered');
+		const [held] = await runtime.notifications.send(user(), { ...notification(), via: () => ['inApp', 'slack'] });
+		expect(held).toMatchObject({ channels: { slack: 'held' } });
+		expect(runtime.held.at(-1)).toEqual({ data: expect.objectContaining({ channel: 'slack', message: { text: 'Chat finished' } }), options: {} });
+		const [direct] = await runtime.notifications.send(user(), { ...notification(), via: () => ['slack'] });
+		expect(direct).toMatchObject({ inApp: null, channels: { slack: 'ok' } });
+		expect(() => runtime.notifications.extend('inApp', slack)).toThrow('not a channel driver');
 	});
 });
