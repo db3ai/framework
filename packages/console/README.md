@@ -52,21 +52,111 @@ fileViewKind({
 
 `FilePreview` is the part that shows one file, and knows nothing about where it
 lives. Give it a name, a media type and a URL to read the bytes from, plus a
-Download address; it emits `open-view` for view links in Markdown.
+Download address; it emits `open-view` for view links in Markdown. Studio's file
+views and the storage browser both use it.
 
 ```vue
 <FilePreview :file="{ name: 'plan.md', mimeType: 'text/markdown', url }" :download-url="url + '&download=1'" />
 ```
 
-It reads text itself with `fetch`, so the route only has to send the bytes: a
-route that labels everything `application/octet-stream` or `attachment` still
-previews, and how a route frames a file never decides what runs. HTML pages run
-in a `srcdoc` frame with no origin (`sandbox` without `allow-same-origin`) and
-a Content-Security-Policy set before anything the page holds, so a page may run
-its own scripts and load from https but never reach the app or send anything.
-Images load straight from the URL, so it must show them inline.
-`useFilePreview(file)` gives the same state (renderer, text, table rows, SVG)
-without the UI. Studio's file views and the storage browser both use it.
+Each viewer reads the bytes itself with `fetch`, so the route only has to send
+them: a route that labels everything `application/octet-stream` or `attachment`
+still previews, and how a route frames a file never decides what runs.
+
+### Viewers
+
+Every file type is one viewer, in its own file under `src/views/file/viewers/`:
+
+| Viewer | Files | How it shows them |
+| --- | --- | --- |
+| `markdown` | `.md`, `text/markdown` | Rendered Markdown with view links |
+| `page` | `.html` | A `srcdoc` frame with no origin and a policy set before anything the page holds: its scripts run, but it never reaches the app or sends anything |
+| `image` | `.png` `.jpg` `.webp` `.gif` `.avif` | Straight from the URL, so the route must send images inline |
+| `diagram` | `.svg`, `.mmd` (Mermaid) | Zoom and pan, drawn in a frame with no scripts |
+| `table` | `.csv`, `.tsv` | The first 1,000 rows as a table |
+| `spreadsheet` | `.xlsx` | Read in a sandbox frame; each sheet a table (first 1,000 rows) with a tab |
+| `word` | `.docx` | Read and drawn as pages in a sandbox frame |
+| `pdf` | `.pdf` | The browser's own PDF viewer; where it has none (Android Chrome), an Open button for a new tab |
+| `text` | `.txt` `.json` `.yaml` code, and any `text/*` | Plain text, the first 2 million characters |
+
+Anything no viewer takes is offered as a download. Word, Excel and PDF files
+over 25, 25 and 100 MB are offered as a download, and reading stops as soon as
+the file passes that size.
+
+`fileViewer({ name, mimeType })` returns the viewer for a file, or null. Viewers
+are tried by exact file name or pattern first, then extension, then media type,
+then their `test`, so a viewer for `db3.app.json` wins over the JSON text viewer.
+
+### Adding a viewer
+
+A viewer is a component plus what it matches. Apps and sub apps add their own
+with `registerFileViewer`, for any file they understand better, such as their own
+config files. A viewer added later is tried before earlier ones and the built-in
+ones; the call returns a function that removes it.
+
+```ts
+import { defineAsyncComponent } from 'vue';
+import { registerFileViewer } from '@db3.ai/console';
+
+registerFileViewer({
+	name: 'db3-app',
+	filenames: ['db3.app.json', /^db3\..+\.json$/],
+	component: defineAsyncComponent(() => import('./AppConfigViewer.vue')),
+});
+```
+
+The component gets `file` (`{ name, mimeType, url }`), `downloadUrl` and
+`viewIcon` props, and may emit `open-view`. `useFileRead(file, read)` reads what
+it needs again whenever the file changes, cancels the read in flight, and sets
+`error` or `tooLarge`; `readText(url)` and `readBytes(url, maxBytes)` are the two
+reads. `FileNotice` shows Loading…, a problem or a Download card, and `DataTable`
+shows rows of text cells.
+
+```vue
+<script setup lang="ts">
+import { toRef } from 'vue';
+import { FileNotice, readText, useFileRead, type PreviewFile } from '@db3.ai/console';
+
+const props = defineProps<{ file: PreviewFile; downloadUrl: string }>();
+const { value, error } = useFileRead(toRef(props, 'file'), async (url, signal) => JSON.parse((await readText(url, signal)).text));
+</script>
+```
+
+A built-in viewer is one file in `viewers/` that exports what it matches from a
+plain `<script>` block (`export const viewer = { name, extensions, types }`)
+beside its `<script setup>`, plus one line in `builtInViewers.ts`.
+
+### Sandbox frames: reading files people upload
+
+Formats that need a library to read (Word, Excel) are read inside a sandbox
+frame, never in the app's page: a frame with `sandbox="allow-scripts"` and no
+`allow-same-origin` has no origin, so a crafted file, or a fault in the library
+that reads it, cannot reach the app, the person's session or the network. Its
+policy allows only its one script, inline styles, and `data:` pictures and fonts.
+
+`SandboxFrame` sends the file's bytes to the frame once its script says it is
+ready, and emits `done` with the frame's answer or `failed`. A frame that draws
+(Word) is shown; one that only reads (Excel, with `hidden`) answers with plain
+data, which the viewer treats as untrusted and keeps only what it shows (see
+`excelSheets.ts`). Inside the frame, `serveSandbox(bytes => ...)` takes the bytes
+and answers.
+
+Frame scripts are `viewers/*Frame.ts`. A frame with no origin can load only one
+plain script, with no module imports, so `npm run build:frames` bundles each into
+`frames/<name>.js` (it runs before packing and testing), and the viewer points at
+it with `new URL('../../../../frames/<name>.js', import.meta.url)`.
+
+Word documents are drawn by [docx-preview](https://github.com/VolodymyrBaydalka/docxjs)
+with their fonts, pictures, tables, headers and footers; links keep only web,
+email and in-document addresses and open in a new tab. Excel workbooks are read
+by [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file); dates
+show as dates. Old `.doc` and `.xls` files are offered as a download.
+
+PDFs are labelled `application/pdf` whatever the route said, and shown only when
+they start like a PDF, so the browser always opens them in its PDF viewer and
+never as a page.
+
+### Diagrams
 
 Diagrams open fitted to the panel. People zoom with the header's −, % and +
 buttons (from small screens up; phones pinch), a pinch, or Ctrl/⌘ with the wheel, pan by dragging or scrolling,

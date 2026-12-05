@@ -9,6 +9,15 @@ Pure, App and Create use one lockstep version and one release entry.
 	diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
 	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
 	billing credits" with code samples; the Cookbook credits recipe links the shipped guide.
+- Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
+	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
+	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).
+	New viewers: Word (`.docx`, drawn as pages) and Excel (`.xlsx`, a table per sheet), both
+	read inside a sandbox frame with no origin (`SandboxFrame`, `serveSandbox`, frame scripts
+	bundled by `npm run build:frames`), and PDF in the browser's own viewer. Removed
+	`useFilePreview` and `fileRenderer` (use `fileViewer`, `useFileRead`, `readText`,
+	`readBytes`). New dependencies `docx-preview` and `read-excel-file`, loaded only inside
+	their frames.
 - App: web push (`app().push`, `@db3.ai/app/push`): devices saved in `push_subscriptions`
 	(`PushSubscriptionRecord`), RFC 8291 encryption, VAPID signing with a key derived from the
 	security key (`app().security.derive()`), push-service host allowlist, gone devices removed;
