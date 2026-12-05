@@ -6,7 +6,7 @@ Pure, App and Create use one lockstep version and one release entry.
 ## [Unreleased]
 
 - Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
-	diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
+	the viewer registry and `registerFileViewer`, diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
 	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
 	billing credits" with code samples; the Cookbook credits recipe links the shipped guide.
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
