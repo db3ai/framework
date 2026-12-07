@@ -25,6 +25,7 @@ export * from './registry';
 export * from './toolHelpers';
 export { appAgentTools } from './appAgentTools';
 export * from './coding';
+export * from './skills';
 export * from './pastConversations';
 export * from './AiMemory';
 export { AiConversationNotification, aiConversationSubject } from './AiConversationNotification';

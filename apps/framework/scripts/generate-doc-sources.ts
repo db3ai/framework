@@ -102,6 +102,11 @@ const serviceExamplePaths = {
 	writeDailySummaryJob: 'packages/app/src/scheduler/examples/WriteDailySummaryJob.ts',
 	registerDailySummary: 'packages/app/src/scheduler/examples/registerDailySummary.ts',
 	runDailySummary: 'packages/app/src/scheduler/examples/runDailySummary.ts',
+	consoleFilePage: 'packages/console/src/examples/FilePage.vue',
+	consoleStoragePage: 'packages/console/src/examples/StoragePage.vue',
+	consoleChatViews: 'packages/console/src/examples/ChatViews.vue',
+	consoleRegisterViewers: 'packages/console/src/examples/registerAppViewers.ts',
+	consoleAppConfigViewer: 'packages/console/src/examples/AppConfigViewer.vue',
 } as const;
 
 /**

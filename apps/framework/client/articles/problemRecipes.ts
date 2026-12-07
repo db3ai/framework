@@ -16,10 +16,8 @@ export const problemRecipesArticle: DocArticle = {
 			'Available as a pre-release package lab. Create and edit notes without accepting ownership from request data. Covers App, ActiveRecord, field validation, scoped reads and transactions. It does not provide the authentication or membership layer.',
 		], links: [{ label: 'Run the workspace notes walkthrough', articleId: 'guide-workspace-notes' }] },
 		{ id: 'ai-credits', title: 'Charge credits for AI usage', paragraphs: [
-			'Planned guide. Charge application credits for AI requests, reserve a balance safely across concurrent requests and avoid charging twice after a retry.',
-			'The guide will cover failed requests, uncertain costs and refunds. Provider cost and the customer’s credit charge are separate values.',
-			'The starter has optional server-side text generation, but reusable accounting and allowance APIs are not available yet. You can use ActiveRecord and transactions today; this billing walkthrough will follow when those contracts are ready.',
-		], links: [{ label: 'Transaction foundations', articleId: 'active-record', sectionId: 'transactions' }] },
+			'Set `ai.credits: { bucket }` and agent runs spend billing credits from their scope. A run with no credits is refused before any provider call; a finished, failed or stopped run is settled once by its root request, so a retry never charges twice. Provider cost and the customer’s credit charge stay separate values.',
+		], links: [{ label: 'Charge agent runs to billing credits', articleId: 'ai-usage', sectionId: 'credits' }] },
 		{ id: 'file-processing', title: 'Upload a file and process it in the background', paragraphs: [
 			'Planned guide. Upload a file, process it in a worker and show progress. Start with the private-file and background-worker guides below. File storage and queue dispatch are separate operations, so your application must handle partial failures.',
 		], links: [{ label: 'Private upload foundation', articleId: 'guide-files' }, { label: 'Background worker foundation', articleId: 'guide-background' }] },

@@ -56,4 +56,28 @@ export class LocalCodingWorkspace implements CodingWorkspace {
 
 	/** Deletes a file. */
 	async deleteFile(path: string): Promise<void> { await rm(join(this.root, path)); }
+
+	/** Reads an image through the folder's shell, as large as its output limit allows. */
+	readImage(path: string, maxBytes: number): Promise<Uint8Array | null> {
+		return readImageThroughShell(this, path, Math.min(maxBytes, Math.floor(this.maxOutputBytes * 3 / 4) - 16));
+	}
+}
+
+/**
+ * Reads an image with the workspace's own `run`, as base64, so a workspace needs no binary
+ * file operation and the read goes through the same boundary as every command.
+ *
+ * @param workspace - Where the image is.
+ * @param path - Image path, relative to the workspace root or absolute.
+ * @param maxBytes - Largest file to read; keep its base64 (4/3 larger) within the workspace's output limit.
+ * @returns The image bytes, or null when the file does not exist.
+ */
+export async function readImageThroughShell(workspace: Pick<CodingWorkspace, 'run'>, path: string, maxBytes: number): Promise<Uint8Array | null> {
+	const quoted = `'${path.replace(/'/g, `'\\''`)}'`;
+	const result = await workspace.run(`if [ ! -f ${quoted} ]; then echo missing; elif [ "$(wc -c < ${quoted})" -gt ${maxBytes} ]; then echo large; else base64 ${quoted} | tr -d '\\n'; fi`, { timeoutMs: 15_000 });
+	if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `${path} could not be read.`);
+	const output = result.stdout.trim();
+	if (output === 'missing') return null;
+	if (output === 'large') throw new Error(`${path} is larger than ${maxBytes} bytes. Take a viewport-sized screenshot instead of a full-page one.`);
+	return Buffer.from(output, 'base64');
 }

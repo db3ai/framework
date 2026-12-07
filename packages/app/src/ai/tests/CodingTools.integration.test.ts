@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { App } from '@db3.ai/app/server';
-import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
+import { Agent, AiConversation, builtInSkills, type AgentSkill, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, readImageThroughShell, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 let database: GeneratedTestDatabase;
@@ -44,6 +45,14 @@ class FolderCodingAgent extends Agent<BaseAgentContext & { root: string }> {
 	protected tools(): AgentTool[] { return codingTools(new LocalCodingWorkspace(this.context.root), { signal: () => this.runSignal }); }
 }
 
+/** An agent with no shell that reads the built-in skills through skill_open. */
+class SkilledAgent extends Agent<BaseAgentContext> {
+	protected override readonly maxTurns = null;
+	protected instructions(): string { return 'Help with design.'; }
+	protected tools(): AgentTool[] { return []; }
+	protected override async skills(): Promise<AgentSkill[]> { return builtInSkills(); }
+}
+
 beforeAll(async () => {
 	vi.stubEnv('OPENAI_AGENTS_TRACING_DISABLED', 'true');
 	database = await createGeneratedTestDatabase('ai_coding');
@@ -81,7 +90,7 @@ describe('Coding tools', () => {
 		expect(result.finalOutput).toBe('Updated the greeting.');
 		expect(await readFile(join(root, 'greeting.txt'), 'utf8')).toBe('hello world\n');
 		const first = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-		expect(first.tools.map((tool: { type: string; name?: string }) => tool.type === 'function' ? tool.name : tool.type)).toEqual(['shell', 'apply_patch', 'update_plan']);
+		expect(first.tools.map((tool: { type: string; name?: string }) => tool.type === 'function' ? tool.name : tool.type)).toEqual(['shell', 'apply_patch', 'update_plan', 'view_image']);
 		expect(requestInput(1)).toContainEqual(expect.objectContaining({ type: 'apply_patch_call_output', call_id: 'call_patch', status: 'completed' }));
 		const shellOutput = requestInput(2).find(item => item.type === 'shell_call_output') as { output: { stdout: string; outcome: { exit_code?: number } }[] };
 		expect(shellOutput.output.map(entry => [entry.stdout, entry.outcome.exit_code])).toEqual([['hello world\n', 0], ['', 3]]);
@@ -113,6 +122,41 @@ describe('Coding tools', () => {
 		expect(output).toMatchObject({ status: 'failed' });
 		expect(output.output).toContain('relative path inside the workspace');
 	});
+
+	it('shows a screenshot to the model in that turn and keeps only its description', async () => {
+		await sharp({ create: { width: 3000, height: 1500, channels: 3, background: '#3366cc' } }).png().toFile(join(root, 'shot.png'));
+		fetch
+			.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_1', call_id: 'call_view', name: 'view_image', arguments: JSON.stringify({ path: 'shot.png' }), status: 'completed' }]))
+			.mockResolvedValueOnce(textStream('It is a blue rectangle.'))
+			.mockResolvedValueOnce(textStream('Still blue.'));
+
+		const first = await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root }).run('Look at shot.png.');
+
+		const output = requestInput(1).find(item => item.type === 'function_call_output') as { output: { type: string; image_url?: string; text?: string }[] };
+		const image = output.output.find(part => part.type === 'input_image');
+		expect(image?.image_url).toMatch(/^data:image\/webp;base64,/);
+		const picture = await sharp(Buffer.from(image!.image_url!.split(',')[1]!, 'base64')).metadata();
+		expect([picture.width, picture.height]).toEqual([2048, 1024]);
+
+		const saved = await AiMessage.query().where({ toolName: 'view_image' }).first();
+		expect(JSON.stringify(saved)).not.toContain('base64');
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root, conversationId: first.conversationId }).run('And now?');
+		const replayed = JSON.stringify(requestInput(2));
+		expect(replayed).toContain('shot.png');
+		expect(replayed).toContain('\\"width\\":2048');
+		expect(replayed).not.toContain('base64');
+	});
+
+	it('tells the model when an image is missing', async () => {
+		fetch
+			.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_2', call_id: 'call_missing', name: 'view_image', arguments: JSON.stringify({ path: 'nope.png' }), status: 'completed' }]))
+			.mockResolvedValueOnce(textStream('No screenshot yet.'));
+
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root }).run('Look.');
+
+		const output = requestInput(1).find(item => item.type === 'function_call_output') as { output: string };
+		expect(output.output).toContain('nope.png does not exist');
+	});
 });
 
 describe('Workspace paths', () => {
@@ -127,10 +171,39 @@ describe('Workspace paths', () => {
 });
 
 describe('Local coding workspace', () => {
+	it('reads an image through its shell, outside the folder and with quotes in the name, and refuses one too large', async () => {
+		const workspace = new LocalCodingWorkspace(root);
+		const outside = await mkdtemp(join(tmpdir(), 'db3-image-'));
+		try {
+			const png = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#fff' } }).png().toBuffer();
+			await writeFile(join(outside, "it's.png"), png);
+			expect(Buffer.from((await workspace.readImage(join(outside, "it's.png"), 20_000_000))!)).toEqual(png);
+			expect(await workspace.readImage('missing.png', 20_000_000)).toBeNull();
+			await expect(readImageThroughShell(workspace, join(outside, "it's.png"), 10)).rejects.toThrow('viewport-sized screenshot');
+		} finally { await rm(outside, { recursive: true, force: true }); }
+	});
+
 	it('stops a command at its time limit and reports a timeout', async () => {
 		const workspace = new LocalCodingWorkspace(root);
 		const [tool] = codingTools(workspace, { defaultTimeoutMs: 1_000 });
 		const result = await (tool as unknown as { shell: { run(action: unknown): Promise<{ output: { outcome: { type: string } }[] }> } }).shell.run({ commands: ['sleep 5', 'echo never'] });
 		expect(result.output.map(entry => entry.outcome.type)).toEqual(['timeout']);
+	});
+});
+
+describe('Agent skills', () => {
+	it('lists skills in the instructions and lets an agent without a shell open one', async () => {
+		fetch
+			.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_skill', call_id: 'call_skill', name: 'skill_open', arguments: JSON.stringify({ name: 'forms', file: null }) }]))
+			.mockResolvedValueOnce(textStream('Labels go above fields.'));
+
+		await new SkilledAgent({ user: 'ada', scope: 'team-a' }).run('Where do labels go?');
+
+		const first = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+		expect(first.instructions).toContain('# Skills');
+		expect(first.instructions).toMatch(/- forms: Designing forms/);
+		expect(first.tools.map((tool: { name?: string }) => tool.name)).toContain('skill_open');
+		const output = requestInput(1).find(item => item.type === 'function_call_output') as { output: string };
+		expect(output.output).toContain('visible `<label>`');
 	});
 });

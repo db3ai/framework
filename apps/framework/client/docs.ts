@@ -23,6 +23,7 @@ import { introductionArticle } from './articles/introduction';
 import { inAppArticle, inAppApiArticle } from './articles/inApp';
 import { notificationsArticle } from './articles/notifications';
 import { billingArticle } from './articles/billing';
+import { consoleArticle } from './articles/console';
 import { websocketArticle, websocketApiArticle } from './articles/websocket';
 import { realtimeTutorials } from './articles/realtime';
 import { mailApiArticle, mailArticle } from './articles/mail';
@@ -891,6 +892,7 @@ const serviceArticles: DocArticle[] = [
 	flowsArticle,
 	storageArticle,
 	mediaArticle,
+	consoleArticle,
 	mailArticle,
 	inAppArticle,
 	notificationsArticle,

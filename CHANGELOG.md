@@ -25,6 +25,27 @@ Pure, App and Create use one lockstep version and one release entry.
 	`credits_exhausted` error event. A provider budget now passes file uploads and other
 	non-JSON calls straight through instead of refusing them.
 
+- AI: agent skills in the open Agent Skills format (`SKILL.md` folders). Override
+	`Agent.skills()` to list skills in an agent's instructions by description; agents without
+	a shell read them with the new `skill_open` tool. `installSkills()` copies skills read-only
+	into a coding workspace through its `run` (once per version), `workspaceSkills()` finds an
+	app's own `.agents/skills/`, and `mergeSkills()`, `parseSkill()` and `skillFromFiles()`
+	combine and check them. `builtInSkills()` ships 13 skills: db3 Cloud, the framework, app
+	features, design basics, design direction, landing pages, dashboards, forms, charts and
+	four design systems (plain CSS, Tailwind, DOM Studio, shadcn-vue). Source in
+	`packages/app/skills/`, bundled by `npm run skills:build`.
+- AI: coding agents can look at images. `codingTools()` adds `view_image`, which scales an
+	image to fit 2048px and shows it to the model as WebP in that turn; the saved result is a
+	JSON note, so history never carries image data. `CodingWorkspace` gains
+	`readImage(path, maxBytes)` (relative or absolute path), which `readImageThroughShell()`
+	implements with the workspace's own `run`. `CODING_AGENT_INSTRUCTIONS` adds a
+	"Visual work" section: screenshot desktop and phone, review, fix, look again.
+- AI: `ai.streaming.attention.channels` chooses the channels after the in-app item for
+	chat notices (default `['push', 'mail']`; `[]` keeps them in-app only).
+- Docs: new "Show files in the browser" guide publishes the console package (`FilePreview`,
+	the viewer registry and `registerFileViewer`, diagram zoom, `StorageBrowser`, view links with version chat details) on the framework site;
+	AI guides gain "Give an agent your app's routes" (`appAgentTools`) and "Charge agent runs to
+	billing credits" with code samples; the Cookbook credits recipe links the shipped guide.
 - Console: `FilePreview` picks a viewer per file from a registry: one viewer file per type
 	in `views/file/viewers/`, matched by file name or pattern, extension, media type, then
 	`test`. Apps add their own with `registerFileViewer` (for example `db3.app.json`).

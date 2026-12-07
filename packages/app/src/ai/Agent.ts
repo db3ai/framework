@@ -34,6 +34,7 @@ import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, re
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
 import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
+import { skillInstructions, skillTools, type AgentSkill } from './skills/agentSkills.js';
 import { NOTIFY_USER_INSTRUCTIONS, notifyUserTool } from './agentNotifyTool.js';
 import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
@@ -733,6 +734,13 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
 	protected memoryScope(): string | null { return null; }
 
+	/**
+	 * Skills this agent may use, listed in its instructions by description. Skills with a
+	 * `path` are read with the agent's shell; the others through `skill_open`. Return
+	 * `builtInSkills()` to give an agent the framework's own; none by default.
+	 */
+	protected async skills(): Promise<AgentSkill[]> { return []; }
+
 	/** Sees a memory note saved or deleted. */
 	protected async onMemoryChanged(): Promise<void> {}
 
@@ -924,9 +932,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attached = attachedFileIds(previousMessages, files);
 		this.#attachedFiles = attached.size ? attached : null;
 		const views = this.views();
+		const skills = await this.skills();
 		const notifies = Boolean(app().ai.conversations.options?.attention);
-		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : [], ...notifies ? [notifyUserTool(() => this.#runIdentity())] : []];
+		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : [], ...notifies ? [notifyUserTool(() => this.#runIdentity())] : [], ...skillTools(skills)];
 		const sections = [await this.instructions()];
+		if (skills.length) sections.push(skillInstructions(skills));
 		if (notifies) sections.push(NOTIFY_USER_INSTRUCTIONS);
 		if (views.length) sections.push(await viewInstructions(views));
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));

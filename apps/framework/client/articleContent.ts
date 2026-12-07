@@ -22,7 +22,8 @@ export function articleSections(article: DocArticle): DocContentSection[] {
 export function isPublicDocumentationSource(sourcePath: string): boolean {
 	return /^packages\/app\/src\/[^/]+\/README\.md$/.test(sourcePath)
 		|| sourcePath === 'packages/pure/README.md'
-		|| sourcePath === 'apps/starter/README.md';
+		|| sourcePath === 'apps/starter/README.md'
+		|| sourcePath === 'packages/console/README.md';
 }
 
 /** Returns the optional supporting reference URL without loading source files into the browser. */

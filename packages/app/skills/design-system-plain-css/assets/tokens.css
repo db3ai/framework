@@ -1,0 +1,73 @@
+/* Design tokens. Values come from the app's "Design direction" note; keep the names. */
+:root {
+	/* Colour */
+	--color-bg: #ffffff;
+	--color-surface: #f6f7f9;
+	--color-text: #16181d;
+	--color-muted: #5b616e;
+	--color-border: #e3e6eb;
+	--color-accent: #3758f9;
+	--color-accent-text: #ffffff;
+	--color-success: #1f8a4c;
+	--color-warning: #b86e00;
+	--color-danger: #c62f2f;
+	--color-focus: #3758f9;
+
+	/* Type */
+	--font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font-heading: var(--font-body);
+	--font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-lg: 1.25rem;
+	--text-xl: 1.625rem;
+	--text-2xl: 2.125rem;
+	--text-3xl: 3rem;
+	--leading-tight: 1.2;
+	--leading-normal: 1.55;
+	--weight-normal: 400;
+	--weight-medium: 500;
+	--weight-bold: 650;
+
+	/* Space (4px base) */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-6: 1.5rem;
+	--space-8: 2rem;
+	--space-12: 3rem;
+	--space-16: 4rem;
+	--space-24: 6rem;
+
+	/* Shape and depth */
+	--radius-control: 8px;
+	--radius-card: 14px;
+	--shadow-1: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.1);
+	--shadow-2: 0 8px 24px rgb(16 24 40 / 0.12);
+	--focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-focus) 40%, transparent);
+
+	/* Layout and motion */
+	--content-width: 72rem;
+	--reading-width: 42rem;
+	--duration: 180ms;
+	--ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--color-bg: #111318;
+		--color-surface: #1a1d24;
+		--color-text: #eceef2;
+		--color-muted: #a3a9b5;
+		--color-border: #2c313b;
+		--color-accent: #7d93ff;
+		--color-accent-text: #0d1020;
+		--shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+		--shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root { --duration: 0ms; }
+}

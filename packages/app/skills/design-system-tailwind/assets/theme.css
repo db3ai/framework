@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Theme tokens from the app's "Design direction" note; keep the names, change the values. */
+@theme {
+	--color-background: #ffffff;
+	--color-surface: #f6f7f9;
+	--color-foreground: #16181d;
+	--color-muted: #5b616e;
+	--color-border: #e3e6eb;
+	--color-accent: #3758f9;
+	--color-accent-foreground: #ffffff;
+	--color-success: #1f8a4c;
+	--color-warning: #b86e00;
+	--color-danger: #c62f2f;
+
+	--font-sans: "Inter", system-ui, sans-serif;
+	--font-display: var(--font-sans);
+	--font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+	--radius-control: 8px;
+	--radius-card: 14px;
+	--shadow-card: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--color-background: #111318;
+		--color-surface: #1a1d24;
+		--color-foreground: #eceef2;
+		--color-muted: #a3a9b5;
+		--color-border: #2c313b;
+		--color-accent: #7d93ff;
+		--color-accent-foreground: #0d1020;
+	}
+}
+
+@layer base {
+	body { @apply bg-background text-foreground font-sans antialiased; }
+	:focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+}
