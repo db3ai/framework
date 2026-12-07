@@ -5,6 +5,11 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App billing: `billing.packCheckoutUrl({ ownerId, bucket, pack, ... })` asks a new owner to pay
+	up front: one hosted checkout buys a credit pack and saves the card, with promotion codes.
+	The provider reports it as `checkout.paid`; the pack is recorded and granted then, and a
+	coupon's `db3_credits` metadata adds credits on top. `BillingProvider` gains
+	`packCheckoutUrl`; the Stripe provider uses Checkout in payment mode with an invoice.
 - App routes: `AppRouteError` takes `{ code }`, sent beside the message (`{ message, code }`),
 	so a client can answer a reason such as `billing_required` the same way on every screen.
 - App billing: credits move to `app().billing.credits` (`CreditsService`): wallets inside an owner

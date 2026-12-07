@@ -9,6 +9,7 @@ export class FakeBillingProvider implements BillingProvider {
 
 	async createCustomer(input: any) { this.calls.push({ method: 'createCustomer', input }); return { customerId: `cus_${input.accountId}` }; }
 	async cardSetupUrl(input: any) { this.calls.push({ method: 'cardSetupUrl', input }); return { url: `https://pay.test/setup/${input.customerId}` }; }
+	async packCheckoutUrl(input: any) { this.calls.push({ method: 'packCheckoutUrl', input }); return { url: `https://pay.test/checkout/${input.customerId}` }; }
 	async portalUrl(input: any) { this.calls.push({ method: 'portalUrl', input }); return { url: `https://pay.test/portal/${input.customerId}` }; }
 	async chargeInvoice(input: any) { this.calls.push({ method: 'chargeInvoice', input }); return this.#charge(input.idempotencyKey, 'in'); }
 	async chargeOnce(input: any) { this.calls.push({ method: 'chargeOnce', input }); return this.#charge(input.idempotencyKey, 'pi'); }

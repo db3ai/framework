@@ -3,6 +3,7 @@ import { ActiveRecord } from '../db';
 import type {
 	BillingAccountStatus,
 	BillingAccountSummary,
+	BillingCard,
 	BillingInvoicePreview,
 	BillingInvoiceSummary,
 	BillingConfig,
@@ -108,6 +109,23 @@ export class Billing implements BillingService {
 		const provider = this.#requireProvider(input.ownerId);
 		const account = await this.#customer(input.ownerId, input.name, input.email);
 		const { url } = await provider.cardSetupUrl({ customerId: account.providerCustomerId!, returnUrl: input.returnUrl, idempotencyKey: `card-setup:${account.id}:${randomUUID()}` });
+		return url;
+	}
+
+	async packCheckoutUrl(input: { ownerId: string; wallet?: string; bucket: string; pack: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string> {
+		const bucket = Object.hasOwn(this.config.credits, input.bucket) ? this.config.credits[input.bucket] : undefined;
+		const pack = bucket && Object.hasOwn(bucket.packs, input.pack) ? bucket.packs[input.pack] : undefined;
+		if (!bucket || !pack) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		const provider = this.#requireProvider(input.ownerId);
+		const account = await this.#customer(input.ownerId, input.name, input.email);
+		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
+		const { url } = await provider.packCheckoutUrl({
+			customerId: account.providerCustomerId!, currency: this.config.currency, amount: pack.amount,
+			description: `${bucket.label}: ${pack.credits}`,
+			purchase: { bucket: input.bucket, wallet: input.wallet ?? null, credits: pack.credits },
+			returnUrl: input.returnUrl, idempotencyKey: `pack-checkout:${account.id}:${randomUUID()}`,
+			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
+		});
 		return url;
 	}
 
@@ -312,16 +330,8 @@ export class Billing implements BillingService {
 		if (event.type === 'ignored') return;
 		const account = await BillingAccount.where('providerCustomerId', event.customerId).first();
 		if (!account) return;
-		if (event.type === 'card.saved') {
-			Object.assign(account, {
-				cardBrand: event.card.brand, cardLast4: event.card.last4, cardExpMonth: event.card.expMonth, cardExpYear: event.card.expYear,
-				cardFingerprint: event.card.fingerprint, cardCountry: event.card.country,
-			});
-			if (account.status === 'none') account.status = 'active';
-			await account.save();
-			for (const wake of [...(this.#waiters.get(account.ownerId) ?? [])]) wake();
-			return;
-		}
+		if (event.type === 'card.saved') return this.#saveCard(account, event.card);
+		if (event.type === 'checkout.paid') return this.#checkoutPaid(account, event);
 		if (event.type === 'card.removed') {
 			Object.assign(account, { cardBrand: null, cardLast4: null, cardExpMonth: null, cardExpYear: null, cardFingerprint: null, cardCountry: null });
 			await account.save();
@@ -337,6 +347,34 @@ export class Billing implements BillingService {
 			account.suspendedReason = event.type === 'charge.disputed' ? 'dispute' : 'fraud_warning';
 			await account.save();
 		}
+	}
+
+	async #saveCard(account: BillingAccount, card: BillingCard) {
+		Object.assign(account, {
+			cardBrand: card.brand, cardLast4: card.last4, cardExpMonth: card.expMonth, cardExpYear: card.expYear,
+			cardFingerprint: card.fingerprint, cardCountry: card.country,
+		});
+		if (account.status === 'none') account.status = 'active';
+		await account.save();
+		for (const wake of [...(this.#waiters.get(account.ownerId) ?? [])]) wake();
+	}
+
+	/** Records the paid pack as a charge (refunds and disputes find it by provider id), then grants it. */
+	async #checkoutPaid(account: BillingAccount, event: Extract<BillingProviderEvent, { type: 'checkout.paid' }>) {
+		const { purchase } = event;
+		const idempotencyKey = `checkout:${event.checkoutId}`;
+		let charge = await BillingCharge.where('idempotencyKey', idempotencyKey).first();
+		if (!charge) {
+			charge = BillingCharge.create({
+				accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
+				bucket: purchase.bucket, wallet: purchase.wallet, credits: purchase.credits, providerId: event.providerId,
+			});
+			await charge.save();
+		}
+		await this.#markPaid(charge, account);
+		const ref = { ownerId: account.ownerId, ...(purchase.wallet ? { wallet: purchase.wallet } : {}), bucket: purchase.bucket };
+		if (event.bonusCredits > 0) await this.credits.grant({ ...ref, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
+		if (event.card) await this.#saveCard(account, event.card);
 	}
 
 	async #chargeResult(charge: BillingCharge, result: { providerId: string; status: 'paid' | 'pending' | 'failed'; payUrl?: string }, reason?: string) {

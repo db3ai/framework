@@ -46,6 +46,10 @@ import { stripeBillingProvider } from '@db3.ai/billing-stripe';
 
 const application = new App({ billing: { provider: stripeBillingProvider() } });
 
+// A new owner pays up front: one checkout buys a credit pack and saves the card. Promotion codes
+// are accepted. Nothing is recorded until it is paid; then the pack's credits and the card arrive.
+if (!await app().billing.hasBilling(org.id)) return { checkoutUrl: await app().billing.packCheckoutUrl({ ownerId: org.id, bucket: 'ai', pack: 'ai-10', name: org.name, email, returnUrl }) };
+
 // Before creating a server: card, standing and spend limit.
 const check = await app().billing.checkSpend(org.id, app().billing.config.prices['server.small'].amount);
 if (!check.allowed) return { setupUrl: await app().billing.cardSetupUrl({ ownerId: org.id, name: org.name, email, returnUrl }) };

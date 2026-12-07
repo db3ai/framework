@@ -27,6 +27,13 @@ export interface BillingChargeResult {
 	readonly payUrl?: string;
 }
 
+/** What a pack checkout buys; the provider stores it with the checkout and returns it when paid. */
+export interface BillingCheckoutPurchase {
+	readonly bucket: string;
+	readonly wallet: string | null;
+	readonly credits: number;
+}
+
 /**
  * Provider events the billing service acts on, already verified and mapped from
  * the provider's own event types. `eventId` is unique per provider event.
@@ -34,6 +41,20 @@ export interface BillingChargeResult {
 export type BillingProviderEvent = { readonly eventId: string; readonly customerId: string } & (
 	| { readonly type: 'card.saved'; readonly card: BillingCard }
 	| { readonly type: 'card.removed' }
+	| {
+		/** A pack checkout was paid: the card it used is saved, then the pack's credits arrive. */
+		readonly type: 'checkout.paid';
+		readonly checkoutId: string;
+		/** The provider charge (invoice) refunds and disputes later name. */
+		readonly providerId: string;
+		/** Minor units paid, after any promotion code. */
+		readonly amount: number;
+		/** Null when a promotion code made it free, so no card was taken. */
+		readonly card: BillingCard | null;
+		readonly purchase: BillingCheckoutPurchase;
+		/** Credits the promotion code's coupon adds on top (`db3_credits` metadata in Stripe). */
+		readonly bonusCredits: number;
+	}
 	| { readonly type: 'charge.paid'; readonly providerId: string; readonly amount: number }
 	| { readonly type: 'charge.failed'; readonly providerId: string; readonly reason: string }
 	| { readonly type: 'charge.refunded'; readonly providerId: string; readonly amount: number }
@@ -51,6 +72,20 @@ export interface BillingProvider {
 	createCustomer(input: { accountId: string; name: string; email: string; idempotencyKey: string }): Promise<{ customerId: string }>;
 	/** Hosted page that saves a card with 3DS and no charge. */
 	cardSetupUrl(input: { customerId: string; returnUrl: string; idempotencyKey: string }): Promise<{ url: string }>;
+	/**
+	 * Hosted page that charges a credit pack once, saves the card for later charges and accepts
+	 * promotion codes. The result arrives as a `checkout.paid` event.
+	 */
+	packCheckoutUrl(input: {
+		customerId: string;
+		currency: string;
+		amount: number;
+		description: string;
+		purchase: BillingCheckoutPurchase;
+		returnUrl: string;
+		idempotencyKey: string;
+		risk: BillingRiskContext;
+	}): Promise<{ url: string }>;
 	/** Hosted page where the customer manages saved cards and sees invoices. */
 	portalUrl(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
 	/** Creates, finalizes and charges one invoice to the default saved card. */

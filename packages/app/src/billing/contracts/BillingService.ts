@@ -84,6 +84,12 @@ export interface BillingService {
 	 */
 	waitForBilling(ownerId: string, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<boolean>;
 	cardSetupUrl(input: { ownerId: string; name: string; email: string; returnUrl: string }): Promise<string>;
+	/**
+	 * Hosted checkout that buys one credit pack and saves the card in the same step, with promotion
+	 * codes allowed: the way to ask a new owner to pay up front. Nothing is recorded until the
+	 * provider reports it paid, so an abandoned checkout leaves nothing behind.
+	 */
+	packCheckoutUrl(input: { ownerId: string; wallet?: string; bucket: string; pack: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
 	portalUrl(input: { ownerId: string; returnUrl: string }): Promise<string>;
 
 	/**
