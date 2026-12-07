@@ -323,6 +323,45 @@ so Stop ends running commands. Saved calls replay as native items.
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
+## Agent skills
+
+Skills are guides an agent reads only when a task needs them, in the open
+[Agent Skills](https://agentskills.io) format that Claude and Codex also read: a
+folder with a `SKILL.md` (frontmatter `name` and `description`, then
+instructions) and optional `references/`, `scripts/` and `assets/`. Override
+`skills()` to give an agent some. The instructions then list each skill's name and
+description; the agent opens the rest itself.
+
+```ts
+import { Agent, builtInSkills, mergeSkills, type AgentSkill } from '@db3.ai/app/ai';
+
+class SupportAgent extends Agent<SupportContext> {
+	protected override async skills(): Promise<AgentSkill[]> {
+		return mergeSkills(builtInSkills(), await this.organizationSkills());
+	}
+}
+```
+
+- A skill with `files` and no `path` is read through the `skill_open(name, file)`
+  tool, which is added only when such a skill is listed.
+- A coding agent reads skills with its shell instead. `installSkills(workspace,
+  skills, '/workspace/.skills')` copies them read-only into the workspace through its
+  own `run`, skips the copy when the same set is there, makes `scripts/` executable and
+  returns the skills with their `SKILL.md` paths. `workspaceSkills(workspace)` finds the
+  app's own skills in `.agents/skills/` and reports folders that break the format.
+- `mergeSkills(builtIn, organisation, app)` keeps the most specific skill of each name.
+- `parseSkill(text, folder)` and `skillFromFiles(folder, files)` check the format:
+  a 1-64 character lowercase, hyphenated name that matches the folder and a
+  description of up to 1,024 characters. Other frontmatter keys are ignored.
+
+`builtInSkills()` returns the skills that ship with the framework: `db3-cloud`,
+`db3-framework`, `db3-app-features`, `design-basics`, `design-direction`,
+`landing-pages`, `dashboards`, `forms`, `charts`, and the design systems
+`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom` and
+`design-system-shadcn-vue`. Their source is `packages/app/skills/<name>/`; after
+changing one, run `npm run skills:build` to regenerate
+`src/ai/skills/builtInSkills.generated.ts` (a test fails when it is stale).
+
 ## Past conversations and memory
 
 Set `pastConversations = N` on an agent to connect its conversations:
