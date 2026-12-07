@@ -1,12 +1,14 @@
 import type { AIProviderBudgetHook, AIProviderBudgetInput, AIProviderBudgetReservation, AIProviderBudgetResult } from './contracts/AIProviderBudget.js';
 
 /**
- * Applies app-owned admission before one HTTP call. Admission errors propagate;
+ * Applies app-owned admission before one JSON HTTP call (other calls, such as file uploads,
+ * pass straight through). Admission errors propagate;
  * post-call settlement failures report through the optional safe diagnostic
  * callback while retaining the original provider output or transport error.
  */
 export async function providerBudgetFetch(transport: typeof fetch, url: Parameters<typeof fetch>[0], init: RequestInit, input: Omit<AIProviderBudgetInput, 'request'>, reserve: AIProviderBudgetHook, onSettlementError?: (error: unknown) => void): Promise<Response> {
-	if (typeof init.body !== 'string') throw new Error('Budgeted AI requests require a JSON body.');
+	// File uploads and other non-JSON calls produce no tokens, so they are not budgeted.
+	if (typeof init.body !== 'string') return transport(url, init);
 	const request: unknown = JSON.parse(init.body);
 	if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Budgeted AI requests require an object body.');
 	const body = request as Record<string, unknown>;

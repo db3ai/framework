@@ -1,5 +1,6 @@
 /// <reference path="./sdkNodeCompatibility.d.ts" preserve="true" />
 import { providerBudgetFetch } from './providerBudgetFetch.js';
+import { creditsProviderBudget } from './creditsProviderBudget';
 import type { AIProviderBudgetInput } from './contracts/AIProviderBudget.js';
 import { AgentConversations } from './AgentConversations';
 import type { GenerateEmbeddingOptions } from './contracts/AI';
@@ -1273,7 +1274,8 @@ export class Ai {
 	private fetcher(context?: Omit<AIProviderBudgetInput, 'request'>): typeof fetch {
 		const transport = withProviderInactivityTimeout(this.options.fetch || fetch, this.inactivityTimeoutMs(), error => logProviderTimeout(error, context));
 		return (url, init) => {
-			if (!this.options.providerBudget) return transport(url, init);
+			const budget = this.options.providerBudget || (this.options.credits ? creditsProviderBudget(this.options.credits) : null);
+			if (!budget) return transport(url, init);
 			const state = aiExecutionContext.getStore();
 			const aiRequest = context?.aiRequest ?? state?.aiRequest ?? null;
 			const input: Omit<AIProviderBudgetInput, 'request'> = context ?? { provider: (aiRequest?.provider ?? AI_PROVIDER.openai) as AIProvider, model: aiRequest?.model ?? this.config('model', 'gpt-4.1-mini'), operation: aiRequest?.operation ?? 'agents.run.stream', aiRequest, rootAiRequest: state?.rootAiRequest ?? null, scope: aiRequest ? aiRequest.get(this.scopeField) as AIRecordIdentity | string | null : null, user: aiRequest?.user as AIRecordIdentity | string | null };
@@ -1282,7 +1284,7 @@ export class Ai {
 				const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : null;
 				app().log.warn({ action: 'provider-budget:settle-deferred', aiRequestId: aiRequest?.id ?? null, provider: input.provider, model: input.model, errorCode: code && /^[A-Z0-9_]{1,80}$/.test(code) ? code : null }, 'Provider result retained; spending reservation remains pending for reconciliation.');
 			};
-			return providerBudgetFetch(transport, url, init ?? {}, input, this.options.providerBudget, onSettlementError);
+			return providerBudgetFetch(transport, url, init ?? {}, input, budget, onSettlementError);
 		};
 	}
 

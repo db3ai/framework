@@ -1,5 +1,5 @@
 import { ActiveRecord, type FieldBuilder } from '../../db';
-import type { BillingAccountStatus } from '../contracts';
+import type { BillingAccountStatus, CreditAutoTopUp } from '../contracts';
 
 /** One billed owner (for example a Cloud organization): provider customer, saved card and standing. */
 export class BillingAccount extends ActiveRecord {
@@ -21,7 +21,8 @@ export class BillingAccount extends ActiveRecord {
 			cardCountry: field.string({ column: 'card_country', length: 2, maxLength: 2 }),
 			complimentary: field.boolean({ required: true, default: false, comment: 'Everything is free: usage is recorded and invoiced as normal, and each charge is paid at once without the provider.' }),
 			spendLimit: field.integer({ column: 'spend_limit', unsigned: true, comment: 'Monthly limit override in minor units; null uses the config default.' }),
-			autoTopUp: field.json<Record<string, string>>({ column: 'auto_top_up', comment: 'Credit bucket to pack bought automatically when low.' }),
+			plan: field.string({ length: 120, maxLength: 120, comment: 'Plan key from db3/billing.json plans; null for none.' }),
+			autoTopUp: field.json<CreditAutoTopUp[]>({ column: 'auto_top_up', comment: 'Packs bought automatically when a wallet bucket runs low: [{ wallet, bucket, pack }].' }),
 			pastDueSince: field.timestamp({ column: 'past_due_since' }),
 			suspendedReason: field.string({ column: 'suspended_reason', length: 255, maxLength: 255 }),
 			firstPaidAt: field.timestamp({ column: 'first_paid_at' }),
@@ -42,7 +43,8 @@ export class BillingAccount extends ActiveRecord {
 	declare cardCountry: string | null;
 	declare complimentary: boolean;
 	declare spendLimit: number | null;
-	declare autoTopUp: Record<string, string> | null;
+	declare plan: string | null;
+	declare autoTopUp: CreditAutoTopUp[] | null;
 	declare pastDueSince: Date | null;
 	declare suspendedReason: string | null;
 	declare firstPaidAt: Date | null;

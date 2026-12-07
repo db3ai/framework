@@ -13,6 +13,14 @@ describe('provider budget HTTP lifecycle', () => {
 		expect(JSON.parse(sent).max_output_tokens).toBe(400);
 		expect(events).toEqual(['reserve', 'provider', 'settle']);
 	});
+	it('sends file uploads and other non-JSON calls without a reservation', async () => {
+		const reserve = vi.fn();
+		const form = new FormData();
+		form.set('purpose', 'user_data');
+		const response = await providerBudgetFetch(async () => Response.json({ id: 'file-1' }), 'https://provider.test/files', { method: 'POST', body: form }, context, reserve);
+		expect(await response.json()).toEqual({ id: 'file-1' });
+		expect(reserve).not.toHaveBeenCalled();
+	});
 	/** Verifies the deadline abort and that a settled request cancels its long-lived timer. */
 	it('aborts at the run deadline and clears its timer once the request settles', async () => {
 		const timedOut = providerBudgetFetch((_url, init) => new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))), 'https://provider.test/responses', { body: '{}' }, context, async () => ({ deadline: new Date(Date.now() + 20), async settle() {} }));

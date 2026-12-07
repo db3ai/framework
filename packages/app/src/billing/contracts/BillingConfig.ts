@@ -41,6 +41,18 @@ export interface BillingCreditBucket {
 }
 
 /**
+ * A plan: one monthly price that brings monthly credits, such as Pro at $20 with 2,000 AI credits.
+ * The price is a `month` price in `prices`, so a plan started mid-month is billed for the hours it ran.
+ */
+export interface BillingPlan {
+	readonly label: string;
+	/** A `month` price in `prices`. */
+	readonly price: string;
+	/** Monthly use-or-lose credits per bucket, given as the owner's allowance. */
+	readonly credits: Readonly<Record<string, number>>;
+}
+
+/**
  * Parsed `db3/billing.json`. Behaviour lives in this checked-in file; the
  * environment holds only provider secrets.
  */
@@ -55,4 +67,5 @@ export interface BillingConfig {
 	/** Flat line added once to every month that has other charges, for db3's own costs. Off when absent. */
 	readonly platformFee?: { readonly amount: number; readonly label: string };
 	readonly credits: Readonly<Record<string, BillingCreditBucket>>;
+	readonly plans: Readonly<Record<string, BillingPlan>>;
 }

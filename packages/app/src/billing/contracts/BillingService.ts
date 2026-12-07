@@ -1,5 +1,6 @@
 import type { BillingCard } from './BillingProvider';
 import type { BillingInvoiceLine, BillingPeriod } from './BillingUsage';
+import type { CreditsService } from './CreditsService';
 
 /**
  * - `none`: no saved card yet.
@@ -20,7 +21,10 @@ export interface BillingAccountSummary {
 	readonly spendLimit: number | null;
 	/** When paid work stops if the overdue invoice is still unpaid. */
 	readonly graceEndsAt: Date | null;
+	/** Credits available per bucket in the owner's own wallet. */
 	readonly credits: Readonly<Record<string, number>>;
+	/** Plan key from `db3/billing.json` plans, or null. */
+	readonly plan: string | null;
 	/** Everything is free: charges are still made, with their lines, and paid at once without the provider. */
 	readonly complimentary: boolean;
 }
@@ -35,8 +39,9 @@ export interface BillingInvoiceSummary {
 	/** First day of the month an invoice covers; null for credit packs. */
 	readonly periodStart: Date | null;
 	readonly lines: readonly BillingInvoiceLine[];
-	/** Credit packs: the bucket and credits granted. */
+	/** Credit packs: the bucket, wallet and credits granted. */
 	readonly bucket: string | null;
+	readonly wallet: string | null;
 	readonly credits: number | null;
 	/** Where the owner pays or confirms a charge that is not paid yet. */
 	readonly payUrl: string | null;
@@ -44,14 +49,6 @@ export interface BillingInvoiceSummary {
 	readonly complimentary: boolean;
 	readonly paidAt: Date | null;
 	readonly createdAt: Date;
-}
-
-/** Credits one source spent from one bucket. */
-export interface BillingCreditUsage {
-	readonly bucket: string;
-	/** What the spend named, such as an app id (`studio`); null when it named none. */
-	readonly source: string | null;
-	readonly credits: number;
 }
 
 /** This month so far, worked out exactly as the invoice will be. */
@@ -105,48 +102,21 @@ export interface BillingService {
 	/** One counted use of a `use` price. The same `key` is recorded once. */
 	recordUse(input: { ownerId: string; key: string; price: string; quantity?: number; at?: Date }): Promise<void>;
 
-	creditBalance(ownerId: string, bucket: string): Promise<number>;
 	/**
-	 * Whether new work may start on a bucket: the balance is above 0, or the owner is
-	 * complimentary. A suspended owner never may.
+	 * Puts the owner on a plan, or none (`null`). The plan's price runs as usage from now, so a
+	 * mid-month change is billed for the hours each plan ran, on the one monthly invoice; its credits
+	 * become the owner's monthly allowance. A new allowance amount applies from the next month.
 	 */
-	creditsAvailable(ownerId: string, bucket: string): Promise<boolean>;
-	/**
-	 * Spends credits for finished or reserved work. The same `key` spends once.
-	 * `overdraw` records work that already happened even past zero; the balance goes negative
-	 * and the next pack pays it back.
-	 * Throws `BillingCreditsExhaustedError` when the balance is too low; when auto
-	 * top-up is on, a top-up is started first and the error says so.
-	 */
-	spendCredits(input: { ownerId: string; bucket: string; amount: number; key: string; source?: string; overdraw?: boolean }): Promise<{ balance: number }>;
-	/**
-	 * Brings what `key` has spent up to `total` credits, for work whose cost grows as it runs
-	 * (an AI run that is stopped, retried or continued). Spends only the difference from earlier
-	 * settlements of the same key, always past zero, and never gives credits back.
-	 * @returns The credits this call spent, and the balance after it.
-	 */
-	settleCredits(input: { ownerId: string; bucket: string; key: string; total: number; source?: string }): Promise<{ spent: number; balance: number }>;
-	/**
-	 * Credits for work that cost `cost` minor units (fractions allowed, such as 0.37 cents of AI
-	 * tokens), using the bucket's `fromCost`; rounds up, and any cost above 0 is at least 1 credit.
-	 */
-	creditsForCost(bucket: string, cost: number): number;
-	/**
-	 * Credits spent since a moment (default: the start of this month), per bucket and per
-	 * `source` the spends named, most first. Spends without a source come back as `null`.
-	 */
-	creditUsage(ownerId: string, options?: { since?: Date }): Promise<BillingCreditUsage[]>;
-	/** Charges the saved card for a pack; credits arrive when the charge is paid. */
-	buyCredits(input: { ownerId: string; bucket: string; pack: string; ipAddress?: string }): Promise<{ status: 'paid' | 'pending' | 'failed'; payUrl?: string }>;
-	setAutoTopUp(input: { ownerId: string; bucket: string; pack: string | null }): Promise<void>;
-	/** Credit bucket to the pack bought automatically when it runs low. */
-	autoTopUp(ownerId: string): Promise<Readonly<Record<string, string>>>;
+	setPlan(input: { ownerId: string; plan: string | null }): Promise<void>;
 
-	/** Charges one invoice per owner with usage in the period. Safe to run again. */
+	/** Prepaid credits: wallets, monthly allowances, packs, holds and spends. */
+	readonly credits: CreditsService;
+
 	/** This month's usage so far as invoice lines. */
 	previewInvoice(ownerId: string): Promise<BillingInvoicePreview>;
 	/** The owner's charges, newest first. */
 	invoices(ownerId: string, options?: { limit?: number }): Promise<BillingInvoiceSummary[]>;
+	/** Charges one invoice per owner with usage in the period. Safe to run again. */
 	invoicePeriod(period: BillingPeriod): Promise<{ invoiced: number; failed: number }>;
 	/** Stores and applies one provider webhook. The same provider event applies once. */
 	handleWebhook(rawBody: Buffer, signature: string): Promise<void>;
