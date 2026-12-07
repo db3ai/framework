@@ -5,6 +5,15 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- AI: agent skills in the open Agent Skills format (`SKILL.md` folders). Override
+	`Agent.skills()` to list skills in an agent's instructions by description; agents without
+	a shell read them with the new `skill_open` tool. `installSkills()` copies skills read-only
+	into a coding workspace through its `run` (once per version), `workspaceSkills()` finds an
+	app's own `.agents/skills/`, and `mergeSkills()`, `parseSkill()` and `skillFromFiles()`
+	combine and check them. `builtInSkills()` ships 13 skills: db3 Cloud, the framework, app
+	features, design basics, design direction, landing pages, dashboards, forms, charts and
+	four design systems (plain CSS, Tailwind, DOM Studio, shadcn-vue). Source in
+	`packages/app/skills/`, bundled by `npm run skills:build`.
 - AI: coding agents can look at images. `codingTools()` adds `view_image`, which scales an
 	image to fit 2048px and shows it to the model as WebP in that turn; the saved result is a
 	JSON note, so history never carries image data. `CodingWorkspace` gains
