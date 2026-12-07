@@ -43,7 +43,7 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 					return reply.code(404).send({ message: 'App route not found.' });
 				});
 			} catch (error) {
-				if (error instanceof AppRouteError) return reply.code(error.statusCode).send({ message: error.message });
+				if (error instanceof AppRouteError) return reply.code(error.statusCode).send({ message: error.message, ...(error.code ? { code: error.code } : {}) });
 				throw error;
 			}
 		},

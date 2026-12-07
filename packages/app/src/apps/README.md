@@ -367,6 +367,10 @@ export const noteRoutes: AppRoute<App>[] = [
 ```
 
 - `summary` is one sentence: the route's line in the reference and its tool's description.
+- Throw `AppRouteError(status, message)` for an expected refusal; the person sees `{ message }`.
+  Add `{ code }` for a reason every screen answers the same way, such as
+  `new AppRouteError(402, 'Set up billing to start building.', { code: 'billing_required' })`,
+  which answers `{ message, code }` so one client handler can open a billing dialog.
 - `risk` is `read`, `private` (people's data or secrets), `change`, `risky` (costs
   money, interrupts a service, opens access) or `destructive`. `APP_ROUTE_RISKS`
   says what each means.

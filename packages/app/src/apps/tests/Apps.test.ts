@@ -371,11 +371,15 @@ describe('app composition through public exports', () => {
 		await application.apps.boot();
 		const server = Fastify();
 		registerAppRoutes(server, application.apps, async request => {
+			if (request.headers.authorization === 'unpaid') throw new AppRouteError(402, 'Set up billing first.', { code: 'billing_required' });
 			if (request.headers.authorization !== 'test-user') throw new AppRouteError(401, 'Please sign in.');
 			return { id: 'verified-person' };
 		});
 		try {
-			expect((await server.inject('/api/apps/social')).statusCode).toBe(401);
+			expect((await server.inject('/api/apps/social')).json()).toEqual({ message: 'Please sign in.' });
+			// A code travels beside the message, so every screen can answer it the same way.
+			const unpaid = await server.inject({ url: '/api/apps/social', headers: { authorization: 'unpaid' } });
+			expect([unpaid.statusCode, unpaid.json()]).toEqual([402, { message: 'Set up billing first.', code: 'billing_required' }]);
 			expect((await server.inject({ url: '/api/apps/social', headers: { authorization: 'test-user' } })).json()).toEqual({ label: 'social', actor: 'verified-person' });
 			await application.apps.close();
 			expect((await server.inject('/api/apps/social')).statusCode).toBe(404);
