@@ -99,6 +99,6 @@ export async function up(knex: Knex): Promise<void> {
  * @param _knex - Unused Knex connection supplied by the migration runner.
  * @returns Promise that always rejects before performing database DDL.
  */
-export async function down(_knex: Knex): Promise<void> {
-	throw new Error('Generated database migrations are forward-only.');
+export function down(_knex: Knex): Promise<void> {
+	return Promise.reject(new Error('Generated database migrations are forward-only.'));
 }

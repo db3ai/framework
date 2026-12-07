@@ -15,15 +15,12 @@ export function pruneNotifications(days: number, now = new Date()): Promise<numb
 	return pruneBefore(cutoffId(days, now));
 }
 
-/** Deletes finished rows with ids below the cutoff, in batches. */
+/** Deletes one batch of finished rows with ids below the cutoff, then the next while batches are full. */
 async function pruneBefore(cutoff: string): Promise<number> {
-	let deleted = 0;
-	for (;;) {
-		const rows = await NotificationRecord.query().where('id', '<', cutoff).whereIn('status', ['sending', 'sent', 'failed', 'skipped']).orderBy('id').limit(BATCH).all();
-		if (!rows.length) return deleted;
-		deleted += await NotificationRecord.query().whereIn('id', rows.map((row: NotificationRecord) => row.id)).delete();
-		if (rows.length < BATCH) return deleted;
-	}
+	const rows = await NotificationRecord.query().where('id', '<', cutoff).whereIn('status', ['sending', 'sent', 'failed', 'skipped']).orderBy('id').limit(BATCH).all();
+	if (!rows.length) return 0;
+	const deleted = await NotificationRecord.query().whereIn('id', rows.map((row: NotificationRecord) => row.id)).delete();
+	return rows.length < BATCH ? deleted : deleted + await pruneBefore(cutoff);
 }
 
 /** Lowest-sorting ULID `days` before `now`; every id below it was created earlier. */
