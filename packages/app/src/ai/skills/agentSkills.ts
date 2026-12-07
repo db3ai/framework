@@ -22,6 +22,9 @@ export interface AgentSkill {
 	files?: Readonly<Record<string, string>>;
 }
 
+/** Skill folders by name, each holding its text files by path relative to the folder. */
+export type SkillFolders = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** A SKILL.md that does not follow the format. */
 export class SkillFormatError extends Error {}
 
