@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { App } from '@db3.ai/app/server';
-import { Agent, AiConversation, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, readImageThroughShell, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
+import { Agent, AiConversation, builtInSkills, type AgentSkill, AiMessage, AiRateLimitBucket, AiRateLimitReservation, AiRequest, CODING_AGENT_INSTRUCTIONS, LocalCodingWorkspace, codingTools, readImageThroughShell, workspacePath, type AgentTool, type BaseAgentContext } from '@db3.ai/app/ai';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 let database: GeneratedTestDatabase;
@@ -43,6 +43,14 @@ class FolderCodingAgent extends Agent<BaseAgentContext & { root: string }> {
 	protected instructions(): string { return CODING_AGENT_INSTRUCTIONS; }
 	/** Gives the model the native coding tools over a local folder. */
 	protected tools(): AgentTool[] { return codingTools(new LocalCodingWorkspace(this.context.root), { signal: () => this.runSignal }); }
+}
+
+/** An agent with no shell that reads the built-in skills through skill_open. */
+class SkilledAgent extends Agent<BaseAgentContext> {
+	protected override readonly maxTurns = null;
+	protected instructions(): string { return 'Help with design.'; }
+	protected tools(): AgentTool[] { return []; }
+	protected override async skills(): Promise<AgentSkill[]> { return builtInSkills(); }
 }
 
 beforeAll(async () => {
@@ -180,5 +188,22 @@ describe('Local coding workspace', () => {
 		const [tool] = codingTools(workspace, { defaultTimeoutMs: 1_000 });
 		const result = await (tool as unknown as { shell: { run(action: unknown): Promise<{ output: { outcome: { type: string } }[] }> } }).shell.run({ commands: ['sleep 5', 'echo never'] });
 		expect(result.output.map(entry => entry.outcome.type)).toEqual(['timeout']);
+	});
+});
+
+describe('Agent skills', () => {
+	it('lists skills in the instructions and lets an agent without a shell open one', async () => {
+		fetch
+			.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_skill', call_id: 'call_skill', name: 'skill_open', arguments: JSON.stringify({ name: 'forms', file: null }) }]))
+			.mockResolvedValueOnce(textStream('Labels go above fields.'));
+
+		await new SkilledAgent({ user: 'ada', scope: 'team-a' }).run('Where do labels go?');
+
+		const first = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+		expect(first.instructions).toContain('# Skills');
+		expect(first.instructions).toMatch(/- forms: Designing forms/);
+		expect(first.tools.map((tool: { name?: string }) => tool.name)).toContain('skill_open');
+		const output = requestInput(1).find(item => item.type === 'function_call_output') as { output: string };
+		expect(output.output).toContain('visible `<label>`');
 	});
 });

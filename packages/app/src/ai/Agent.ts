@@ -34,6 +34,7 @@ import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, re
 import { serializeQueuedAgent } from './registry.js';
 import { normalizeAgentToolResult } from './toolHelpers.js';
 import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
+import { skillInstructions, skillTools, type AgentSkill } from './skills/agentSkills.js';
 import { NOTIFY_USER_INSTRUCTIONS, notifyUserTool } from './agentNotifyTool.js';
 import { listConversations, pastConversationsInstructions, pastConversationTools, summarizeConversation, type ConversationFamily } from './pastConversations.js';
 import { INTERRUPTED_TOOL_CALL_MESSAGE, unresolvedToolCallIds } from './toolCallRecovery.js';
@@ -733,6 +734,13 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Scope of the notes this agent saves and reads with memory tools, such as `project:<id>`; null is off. */
 	protected memoryScope(): string | null { return null; }
 
+	/**
+	 * Skills this agent may use, listed in its instructions by description. Skills with a
+	 * `path` are read with the agent's shell; the others through `skill_open`. Return
+	 * `builtInSkills()` to give an agent the framework's own; none by default.
+	 */
+	protected async skills(): Promise<AgentSkill[]> { return []; }
+
 	/** Sees a memory note saved or deleted. */
 	protected async onMemoryChanged(): Promise<void> {}
 
@@ -816,20 +824,22 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		return false;
 	}
 
-	/** The bucket and owner a top-level run spends, or null when this run spends no credits. */
-	#creditAccount(): { bucket: string; ownerId: string; source: string } | null {
-		const bucket = app().ai.credits?.bucket;
+	/** The wallet a top-level run spends, or null when this run spends no credits. */
+	async #creditWallet(): Promise<{ ownerId: string; wallet?: string; bucket: string; source: string } | null> {
+		const options = app().ai.credits;
 		const source = this.creditSource();
-		const ownerId = this.scopeId();
-		if (!bucket || source === null || !ownerId || this.context.parentAiRequestId) return null;
-		return { bucket, ownerId, source };
+		const scope = this.scopeId();
+		if (!options || source === null || !scope || this.context.parentAiRequestId) return null;
+		const payer = options.wallet ? await options.wallet(scope) : { ownerId: scope };
+		if (!payer) return null;
+		return { ownerId: payer.ownerId, ...(payer.wallet ? { wallet: payer.wallet } : {}), bucket: options.bucket, source };
 	}
 
-	/** Refuses to start a top-level run while its owner has no credits left. */
+	/** Refuses to start a top-level run while its wallet has no credits left. */
 	async #assertCredits(): Promise<void> {
-		const account = this.#creditAccount();
-		if (!account || this.startsWithoutCredits() || await app().billing.creditsAvailable(account.ownerId, account.bucket)) return;
-		throw new BillingCreditsExhaustedError(account.ownerId, account.bucket, await app().billing.creditBalance(account.ownerId, account.bucket), false);
+		const wallet = await this.#creditWallet();
+		if (!wallet || this.startsWithoutCredits() || await app().billing.credits.canStart(wallet)) return;
+		throw new BillingCreditsExhaustedError(wallet.ownerId, wallet.bucket, (await app().billing.credits.balance(wallet)).available, false, wallet.wallet ?? null);
 	}
 
 	/**
@@ -839,12 +849,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @returns Credits the run has cost in all, or null when it spends no credits.
 	 */
 	async #settleCredits(rootAiRequestId: string, costUSD?: number): Promise<number | null> {
-		const account = this.#creditAccount();
-		if (!account) return null;
 		try {
+			const wallet = await this.#creditWallet();
+			if (!wallet) return null;
 			const cost = costUSD ?? (await app().ai.models.request.runCostSummary(rootAiRequestId))?.totalCostUSD ?? 0;
-			const total = app().billing.creditsForCost(account.bucket, cost * 100);
-			await app().billing.settleCredits({ ownerId: account.ownerId, bucket: account.bucket, key: `ai-run:${rootAiRequestId}`, total, source: account.source });
+			const total = app().billing.credits.forCost(wallet.bucket, cost * 100);
+			await app().billing.credits.settle({ ...wallet, key: `ai-run:${rootAiRequestId}`, total });
 			return total;
 		} catch (error) {
 			app().log.error({ err: error, action: 'ai:credits-settle-failed', agent: this.agentName, aiRequestId: rootAiRequestId }, 'AI credits for this run could not be recorded.');
@@ -922,9 +932,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attached = attachedFileIds(previousMessages, files);
 		this.#attachedFiles = attached.size ? attached : null;
 		const views = this.views();
+		const skills = await this.skills();
 		const notifies = Boolean(app().ai.conversations.options?.attention);
-		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : [], ...notifies ? [notifyUserTool(() => this.#runIdentity())] : []];
+		const tools = [...this.tools(), ...views.flatMap(view => view.tools?.() ?? []), ...family ? pastConversationTools(family, () => conversationId) : [], ...memory ? memoryTools(memory, () => conversationId, () => this.onMemoryChanged()) : [], ...attached.size ? [attachedRowsTool(() => attached, this.attachedRowsPerRead)] : [], ...notifies ? [notifyUserTool(() => this.#runIdentity())] : [], ...skillTools(skills)];
 		const sections = [await this.instructions()];
+		if (skills.length) sections.push(skillInstructions(skills));
 		if (notifies) sections.push(NOTIFY_USER_INSTRUCTIONS);
 		if (views.length) sections.push(await viewInstructions(views));
 		if (memory) sections.push(memoryInstructions(await listMemories(memory)));
@@ -1269,6 +1281,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				if (simulatedOutage) throw simulatedOutage;
 
 				const executionState = attemptState;
+				executionState.creditWallet = this.startsWithoutCredits() ? null : await this.#creditWallet();
 				return await aiExecutionContext.run(executionState, async () => {
 					providerStarted = true;
 					const compactionHistory = new AgentCompactionHistory();
@@ -2480,16 +2493,17 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 }
 
 /**
- * Restores local capacity deferrals wrapped as connection failures by the SDK.
+ * Restores local refusals wrapped as connection failures by the SDK: capacity deferrals, and
+ * credit holds or run limits refused before a provider call.
  *
  * @param error - SDK or application failure from an agent turn.
- * @returns Original limiter deferral, or the unchanged failure for normal handling.
+ * @returns Original deferral or refusal, or the unchanged failure for normal handling.
  */
 function agentRateLimitError(error: unknown): unknown {
 	const seen = new Set<unknown>();
 	let current = error;
 	while (current instanceof Error && !seen.has(current)) {
-		if (isQueueRetryLaterError(current) || current instanceof AIProviderStoppedError) return current;
+		if (isQueueRetryLaterError(current) || current instanceof AIProviderStoppedError || current instanceof BillingCreditsExhaustedError || current instanceof AIAllowanceExceededError) return current;
 		seen.add(current);
 		current = current.cause;
 	}
@@ -4075,7 +4089,7 @@ function numberOrNull(value: number): number | null {
  */
 function agentErrorPayload(error: unknown, fallback: string): agent.AgentToolErrorPayload {
 	return {
-		code: error instanceof AIAllowanceExceededError ? error.publicCode : undefined,
+		code: error instanceof AIAllowanceExceededError ? error.publicCode : error instanceof BillingCreditsExhaustedError ? 'credits_exhausted' : undefined,
 		message: error instanceof Error && error.message ? error.message : fallback,
 		details: error instanceof AgentAuthorizationError ? undefined : errorDetails(error),
 	};

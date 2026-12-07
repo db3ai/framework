@@ -26,6 +26,35 @@ Pure, App and Create use one lockstep version and one release entry.
 	closes it when the item is read in the app. `send()` returns `{ userId, inApp, channels }`.
 	`NotificationFollowUp` is `{ notificationId, message }`. `ai.streaming.attention.channels`
 	is removed: use `notifications.types['ai.conversation']`.
+- App billing: credits move to `app().billing.credits` (`CreditsService`): wallets inside an owner
+	(optional `wallet`, such as `website:42`), grants that may expire and are spent
+	soonest-expiring first, monthly use-or-lose allowances added on first touch in each period
+	(`setAllowance`, `pauseAllowance`, `resumeAllowance`; calendar months or an `anchor`),
+	`hold`/`release` for running work, `refund` back to the grants that paid, and owed credits
+	taken from the next grant. Plans (`plans` in `db3/billing.json`, `billing.setPlan`): one
+	monthly price plus monthly credits. Removed `creditBalance`, `creditsAvailable`,
+	`spendCredits`, `settleCredits`, `creditsForCost`, `creditUsage`, `buyCredits`,
+	`setAutoTopUp` and `autoTopUp` from `app().billing` (use `credits.balance`, `canStart`,
+	`spend`, `settle`, `forCost`, `usage`, `buy`, `setAutoTopUp`, `autoTopUps`).
+	`billing_credit_entries` is replaced by `billing_credit_grants`, `billing_credit_spends`,
+	`billing_credit_allowances` and `billing_credit_holds`; `billing_accounts` gains `plan` and
+	`auto_top_up` becomes a list; `billing_charges` gains `wallet`. Apps need a migration that
+	moves existing balances.
+- App AI: `ai.credits.wallet` maps a scope to the owner and wallet that pay; agent runs hold
+	their cost so far plus the next call's worst case before every provider call, and
+	`ai.credits.maxPerRun` caps one run. A refused hold ends the run with a
+	`credits_exhausted` error event. A provider budget now passes file uploads and other
+	non-JSON calls straight through instead of refusing them.
+
+- AI: agent skills in the open Agent Skills format (`SKILL.md` folders). Override
+	`Agent.skills()` to list skills in an agent's instructions by description; agents without
+	a shell read them with the new `skill_open` tool. `installSkills()` copies skills read-only
+	into a coding workspace through its `run` (once per version), `workspaceSkills()` finds an
+	app's own `.agents/skills/`, and `mergeSkills()`, `parseSkill()` and `skillFromFiles()`
+	combine and check them. `builtInSkills()` ships 13 skills: db3 Cloud, the framework, app
+	features, design basics, design direction, landing pages, dashboards, forms, charts and
+	four design systems (plain CSS, Tailwind, DOM Studio, shadcn-vue). Source in
+	`packages/app/skills/`, bundled by `npm run skills:build`.
 - AI: coding agents can look at images. `codingTools()` adds `view_image`, which scales an
 	image to fit 2048px and shows it to the model as WebP in that turn; the saved result is a
 	JSON note, so history never carries image data. `CodingWorkspace` gains

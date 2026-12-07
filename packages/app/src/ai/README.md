@@ -322,6 +322,45 @@ so Stop ends running commands. Saved calls replay as native items.
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
+## Agent skills
+
+Skills are guides an agent reads only when a task needs them, in the open
+[Agent Skills](https://agentskills.io) format that Claude and Codex also read: a
+folder with a `SKILL.md` (frontmatter `name` and `description`, then
+instructions) and optional `references/`, `scripts/` and `assets/`. Override
+`skills()` to give an agent some. The instructions then list each skill's name and
+description; the agent opens the rest itself.
+
+```ts
+import { Agent, builtInSkills, mergeSkills, type AgentSkill } from '@db3.ai/app/ai';
+
+class SupportAgent extends Agent<SupportContext> {
+	protected override async skills(): Promise<AgentSkill[]> {
+		return mergeSkills(builtInSkills(), await this.organizationSkills());
+	}
+}
+```
+
+- A skill with `files` and no `path` is read through the `skill_open(name, file)`
+  tool, which is added only when such a skill is listed.
+- A coding agent reads skills with its shell instead. `installSkills(workspace,
+  skills, '/workspace/.skills')` copies them read-only into the workspace through its
+  own `run`, skips the copy when the same set is there, makes `scripts/` executable and
+  returns the skills with their `SKILL.md` paths. `workspaceSkills(workspace)` finds the
+  app's own skills in `.agents/skills/` and reports folders that break the format.
+- `mergeSkills(builtIn, organisation, app)` keeps the most specific skill of each name.
+- `parseSkill(text, folder)` and `skillFromFiles(folder, files)` check the format:
+  a 1-64 character lowercase, hyphenated name that matches the folder and a
+  description of up to 1,024 characters. Other frontmatter keys are ignored.
+
+`builtInSkills()` returns the skills that ship with the framework: `db3-cloud`,
+`db3-framework`, `db3-app-features`, `design-basics`, `design-direction`,
+`landing-pages`, `dashboards`, `forms`, `charts`, and the design systems
+`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom` and
+`design-system-shadcn-vue`. Their source is `packages/app/skills/<name>/`; after
+changing one, run `npm run skills:build` to regenerate
+`src/ai/skills/builtInSkills.generated.ts` (a test fails when it is stale).
+
 ## Past conversations and memory
 
 Set `pastConversations = N` on an agent to connect its conversations:
@@ -452,25 +491,37 @@ failure after provider execution.
 
 ## Charging agent runs to credits
 
-Pass `credits: { bucket }` to bill agent runs through `app().billing` credits. The agent's
-scope is the billing owner (an organization, say), so give every agent a `scope`:
+Pass `credits: { bucket }` to bill agent runs through `app().billing.credits`. By default the
+agent's scope is the billing owner (an organization, say), so give every agent a `scope`:
 
 ```ts
-new App({ ai: { credits: { bucket: 'ai' } }, billing: { provider: stripeBillingProvider() } });
+new App({ ai: { credits: { bucket: 'ai', maxPerRun: 2000 } }, billing: { provider: stripeBillingProvider() } });
 
 await new StudioAgent({ user, scope: organization.id }).queue('Add a contact form.');
 ```
 
-- A top-level run (`run`, `stream`, `queue`) starts only while
-  `app().billing.creditsAvailable(scope, bucket)` is true: credits above 0, or a complimentary
-  owner. Otherwise it throws `BillingCreditsExhaustedError` before any conversation or provider
-  call, so a route can answer 402.
+When a scope is not the payer, `wallet` maps it to an owner and wallet, such as a website paid by
+its organization from that website's own credits:
+
+```ts
+credits: { bucket: 'ai', wallet: async scope => ({ ownerId: await organizationOf(scope), wallet: scope }) }
+```
+
+- A top-level run (`run`, `stream`, `queue`) starts only while `credits.canStart` is true:
+  credits above 0, or a complimentary owner. Otherwise it throws `BillingCreditsExhaustedError`
+  before any conversation or provider call, so a route can answer 402.
   Override `startsWithoutCredits()` to return true for a run that finishes work already
   started, such as cleanup after a run that used the last credits; it is still charged.
+- Before every provider call the run **holds** what it has cost so far plus that call's worst case
+  (its output ceiling, or 16,384 tokens), keyed `ai-run:<root request id>`. Parallel runs cannot
+  then overspend the last credits, and a run stops with a `credits_exhausted` error event when
+  its wallet cannot cover the next call. An app's own `providerBudget` replaces these holds.
+- `maxPerRun` caps one run: each call's output ceiling is lowered to fit what is left, and a run
+  that reached the cap stops with `AIAllowanceExceededError`.
 - When the run completes, fails or is stopped, its provider cost (the whole request tree,
-  sub-agents included) becomes credits through `creditsForCost`, settled with
-  `billing.settleCredits` under the key `ai-run:<root request id>`. A continued or retried run
-  spends only the difference. The work already happened, so it is charged past zero.
+  sub-agents included) becomes credits through `credits.forCost`, settled with
+  `credits.settle` under the same key, which ends the hold. A continued or retried run spends only
+  the difference. The work already happened, so it is charged past zero.
 - `run.completed` events and results carry the credits as `creditCost`.
 - Spends are recorded under `creditSource()`: the agent name before its first dot
   (`studio.coding` is `studio`). Override it to name an app; return `null` for an agent that

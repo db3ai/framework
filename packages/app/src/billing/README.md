@@ -14,10 +14,19 @@ holds only provider secrets. The payment provider sits behind the
 	"prices": {
 		"server.small": { "per": "month", "amount": 600, "label": "db3 Server (1 GB)" },
 		"addon.security-monitor": { "per": "day", "amount": 10, "label": "Security monitor" },
-		"domain.check": { "per": "use", "amount": 2, "label": "Domain check" }
+		"domain.check": { "per": "use", "amount": 2, "label": "Domain check" },
+		"plan.pro": { "per": "month", "amount": 2000, "label": "Pro plan" }
 	},
 	"credits": {
-		"ai": { "label": "AI credits", "packs": { "ai-10": { "amount": 1000, "credits": 1000 } }, "autoTopUp": { "below": 100, "pack": "ai-10" } }
+		"ai": {
+			"label": "AI credits",
+			"packs": { "ai-10": { "amount": 1000, "credits": 1000 } },
+			"autoTopUp": { "below": 100, "pack": "ai-10" },
+			"fromCost": { "minorPerCredit": 1, "markup": 0.2 }
+		}
+	},
+	"plans": {
+		"pro": { "label": "Pro", "price": "plan.pro", "credits": { "ai": 2000 } }
 	}
 }
 ```
@@ -45,20 +54,6 @@ await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 
 await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 'server.medium' }); // resize
 await app().billing.stopUsage({ ownerId: org.id, resourceId: server.id }); // destroy
 
-// AI work spends prepaid credits; running out stops only that work.
-await app().billing.spendCredits({ ownerId: org.id, bucket: 'ai', amount: 12, key: run.id, source: 'studio' });
-await app().billing.creditUsage(org.id); // this month, by bucket and source, for a Usage page
-// Work priced by its cost (credits.ai.fromCost: minorPerCredit + markup). overdraw records
-// work that already ran even past zero; the next pack pays the balance back.
-const credits = app().billing.creditsForCost('ai', run.costCents);
-await app().billing.spendCredits({ ownerId: org.id, bucket: 'ai', amount: credits, key: run.id, source: 'studio', overdraw: true });
-
-// Work whose cost grows as it runs (an AI run stopped, retried or continued): bring the key up
-// to a total; only the difference is spent. AI agents do this themselves with ai.credits.
-await app().billing.settleCredits({ ownerId: org.id, bucket: 'ai', key: `ai-run:${run.id}`, total: credits, source: 'studio' });
-// Before starting work: credits above 0, or complimentary, and not suspended.
-if (!await app().billing.creditsAvailable(org.id, 'ai')) throw new AppRouteError(402, 'Out of AI credits.');
-
 // Monthly, from the scheduler: charge last month. Safe to run again.
 await app().billing.invoicePeriod({ start: lastMonthStart, end: thisMonthStart });
 
@@ -66,12 +61,108 @@ await app().billing.invoicePeriod({ start: lastMonthStart, end: thisMonthStart }
 await app().billing.handleWebhook(rawBody, signature);
 ```
 
+## Plans
+
+A plan is one monthly price that brings monthly credits, like Replit or Base44: Pro at $20 with
+2,000 AI credits that refill every month. Its `price` is a `month` price, so it lands on the
+owner's one monthly invoice, and a plan started or changed mid-month is billed for the hours it ran.
+
+```ts
+await app().billing.setPlan({ ownerId: org.id, plan: 'pro' });
+await app().billing.setPlan({ ownerId: org.id, plan: null }); // cancel: price stops, no more monthly credits
+(await app().billing.summary(org.id)).plan; // 'pro'
+```
+
+Changing plan changes the monthly credits from the next month; this month's credits stay as granted,
+and cancelling then choosing a plan again in the same month does not refill it.
+
+## Credits
+
+`app().billing.credits` holds prepaid credits. Every change has a `key`, so a retry applies once.
+
+- **Owner** pays: the card, invoices and standing belong to it.
+- **Wallet** splits an owner's credits when the app needs to, such as `website:42`. Leave it out
+  and the owner has one wallet. Users never see the word; show your own labels.
+- **Bucket** is what credits are for, from `credits` in `db3/billing.json`, such as `ai`.
+- **Grant** is credits arriving (a pack, coupon, monthly allowance, admin). It may expire.
+- **Spend** is credits leaving, named by a `source` (an app id or agent name) for Usage pages.
+
+Spending takes the soonest-expiring credits first, so this month's allowance goes before packs,
+which never expire.
+
+```ts
+const org = { ownerId: organization.id, bucket: 'ai' };
+
+// Before starting work: credits above 0, or complimentary, and not suspended.
+if (!await app().billing.credits.canStart(org)) throw new AppRouteError(402, 'Out of AI credits.');
+
+// A coupon or sign-up gift. Without expiresAt it lasts until spent.
+await app().billing.credits.grant({ ...org, credits: 500, key: `coupon:${coupon.id}`, source: 'coupon', expiresAt: trialEnds });
+
+// Use-or-lose monthly credits. No scheduler: each month's grant is added the first time anything
+// reads or spends the wallet in that month. Plans set this for you.
+await app().billing.credits.setAllowance({ ...org, allowance: { credits: 2000 } });
+
+// Spend once per key; throws BillingCreditsExhaustedError when too few are available.
+// overdraw records work that already ran even past zero; the next grant pays it back.
+await app().billing.credits.spend({ ...org, credits: 12, key: `export:${job.id}`, source: 'exports' });
+
+// Work whose cost grows as it runs: bring the key up to a total; only the difference is spent.
+// AI agents do this themselves with ai.credits.
+const total = app().billing.credits.forCost('ai', run.costCents); // fromCost: minorPerCredit + markup
+await app().billing.credits.settle({ ...org, key: `ai-run:${run.id}`, total, source: 'studio' });
+
+// Failed work: give the credits back to the grants that paid them.
+await app().billing.credits.refund(`export:${job.id}`);
+
+// Packs bought with the saved card; credits arrive when the charge is paid.
+await app().billing.credits.buy({ ...org, pack: 'ai-10' });
+await app().billing.credits.setAutoTopUp({ ...org, pack: 'ai-10' }); // buy when below autoTopUp.below
+
+await app().billing.credits.balance(org);
+// { available: 2380, monthly: { credits: 2000, left: 1380, endsAt }, extra: 1000, held: 0, owed: 0 }
+await app().billing.credits.usage(organization.id); // this month, per wallet, bucket and source
+```
+
+### Wallets
+
+An app that sells a plan per website gives each website its own credits on the organization's one bill:
+
+```ts
+const site = { ownerId: organization.id, wallet: `website:${website.id}`, bucket: 'articles' };
+await app().billing.credits.setAllowance({ ...site, allowance: { credits: plan.articles, anchor: subscription.startedAt } });
+await app().billing.credits.spend({ ...site, credits: 1, key: `article:${article.id}`, source: 'articles' });
+await app().billing.credits.refund(`article:${article.id}`); // the article failed
+```
+
+An allowance counts its months from `anchor` when given (such as the app's own subscription date),
+otherwise in calendar months, which is the owner's invoice month. A wallet that starts mid-period
+gets the full allowance for that first part, or a share with `firstPeriod: 'prorated'`.
+
+`pauseAllowance(ref)` stops monthly credits, for a paused plan; credits already granted keep their
+expiry. `resumeAllowance(ref)` starts them again with a share for the rest of the period.
+
+### Holds
+
+A hold sets credits aside for running work, so ten parallel runs cannot all start on the same last
+50 credits. It is never a charge: it lowers `available` until the same key is spent or settled,
+`release(key)` is called, or `until` passes.
+
+```ts
+await app().billing.credits.hold({ ...org, credits: 40, key: `render:${job.id}`, until: inOneHour });
+// ...the work runs...
+await app().billing.credits.spend({ ...org, credits: 31, key: `render:${job.id}`, source: 'renders' }); // ends the hold
+```
+
+AI agents hold before every provider call when `ai.credits` is on; see the AI README.
+
 ## Rules
 
 - Usage is worked out at invoice time from spans and uses; nothing meters on a timer.
 - A failed invoice makes the account `past_due`; paid work keeps running for
   `graceDays`, then `hasBilling()` is false. A dispute or fraud warning
-  suspends at once and takes back any credits that charge granted.
+  suspends at once and takes back what is left of a credit pack it paid for; what was already
+  spent from that pack becomes owed.
 - `newAccountSpendLimit` applies until the first invoice is paid; set
   `BillingAccount.spendLimit` to override one account.
 - `setComplimentary({ ownerId, complimentary: true })`: no card or limit; charges are recorded
@@ -84,6 +175,7 @@ await app().billing.handleWebhook(rawBody, signature);
 
 Register `billingModels` in the app's `server/database/models.ts`:
 `billing_accounts`, `billing_usage_spans`, `billing_uses`, `billing_charges`,
-`billing_credit_entries`, `billing_events`.
+`billing_credit_grants`, `billing_credit_spends`, `billing_credit_allowances`,
+`billing_credit_holds`, `billing_events`.
 
 Depends on the database service only.
