@@ -165,6 +165,8 @@ const MAX_COMMAND = 100_000;
  */
 export async function installSkills(workspace: CodingWorkspace, skills: AgentSkill[], directory: string): Promise<AgentSkill[]> {
 	if (!directory.startsWith('/') || !safeRelativePath(directory.slice(1))) throw new Error('The skills folder must be an absolute path without "..".');
+	const invalid = skills.find(skill => !validName(skill.name));
+	if (invalid) throw new SkillFormatError(`The skill name "${invalid.name}" must be 1-64 lowercase letters, digits and single hyphens.`);
 	const withFiles = skills.flatMap(skill => (skill.files ? [{ name: skill.name, files: Object.entries(skill.files) }] : []));
 	const version = createHash('sha256').update(JSON.stringify(withFiles)).digest('hex').slice(0, 16);
 	const marker = `${directory}/.version`;

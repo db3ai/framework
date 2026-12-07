@@ -93,6 +93,9 @@ describe('Skills in a coding workspace', () => {
 		await installSkills(workspace, [{ ...skills[0]!, files: { 'SKILL.md': '---\nname: forms\ndescription: Designing forms.\n---\nNew text.' } }], directory);
 		expect(await readFile(`${directory}/forms/SKILL.md`, 'utf8')).toContain('New text.');
 		await expect(readFile(`${directory}/forms/scripts/check.sh`)).rejects.toThrow();
+		await expect(installSkills(workspace, [{ name: '../escaped', description: 'x', files: { 'SKILL.md': 'x' } }], directory)).rejects.toThrow(SkillFormatError);
+		await expect(installSkills(workspace, [{ name: 'a;touch b', description: 'x', files: { 'SKILL.md': 'x' } }], directory)).rejects.toThrow(/lowercase/);
+		expect(await readFile(`${directory}/forms/SKILL.md`, 'utf8')).toContain('New text.');
 	});
 
 	it('finds the app\'s own skills and reports folders that do not follow the format', async () => {
