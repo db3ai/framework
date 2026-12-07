@@ -375,6 +375,19 @@ export class Billing implements BillingService {
 		const ref = { ownerId: account.ownerId, ...(purchase.wallet ? { wallet: purchase.wallet } : {}), bucket: purchase.bucket };
 		if (event.bonusCredits > 0) await this.credits.grant({ ...ref, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
 		if (event.card) await this.#saveCard(account, event.card);
+		await this.#replayEarlyReversals(event.providerId);
+	}
+
+	/**
+	 * Providers do not promise event order, so a refund, dispute or fraud warning can arrive before
+	 * the checkout it reverses; it found no charge then. Applies those again now the charge exists.
+	 */
+	async #replayEarlyReversals(providerId: string) {
+		const since = new Date(this.#now().getTime() - 90 * DAY);
+		const early = await BillingEventRecord.where('createdAt', '>=', since).whereIn('type', ['charge.refunded', 'charge.disputed', 'charge.fraud_warning']).orderBy('createdAt').all();
+		for (const record of early) {
+			if ('providerId' in record.event && record.event.providerId === providerId) await this.applyEvent(record.event);
+		}
 	}
 
 	async #chargeResult(charge: BillingCharge, result: { providerId: string; status: 'paid' | 'pending' | 'failed'; payUrl?: string }, reason?: string) {

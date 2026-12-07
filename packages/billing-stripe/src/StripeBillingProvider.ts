@@ -192,9 +192,9 @@ export class StripeBillingProvider implements BillingProvider {
 	async #packPaid(completed: Stripe.Checkout.Session) {
 		const session = await this.#stripe.checkout.sessions.retrieve(completed.id, { expand: ['payment_intent', 'discounts.coupon', 'discounts.promotion_code'] });
 		const metadata = session.metadata ?? {};
-		const customerId = id(session.customer!);
+		if (!session.customer || session.payment_status === 'unpaid' || !session.invoice) return { customerId: '', type: 'ignored' as const, providerType: 'checkout.session.completed' };
+		const customerId = id(session.customer);
 		const purchase = { bucket: metadata.db3_bucket ?? '', wallet: metadata.db3_wallet ?? null, credits: Number(metadata.db3_credits) };
-		if (session.payment_status === 'unpaid' || !session.invoice) return { customerId, type: 'ignored' as const, providerType: 'checkout.session.completed' };
 		let card: BillingCard | null = null;
 		const intent = session.payment_intent && typeof session.payment_intent !== 'string' ? session.payment_intent : null;
 		if (intent?.payment_method) {

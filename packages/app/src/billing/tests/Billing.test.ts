@@ -71,6 +71,19 @@ describe('buying a pack up front', () => {
 	});
 });
 
+describe('a dispute that arrives before its checkout', () => {
+	it('takes the pack back and suspends the account once the checkout is recorded', async () => {
+		const url = await application.billing.packCheckoutUrl({ ownerId: 'org_9', bucket: 'ai', pack: 'ai-10', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });
+		const customerId = url.split('/').at(-1)!;
+		await webhook({ type: 'charge.disputed', customerId, providerId: 'in_9', amount: 1000 });
+		await webhook({ type: 'checkout.paid', customerId, checkoutId: 'cs_9', providerId: 'in_9', amount: 1000, card, purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 0 });
+		expect((await application.billing.credits.balance({ ownerId: 'org_9', bucket: 'ai' })).extra).toBe(0);
+		expect(await BillingCharge.where('providerId', 'in_9').first()).toMatchObject({ state: 'disputed' });
+		expect((await application.billing.summary('org_9')).status).toBe('suspended');
+		expect(await application.billing.hasBilling('org_9')).toBe(false);
+	});
+});
+
 describe('waiting for card setup', () => {
 	it('wakes as soon as the card is saved, and times out with false', async () => {
 		expect(await application.billing.waitForBilling('org_2', { timeoutMs: 20 })).toBe(false);
