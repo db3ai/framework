@@ -5,6 +5,8 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App routes: `AppRouteError` takes `{ code }`, sent beside the message (`{ message, code }`),
+	so a client can answer a reason such as `billing_required` the same way on every screen.
 - App billing: credits move to `app().billing.credits` (`CreditsService`): wallets inside an owner
 	(optional `wallet`, such as `website:42`), grants that may expire and are spent
 	soonest-expiring first, monthly use-or-lose allowances added on first touch in each period
