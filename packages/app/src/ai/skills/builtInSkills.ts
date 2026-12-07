@@ -1,4 +1,4 @@
-import { BUILT_IN_SKILL_FILES } from './builtInSkills.generated';
+import { BUILT_IN_SKILL_FILES } from './builtInSkills.generated.js';
 import { skillFromFiles, type AgentSkill } from './agentSkills';
 
 let cached: AgentSkill[] | undefined;
