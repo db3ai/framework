@@ -185,6 +185,22 @@ describe('agent runs spend billing credits', () => {
 		});
 	});
 
+	it('sends each call with the output ceiling it held, prices its tier, and budgets calls a tool makes', async () => {
+		await buyCredits('org_ceiling');
+		const budget = creditsProviderBudget({ bucket: 'ai' });
+		const state = { creditWallet: { ownerId: 'org_ceiling', bucket: 'ai' }, rootAiRequest: { id: 'run_ceiling' } } as unknown as AgentPersistenceState;
+		const call = (request: Record<string, unknown>, root: { id: string } | null = { id: 'run_ceiling' }) => ({ provider: 'openai', model: 'gpt-6-sol', endpoint: '/v1/responses', operation: 'agents.run.attempt', aiRequest: null, rootAiRequest: root, request: { model: 'gpt-6-sol', input: 'Hi', ...request } }) as unknown as AIProviderBudgetInput;
+		const held = async () => (await application.billing.credits.balance({ ownerId: 'org_ceiling', bucket: 'ai' })).held;
+		await aiExecutionContext.run(state, async () => {
+			expect((await budget(call({})))!.request).toMatchObject({ max_output_tokens: 16_384 });
+			const standard = await held();
+			await budget(call({ service_tier: 'priority' }));
+			expect(await held()).toBeGreaterThan(standard);
+			// generateText inside a tool has no root of its own; it is held under the run.
+			expect(await budget(call({}, null))).not.toBeNull();
+		});
+	});
+
 	it('stops before the provider when the wallet cannot cover the next call', async () => {
 		await application.billing.credits.grant({ ownerId: 'org_low', bucket: 'ai', credits: 3, key: 'low', source: 'coupon' });
 		const errors: Array<{ code?: string; message: string }> = [];
