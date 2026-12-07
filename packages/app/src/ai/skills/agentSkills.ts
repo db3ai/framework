@@ -33,7 +33,15 @@ export interface ParsedSkill {
 	body: string;
 }
 
-const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** True for a skill name: lowercase letters, digits and single hyphens, not at either end. */
+function validName(name: string): boolean {
+	return name.length > 0 && name.length <= 64 && /^[a-z0-9-]+$/.test(name) && !name.startsWith('-') && !name.endsWith('-') && !name.includes('--');
+}
+
+/** True for a relative path whose every segment is letters, digits, dots, hyphens or underscores, never `..`. */
+function safeRelativePath(path: string): boolean {
+	return path.split('/').every(segment => segment !== '' && segment !== '..' && /^[\w.-]+$/.test(segment));
+}
 
 /**
  * Reads a SKILL.md's frontmatter: plain, quoted and folded (`>` or `|`) values. Other
@@ -44,32 +52,41 @@ const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * @throws SkillFormatError when the frontmatter, name or description is missing or invalid.
  */
 export function parseSkill(text: string, folder?: string): ParsedSkill {
-	const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-	if (!match) throw new SkillFormatError('SKILL.md must start with frontmatter between --- lines.');
-	const values = frontmatter(match[1]!);
-	const name = values.name ?? '';
-	const description = (values.description ?? '').replace(/\s+/g, ' ').trim();
-	if (!NAME.test(name) || name.length > 64) throw new SkillFormatError(`The skill name "${name}" must be 1-64 lowercase letters, digits and single hyphens.`);
+	const lines = text.split(/\r?\n/);
+	const close = lines.indexOf('---', 1);
+	if (lines[0] !== '---' || close === -1) throw new SkillFormatError('SKILL.md must start with frontmatter between --- lines.');
+	const values = frontmatter(lines.slice(1, close));
+	const name = values.get('name') ?? '';
+	const description = (values.get('description') ?? '').replace(/\s+/g, ' ').trim();
+	if (!validName(name)) throw new SkillFormatError(`The skill name "${name}" must be 1-64 lowercase letters, digits and single hyphens.`);
 	if (folder !== undefined && folder !== name) throw new SkillFormatError(`The skill name "${name}" must match its folder "${folder}".`);
 	if (!description || description.length > 1024) throw new SkillFormatError(`The skill "${name}" needs a description of 1-1024 characters.`);
-	return { name, description, body: text.slice(match[0].length).trim() };
+	return { name, description, body: lines.slice(close + 1).join('\n').trim() };
 }
 
 /** Top-level `key: value` pairs of a YAML frontmatter block. */
-function frontmatter(block: string): Record<string, string> {
-	const values: Record<string, string> = {};
-	const lines = block.split(/\r?\n/);
-	for (let index = 0; index < lines.length; index++) {
-		const line = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[index]!);
-		if (!line) continue;
-		let value = line[2]!.trim();
-		if (/^[>|][-+]?$/.test(value)) {
+function frontmatter(lines: string[]): Map<string, string> {
+	const values = new Map<string, string>();
+	let index = 0;
+	while (index < lines.length) {
+		const line = lines.at(index) ?? '';
+		index++;
+		const colon = line.indexOf(':');
+		const key = line.slice(0, colon);
+		if (colon < 1 || !/^[A-Za-z][\w-]*$/.test(key)) continue;
+		let value = line.slice(colon + 1).trim();
+		if (['>', '>-', '>+', '|', '|-', '|+'].includes(value)) {
 			const folded = value.startsWith('>');
 			const parts: string[] = [];
-			while (index + 1 < lines.length && (/^\s+\S/.test(lines[index + 1]!) || !lines[index + 1]!.trim())) parts.push(lines[++index]!.trim());
+			// A block value is every following line that is indented or blank.
+			for (let next = lines.at(index); next !== undefined && (next.trim() === '' || /^\s/.test(next)); next = lines.at(index)) {
+				parts.push(next.trim());
+				index++;
+			}
 			value = parts.join(folded ? ' ' : '\n').trim();
-		} else if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1).replace(value.startsWith('"') ? /\\"/g : /''/g, value.startsWith('"') ? '"' : "'");
-		values[line[1]!] = value;
+		} else if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replaceAll('\\"', '"');
+		else if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
+		values.set(key, value);
 	}
 	return values;
 }
@@ -80,8 +97,8 @@ function frontmatter(block: string): Record<string, string> {
  * @param folder - The folder name.
  * @param files - Text files by path relative to the folder; must include SKILL.md.
  */
-export function skillFromFiles(folder: string, files: Record<string, string>): AgentSkill {
-	const text = files['SKILL.md'];
+export function skillFromFiles(folder: string, files: Readonly<Record<string, string>>): AgentSkill {
+	const text = new Map(Object.entries(files)).get('SKILL.md');
 	if (text === undefined) throw new SkillFormatError(`The skill folder "${folder}" has no SKILL.md.`);
 	const { name, description } = parseSkill(text, folder);
 	return { name, description, files };
@@ -115,7 +132,7 @@ ${lines.join('\n')}`;
 
 /** `skill_open` for skills an agent cannot read with a shell, or none when every skill has a path. */
 export function skillTools(skills: AgentSkill[]): AgentTool[] {
-	const readable = new Map(skills.filter(skill => !skill.path && skill.files).map(skill => [skill.name, skill]));
+	const readable = new Map(skills.flatMap(skill => (!skill.path && skill.files ? [[skill.name, new Map(Object.entries(skill.files))] as const] : [])));
 	if (!readable.size) return [];
 	return [Object.assign(tool({
 		name: 'skill_open',
@@ -125,11 +142,11 @@ export function skillTools(skills: AgentSkill[]): AgentTool[] {
 			file: z.string().max(200).nullable().describe('A path relative to the skill folder, such as references/tokens.md; null for SKILL.md.'),
 		}),
 		execute: async ({ name, file }) => {
-			const skill = readable.get(name);
-			if (!skill) return { error: `No skill is named "${name}".` };
+			const files = readable.get(name);
+			if (!files) return { error: `No skill is named "${name}".` };
 			const path = file ?? 'SKILL.md';
-			const text = skill.files![path];
-			return text === undefined ? { error: `The skill "${name}" has no file "${path}". It has: ${Object.keys(skill.files!).join(', ')}.` } : { name, file: path, content: text };
+			const text = files.get(path);
+			return text === undefined ? { error: `The skill "${name}" has no file "${path}". It has: ${[...files.keys()].join(', ')}.` } : { name, file: path, content: text };
 		},
 	}), { title: 'Open skill', description: 'Read one of the AI\'s skills.' })];
 }
@@ -147,17 +164,17 @@ const MAX_COMMAND = 100_000;
  * @param directory - An absolute folder outside the app's source, such as `/workspace/.skills`.
  */
 export async function installSkills(workspace: CodingWorkspace, skills: AgentSkill[], directory: string): Promise<AgentSkill[]> {
-	if (!/^\/[\w./-]+$/.test(directory) || directory.includes('..')) throw new Error('The skills folder must be an absolute path without "..".');
-	const withFiles = skills.filter(skill => skill.files);
-	const version = createHash('sha256').update(JSON.stringify(withFiles.map(skill => [skill.name, skill.files]))).digest('hex').slice(0, 16);
+	if (!directory.startsWith('/') || !safeRelativePath(directory.slice(1))) throw new Error('The skills folder must be an absolute path without "..".');
+	const withFiles = skills.flatMap(skill => (skill.files ? [{ name: skill.name, files: Object.entries(skill.files) }] : []));
+	const version = createHash('sha256').update(JSON.stringify(withFiles)).digest('hex').slice(0, 16);
 	const marker = `${directory}/.version`;
 	const current = await workspace.run(`cat ${marker} 2>/dev/null`, { timeoutMs: 10_000 });
 	if (current.stdout.trim() !== version) {
 		const reset = await workspace.run(`mkdir -p ${directory} && chmod -R u+w ${directory} && find ${directory} -mindepth 1 -delete`, { timeoutMs: 30_000 });
 		if (reset.exitCode !== 0) throw new Error(`Could not prepare ${directory}: ${reset.stderr.trim()}`);
 		for (const skill of withFiles) {
-			const lines = Object.entries(skill.files!).map(([path, text]) => {
-				if (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(path) || path.split('/').includes('..')) throw new SkillFormatError(`The skill "${skill.name}" has an unsafe file path "${path}".`);
+			const lines = skill.files.map(([path, text]) => {
+				if (!safeRelativePath(path)) throw new SkillFormatError(`The skill "${skill.name}" has an unsafe file path "${path}".`);
 				const target = `${directory}/${skill.name}/${path}`;
 				return `mkdir -p ${target.slice(0, target.lastIndexOf('/'))} && printf %s ${gzipSync(text).toString('base64')} | base64 -d | gunzip > ${target}${path.startsWith('scripts/') ? ` && chmod +x ${target}` : ''}`;
 			});
@@ -180,14 +197,14 @@ export async function installSkills(workspace: CodingWorkspace, skills: AgentSki
  * @param directory - Relative folder holding one folder per skill.
  */
 export async function workspaceSkills(workspace: CodingWorkspace, directory = '.agents/skills'): Promise<{ skills: AgentSkill[]; problems: string[] }> {
-	if (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(directory) || directory.split('/').includes('..')) throw new Error('The skills folder must be a relative path without "..".');
+	if (!safeRelativePath(directory)) throw new Error('The skills folder must be a relative path without "..".');
 	const result = await workspace.run(`for file in ${directory}/*/SKILL.md; do [ -f "$file" ] && printf '\\n@@db3-skill@@ %s\\n' "$file" && head -c 4000 "$file"; done; true`, { timeoutMs: 15_000 });
 	const skills: AgentSkill[] = [];
 	const problems: string[] = [];
 	for (const part of result.stdout.split('\n@@db3-skill@@ ').slice(1)) {
 		const newline = part.indexOf('\n');
 		const path = part.slice(0, newline);
-		const folder = path.split('/').at(-2)!;
+		const folder = path.split('/').at(-2) ?? '';
 		try {
 			const { name, description } = parseSkill(part.slice(newline + 1), folder);
 			skills.push({ name, description, path });
