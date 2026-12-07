@@ -107,8 +107,8 @@ export class Billing implements BillingService {
 
 	async cardSetupUrl(input: { ownerId: string; name: string; email: string; returnUrl: string }): Promise<string> {
 		const provider = this.#requireProvider(input.ownerId);
-		const account = await this.#customer(input.ownerId, input.name, input.email);
-		const { url } = await provider.cardSetupUrl({ customerId: account.providerCustomerId!, returnUrl: input.returnUrl, idempotencyKey: `card-setup:${account.id}:${randomUUID()}` });
+		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
+		const { url } = await provider.cardSetupUrl({ customerId, returnUrl: input.returnUrl, idempotencyKey: `card-setup:${account.id}:${randomUUID()}` });
 		return url;
 	}
 
@@ -117,10 +117,10 @@ export class Billing implements BillingService {
 		const pack = bucket && Object.hasOwn(bucket.packs, input.pack) ? bucket.packs[input.pack] : undefined;
 		if (!bucket || !pack) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
 		const provider = this.#requireProvider(input.ownerId);
-		const account = await this.#customer(input.ownerId, input.name, input.email);
+		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
 		const { url } = await provider.packCheckoutUrl({
-			customerId: account.providerCustomerId!, currency: this.config.currency, amount: pack.amount,
+			customerId, currency: this.config.currency, amount: pack.amount,
 			description: `${bucket.label}: ${pack.credits}`,
 			purchase: { bucket: input.bucket, wallet: input.wallet ?? null, credits: pack.credits },
 			returnUrl: input.returnUrl, idempotencyKey: `pack-checkout:${account.id}:${randomUUID()}`,
@@ -436,13 +436,13 @@ export class Billing implements BillingService {
 		if (wasPaid && charge.kind === 'credits') await this.credits.reversePack(account, charge.id);
 	}
 
-	async #customer(ownerId: string, name: string, email: string) {
+	async #customer(ownerId: string, name: string, email: string): Promise<{ account: BillingAccount; customerId: string }> {
 		const account = await this.#account(ownerId);
-		if (account.providerCustomerId) return account;
+		if (account.providerCustomerId) return { account, customerId: account.providerCustomerId };
 		const { customerId } = await this.#requireProvider(ownerId).createCustomer({ accountId: account.id, name, email, idempotencyKey: `customer:${account.id}` });
 		account.providerCustomerId = customerId;
 		await account.save();
-		return account;
+		return { account, customerId };
 	}
 
 	async #account(ownerId: string): Promise<BillingAccount> {
