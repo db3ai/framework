@@ -12,13 +12,9 @@ export const starterAppArticle: DocArticle = {
 			'An OpenAI API key is optional. Registration, login and private notes work without one. Each developer supplies their own server-side key to enable the AI example.',
 		] },
 		{ id: 'create', title: 'Create the app', paragraphs: [
-			'`@db3.ai/create` generates your starter app. It is not published to npm yet, so use the package tarballs in the preview instructions below.',
-			'Once released, the creator makes a new directory, waits for your local database configuration, installs dependencies, applies committed migrations and starts development. It refuses an existing directory and never copies an AI key from your machine.',
+			'`@db3.ai/create` generates your starter app. Run the public npm command below in the parent directory for your app.',
+			'The creator makes a new directory, waits for your local database configuration, installs dependencies, applies committed migrations and starts development. It refuses an existing directory and never copies an AI key from your machine.',
 		], codeSampleId: 'create' },
-		{ id: 'preview', title: 'Run the unpublished preview', paragraphs: [
-			'Obtain the matching Create, App and Pure tarballs from a maintainer. Replace the three `/path/to/` values with their absolute file paths. Run this command in the directory where you want to create your app.',
-			'The generated README is part of the app and covers database setup, configuration, testing and production boundaries. Follow it before starting the server.',
-		], codeSampleId: 'preview' },
 		{ id: 'database', title: 'Use a local MariaDB database', paragraphs: [
 			'On macOS with Homebrew, run `brew install mariadb`, then `brew services start mariadb`. Open `mariadb` with an administrator account, then run the SQL below to create a dedicated starter database and TCP user. Replace the example password with a strong local password; use the same value in `.env`.',
 			'Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USER` and `DB_PASSWORD` in `.env`. Keep this file out of Git. Remove an inherited `DATABASE_URL` unless you deliberately want it to override those settings. Never point this starter at an existing app database.',
@@ -33,12 +29,12 @@ export const starterAppArticle: DocArticle = {
 			'If connection is refused, check that MariaDB is running on port 3306. If access is denied, check the password and the account host: `127.0.0.1` uses TCP and may differ from a socket login. If the database is unknown, create it first and check `DB_DATABASE`. Remove an inherited `DATABASE_URL` if it overrides your local settings.',
 		], codeSampleId: 'database-check' },
 		{ id: 'docker', title: 'Or use Docker for MariaDB', paragraphs: [
-			'After release, add `-- --docker` to the create command. This starts MariaDB in Docker while Node still runs locally. For a generated-only preview, set `DB_PORT=33067` and a non-empty `DB_PASSWORD` in `.env`, then run `docker compose up -d --wait db`.',
+			'Add `-- --docker` to the create command. This starts MariaDB in Docker while Node still runs locally. If you generated files with `--no-install`, set `DB_PORT=33067` and a non-empty `DB_PASSWORD` in `.env`, then run `docker compose up -d --wait db`.',
 			'Use a local Docker engine. A remote context publishes the port on another computer, so the creator refuses remote endpoints. Standalone `docker-compose` installations are also recognised.',
 			'`docker compose stop` retains the database volume. Removing the volume deletes its data. Changing an environment password does not reset an existing database account.',
 		] },
 		{ id: 'run', title: 'Run it and save a note', paragraphs: [
-			'After installing the preview packages and configuring MariaDB, run the commands below. Open `http://localhost:5173`, create an account and save a note. Reload: the note should still be there. Sign out and back in: your private notes should return.',
+			'After installing dependencies and configuring MariaDB, run the commands below. Open `http://localhost:5173`, create an account and save a note. Reload: the note should still be there. Sign out and back in: your private notes should return.',
 			'The app uses a real Auth session in an HttpOnly cookie, and the Note model uses `save()` to persist data. The server assigns ownership; a browser cannot choose another account’s owner ID. A second account cannot read, delete or summarise your note.',
 		], codeSampleId: 'run' },
 		{ id: 'ai', title: 'Summarise a note with your own AI key', paragraphs: [
@@ -69,8 +65,7 @@ export const starterAppArticle: DocArticle = {
 		{ id: 'database-sql', title: 'Run once in an administrator MariaDB session', language: 'sql', code: "CREATE DATABASE `db3-starter` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nCREATE USER 'db3_starter'@'127.0.0.1' IDENTIFIED BY 'replace-with-your-local-password';\nGRANT ALL PRIVILEGES ON `db3-starter`.* TO 'db3_starter'@'127.0.0.1';" },
 		{ id: 'database-env', title: 'Database settings in .env', language: 'bash', code: 'DB_CONNECTION=mariadb\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=db3-starter\nDB_USER=db3_starter\nDB_PASSWORD=replace-with-your-local-password' },
 		{ id: 'database-check', title: 'Migrate, check and start locally', language: 'bash', code: 'npm run db:migrate\nnpm run db:check\nnpm run dev' },
-		{ id: 'create', title: 'After publication only', language: 'bash', code: 'npm create @db3.ai@latest my-app' },
-		{ id: 'preview', title: 'Current preview: supplied package tarballs', language: 'bash', code: 'npm exec --yes --package=/path/to/db3.ai-create-0.1.0.tgz -- create-db3 my-app --no-install\ncd my-app\nnpm install /path/to/db3.ai-pure-0.1.0.tgz /path/to/db3.ai-app-0.1.0.tgz' },
+		{ id: 'create', title: 'Create the Notes starter from npm', language: 'bash', code: 'npm create @db3.ai@latest my-app' },
 		{ id: 'run', title: 'Apply committed migrations, then start', language: 'bash', code: 'npm run db:migrate\nnpm run dev' },
 		{ id: 'ai', title: 'Your app’s server .env', language: 'bash', code: 'OPENAI_API_KEY=your-own-key\nOPENAI_MODEL=gpt-4.1-mini' },
 		{ id: 'test', title: 'Check the generated app', language: 'bash', code: 'npm run check\nnpm run build\nnpm test' },

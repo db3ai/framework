@@ -6,6 +6,37 @@ contains their public source, the runnable starter, service documentation, examp
 
 [db3.ai website](https://db3.ai/) · [Framework documentation](https://db3.ai/framework) · [Getting started](https://db3.ai/framework/docs/welcome) · [Dock guide](https://db3.ai/framework/docs/dock)
 
+## Run a local HTTP app
+
+With Node.js 24 and npm, run these commands in a new directory. The example
+ships with the public npm package and needs no database or API key.
+
+```sh
+mkdir my-db3-app
+cd my-db3-app
+npm init -y
+npm pkg set type=module
+npm install @db3.ai/app@0.1.1 fastify@^5
+npm install --save-dev tsx@^4
+mkdir examples
+cp node_modules/@db3.ai/app/src/server/examples/*FirstServer.ts examples/
+npx tsx examples/startFirstServer.ts
+```
+
+Leave the server running and try both routes in a second terminal:
+
+```sh
+curl -i http://127.0.0.1:3000/health
+curl -i http://127.0.0.1:3000/hello/Ada
+```
+
+Both return HTTP 200. The health response includes `"status":"ok"` and the
+greeting is `{"message":"Hello, Ada!"}`. Press Ctrl-C to stop the server.
+For a Vue app with login, private notes and MariaDB, follow the
+[Notes starter guide](https://db3.ai/framework/docs/starter-app).
+
+## Work from source
+
 The `main` branch contains ongoing development; `0.1.x` maintains the 0.1 release line.
 Run [apps/starter](./apps/starter/README.md) directly from this checkout
 to develop and try framework features. Its local environment file is ignored by
