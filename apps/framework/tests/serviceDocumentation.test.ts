@@ -35,12 +35,13 @@ test('the complete service index leads to specific guides and exact nonempty ref
 	}
 });
 
-test('installation distinguishes unavailable npm release from a working tarball preview', () => {
+test('installation and first requests use the published HTTP example', () => {
 	const markdown = documentationArticleMarkdown(findArticle('installation')!);
-	assert.match(markdown, /not published to npm yet/);
-	assert.match(markdown, /After publication only/);
-	assert.match(markdown, /npm install @db3\.ai\/app/);
-	assert.match(markdown, /npm install \/path\/to\/db3.ai-pure-0.1.0.tgz \/path\/to\/db3.ai-app-0.1.0.tgz/);
+	assert.match(markdown, /npm install @db3\.ai\/app@0\.1\.1/);
+	assert.doesNotMatch(markdown, /not published|\/path\/to\//);
+	const firstApp = documentationArticleMarkdown(findArticle('create-app')!);
+	assert.match(firstApp, /"status":"ok"/);
+	assert.match(firstApp, /"message":"Hello, Ada!"/);
 	assert.match(markdown, /DATABASE_URL.*takes precedence/);
 	assert.match(documentationArticleMarkdown(findArticle('create-app')!), /server.inject\(\)/);
 	assert.match(markdown, /\/framework\/docs\/create-app\.md#layout/);
