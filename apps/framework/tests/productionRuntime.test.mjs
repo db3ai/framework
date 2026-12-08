@@ -32,6 +32,7 @@ test('the production runtime serves health, canonical feature documentation and 
 	assert.equal(css.statusCode, 200);
 	assert.match(css.headers['content-type'] ?? '', /text\/css/);
 	assert.match(css.body, /\.docs-header\s*\{/);
+	assert.doesNotMatch(css.body, /url\(["']?data:font\//, 'Font URLs must follow the same-origin policy.');
 	for (const name of ['processes', 'terminals', 'servers', 'routes']) {
 		const screenshot = await server.inject(`/framework/images/dock/${name}.png`);
 		assert.equal(screenshot.statusCode, 200);

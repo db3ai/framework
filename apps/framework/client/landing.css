@@ -1,19 +1,11 @@
 @reference "./dom-studio.css";
 
 .landing-header {
-	@apply sticky top-0 z-30 grid h-20 grid-cols-[auto_minmax(360px,1fr)_minmax(360px,auto)] items-center gap-8 border-b border-border bg-canvas/95 px-8 text-canvas-fg backdrop-blur-xl;
+	@apply sticky top-0 z-30 border-y border-border bg-canvas/95 text-canvas-fg backdrop-blur-xl;
 }
 
-.landing-wordmark {
-	@apply flex items-baseline gap-1.5 whitespace-nowrap text-xl tracking-[-0.035em];
-}
-
-.landing-wordmark span {
-	@apply font-extrabold text-primary;
-}
-
-.landing-wordmark strong {
-	@apply font-bold;
+.landing-header-row {
+	@apply mx-auto flex h-[61px] max-w-[1320px] items-center justify-between gap-3 px-6 lg:px-12;
 }
 
 .landing-navigation {
@@ -49,10 +41,6 @@
 	@apply inline-flex h-10 items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-canvas-fg transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:outline-none;
 }
 
-.landing-action-divider {
-	@apply mx-1 h-7 w-px bg-border;
-}
-
 .landing-mobile-navigation,
 .landing-mobile-search {
 	@apply hidden;
@@ -60,7 +48,15 @@
 
 .landing-icon-button,
 .landing-mobile-search {
-	@apply size-10 items-center justify-center rounded-lg border border-border bg-canvas text-muted-fg transition hover:bg-muted hover:text-canvas-fg focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:outline-none;
+	@apply h-10 items-center justify-center rounded-lg border border-border bg-canvas text-muted-fg transition hover:bg-muted hover:text-canvas-fg focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:outline-none;
+}
+
+.landing-icon-button {
+	@apply inline-flex gap-2 px-2.5 text-xs font-medium sm:text-sm;
+}
+
+.landing-mobile-search {
+	@apply w-10;
 }
 
 .landing-page {
@@ -243,10 +239,6 @@
 }
 
 @media (max-width: 1279px) {
-	.landing-header {
-		@apply grid-cols-[auto_1fr_auto] gap-4 px-5;
-	}
-
 	.landing-navigation {
 		@apply hidden;
 	}
@@ -335,16 +327,11 @@
 }
 
 @media (max-width: 639px) {
-	.landing-header {
-		@apply h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] px-3;
+	.landing-header-row {
+		@apply px-4;
 	}
 
-	.landing-wordmark {
-		@apply text-lg;
-	}
-
-	.landing-github-link span,
-	.landing-action-divider {
+	.landing-github-link span {
 		@apply hidden;
 	}
 

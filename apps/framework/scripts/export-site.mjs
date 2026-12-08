@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDocsServer } from '../dist/runtime/index.js';
@@ -10,7 +10,8 @@ import { createDocsServer } from '../dist/runtime/index.js';
  * feed, Markdown copy, image and asset is rendered once through the production server.
  *
  * Output: dist/site, an installable package `@db3.ai/docs-site` whose `index.js` exports the
- * files' `directory` and the `headers(file)` the docs server sends (security policy, caching):
+ * files' `directory` and the `headers(file)` the docs server sends (security policy, caching),
+ * plus the Vue header and brand used by the company website:
  * `registerStaticSite(server, { prefix: '/framework', ...docsSite })`.
  */
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -62,7 +63,8 @@ export function headers(file) {
 }
 `);
 	await writeFile(join(output, 'index.d.ts'), 'export declare const directory: string;\nexport declare function headers(file: string): Record<string, string>;\n');
-	await writeFile(join(output, 'package.json'), `${JSON.stringify({ name: '@db3.ai/docs-site', version: '0.1.0', description: 'The db3.ai framework documentation website as static files.', license: 'MIT', type: 'module', files: ['index.js', 'index.d.ts', 'files'], exports: { '.': { types: './index.d.ts', default: './index.js' } } }, null, '\t')}\n`);
+	await cp(join(root, 'client/site-header'), join(output, 'site-header'), { recursive: true });
+	await writeFile(join(output, 'package.json'), `${JSON.stringify({ name: '@db3.ai/docs-site', version: '0.1.0', description: 'The db3.ai framework documentation website as static files.', license: 'MIT', type: 'module', files: ['index.js', 'index.d.ts', 'files', 'site-header'], exports: { '.': { types: './index.d.ts', default: './index.js' }, './header': './site-header/SiteHeader.vue', './brand-mark': './site-header/BrandMark.vue' } }, null, '\t')}\n`);
 	console.log(`Exported ${Object.keys(routes).length} documentation files to dist/site (${fingerprint}).`);
 } finally {
 	await server.close();

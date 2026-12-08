@@ -10,7 +10,7 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 </script>
 
 <template>
-	<main class="landing-page">
+	<main id="main" tabindex="-1" class="landing-page">
 		<section class="landing-hero" aria-labelledby="landing-title">
 			<div class="landing-hero-copy">
 				<h1 id="landing-title">The TypeScript framework for apps with AI.</h1>

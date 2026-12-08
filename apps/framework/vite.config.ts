@@ -18,6 +18,10 @@ function isDomStudioCustomElement(tag: string): boolean {
 
 export default defineConfig({
 	base: '/framework/',
+	build: {
+		/** Keeps the header font on the same origin under the documentation content security policy. */
+		assetsInlineLimit: file => file.endsWith('.woff2') ? false : undefined,
+	},
 	plugins: [
 		tailwindcss(),
 		vue({

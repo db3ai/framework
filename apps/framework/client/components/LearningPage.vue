@@ -12,7 +12,7 @@ const totalMinutes = computed(() => props.course ? learningMinutes(props.course)
 </script>
 
 <template>
-	<main class="learning-page">
+	<main id="main" tabindex="-1" class="learning-page">
 		<div class="learning-shell">
 			<template v-if="!course">
 				<header class="learning-intro">
