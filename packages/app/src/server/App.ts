@@ -30,7 +30,7 @@ import {
 import { InApp, type InAppOptions } from '../in-app';
 import { Health, type HealthOptions } from '../health';
 import { Mail, type MailOptions } from '../mail';
-import { Notifications, NotificationFollowUpJob } from '../notifications';
+import { Notifications, NotificationFollowUpJob, type NotificationOptions } from '../notifications';
 import { Push, type PushOptions } from '../push';
 import { WebSockets } from '../websocket';
 import { UserIdentity } from '../auth';
@@ -84,6 +84,8 @@ export interface AppOptions<TApps extends SubAppDefinitions = {}> {
 	health?: HealthOptions;
 	/** Provider-neutral mail delivery used directly and by app().notifications. */
 	mail?: MailOptions;
+	/** Channels app().notifications delivers on, overall and per type; defaults to `notifications` config. */
+	notifications?: NotificationOptions;
 	/** Web push contact and allowed push services; keys come from the security key. */
 	push?: PushOptions;
 	/** Serializable classes and ActiveRecord models registered with app().serializer. */
@@ -155,7 +157,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 
 	/** Returns the notification coordinator for application-owned channel renderers. */
 	get notifications(): Notifications<any> {
-		return this.service('notifications', () => new Notifications({ inApp: () => this.inApp, mail: () => this.mail, push: () => this.push, queue: () => this.queue }, this.options.auth?.identityModel ?? UserIdentity));
+		return this.service('notifications', () => new Notifications({ inApp: () => this.inApp, mail: () => this.mail, push: () => this.push, queue: () => this.queue }, this.options.auth?.identityModel ?? UserIdentity, this.options.notifications ?? this.config.get<NotificationOptions>('notifications', {})));
 	}
 
 	/** Returns web push to users' browsers and phones, signed with a key derived from the security key. */

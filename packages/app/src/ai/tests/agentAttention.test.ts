@@ -32,14 +32,11 @@ describe('run attention', () => {
 		expect(runRequester(null)).toBeNull();
 	});
 
-	it('sends push and email by default, and only the in-app item when the app keeps chats in-app', () => {
+	it('offers push and email; the app\'s notification config decides which go out', () => {
 		const attention = { id: 'run-1:completed', kind: 'completed' as const, recipients: ['ann'], urgency: 'normal' as const };
-		const target = { scope: { type: 'team', id: 'team' }, href: '/chats/c1' };
-		const conversation = { id: 'c1' } as AiConversation;
-		const withEmail = { id: 'ann', email: 'ann@example.test' };
-		expect(new AiConversationNotification(conversation, attention, target).via(withEmail)).toEqual(['inApp', 'push', 'mail']);
-		expect(new AiConversationNotification(conversation, attention, target).via({ id: 'bob' })).toEqual(['inApp', 'push']);
-		expect(new AiConversationNotification(conversation, attention, target, { channels: ['push'] }).via(withEmail)).toEqual(['inApp', 'push']);
-		expect(new AiConversationNotification(conversation, attention, target, { channels: [] }).via(withEmail)).toEqual(['inApp']);
+		const notification = new AiConversationNotification({ id: 'c1' } as AiConversation, attention, { scope: { type: 'team', id: 'team' }, href: '/chats/c1' });
+		expect(notification.type).toBe('ai.conversation');
+		expect(notification.via()).toEqual(['inApp', 'push', 'mail']);
 	});
+
 });

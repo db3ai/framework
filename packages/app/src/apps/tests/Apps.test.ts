@@ -439,7 +439,7 @@ it('runs app-owned down migrations only after disable and can reapply the same i
 		const application = host({ social });
 		const migration = await application.apps.migrations('social')!.makeMigration();
 		// Author the reversal before this migration has ever been installed or fingerprinted.
-		await writeFile(migration.file!, (await readFile(migration.file!, 'utf8')).replace("throw new Error('Generated database migrations are forward-only.');", "await _knex.schema.dropTable('social_entries');"));
+		await writeFile(migration.file!, (await readFile(migration.file!, 'utf8')).replace("return Promise.reject(new Error('Generated database migrations are forward-only.'));", "return _knex.schema.dropTable('social_entries').then(() => undefined);"));
 		await application.apps.install('social');
 		await expect(application.apps.rollback('social')).rejects.toThrow('Disable');
 		await application.apps.disable('social');

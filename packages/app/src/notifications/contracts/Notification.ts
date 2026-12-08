@@ -1,9 +1,64 @@
 import type { InAppMessage, InAppScope } from '../../in-app';
-import type { MailMessage } from '../../mail';
-import type { PushMessage, PushSendOptions } from '../../push/contracts';
+import type { MailMessage, PushMessage } from '../messages';
 
-/** Framework delivery channels supported by notification classes. */
-export type NotificationChannel = 'inApp' | 'mail' | 'push';
+/**
+ * A message for one channel, like Laravel's `MailMessage` or `SlackMessage`. Its fields
+ * are plain JSON that only its channel's driver understands; `channel` names that driver.
+ * An app's own channel defines its own class, such as `SlackMessage`.
+ */
+export interface ChannelMessage {
+	readonly channel: string;
+}
+
+/** What a driver knows about the notification beyond the user when it renders. */
+export interface NotificationRenderContext {
+	/** The in-app item sent alongside, if any; push uses its subject or id as the tag. */
+	inApp: { id: string; subject: string | null } | null;
+}
+
+/**
+ * A delivery channel name: the in-app inbox, the built-in `mail` and `push`, or one an
+ * app registers with `app().notifications.extend(name, driver)`, such as `slack` or `sms`.
+ */
+export type NotificationChannel = 'inApp' | 'mail' | 'push' | (string & {});
+
+/**
+ * A way to reach users outside the app (Laravel's channel classes). Register one with
+ * `app().notifications.extend(name, driver)`; notifications pick it in `via()`.
+ */
+export interface NotificationChannelDriver<TUser extends NotificationUser = NotificationUser, TMessage extends ChannelMessage = ChannelMessage> {
+	/**
+	 * Where this channel reaches the user, such as an email address, a Slack user or a
+	 * phone number, or null when it can't (Laravel's `routeNotificationFor`). It is
+	 * recorded with each notification sent.
+	 */
+	route(user: TUser): string | null | Promise<string | null>;
+	/** The notification's message for this channel, such as `notification.toSlack(user)`. */
+	render(notification: Notification<TUser>, user: TUser, context: NotificationRenderContext): TMessage;
+	/**
+	 * Sends one message to the routed address. A held message arrives as its JSON, with
+	 * the same fields, so read fields rather than call methods. A result with an `id` is
+	 * recorded as the provider reference.
+	 */
+	send(address: string, message: TMessage): Promise<unknown>;
+	/** What of the message to keep in the `notifications` table; null keeps nothing (the provider has its own history). Default: all of it. */
+	store?(message: TMessage): unknown;
+}
+
+/**
+ * Which channels the app delivers on, from app options or `notifications` config. A
+ * notification's `via()` is narrowed to these, then to the channels that can reach the
+ * user (each channel driver's `route`), then by the user's level. The in-app inbox
+ * is the channel with read state; every other channel waits on it.
+ */
+export interface NotificationOptions {
+	/** Channels this app delivers on; omit for all of them. */
+	channels?: readonly NotificationChannel[];
+	/** Channels per notification type, such as `{ 'ai.conversation': ['inApp'] }`; wins over `channels`. */
+	types?: Readonly<Record<string, readonly NotificationChannel[]>>;
+	/** Notification types whose content is never stored, such as one-time codes; their rows keep only address and status. */
+	withoutContent?: readonly string[];
+}
 
 /**
  * How loudly a user wants to be told about things outside the app. `everything` lets
@@ -67,18 +122,17 @@ export interface Notification<TUser extends NotificationUser = NotificationUser>
 	toInApp?(user: TUser): InAppMessage;
 
 	/**
-	 * Renders email content when `via()` selects `mail`.
+	 * Renders the email when `via()` selects `mail`: `new MailMessage({ to, subject, text })`.
 	 *
 	 * @param user - Persisted recipient receiving this occurrence.
-	 * @returns Provider-neutral mail content ready for the configured transport.
 	 */
 	toMail?(user: TUser): MailMessage;
 
 	/**
-	 * Renders a web push message when `via()` selects `push`. It reaches every device
-	 * the user turned push on for.
+	 * Renders a web push when `via()` selects `push`: `new PushMessage({ title, body, href })`.
+	 * It reaches every device the user turned push on for; its tag defaults to `subject()`.
 	 */
-	toPush?(user: TUser): PushMessage & PushSendOptions;
+	toPush?(user: TUser): PushMessage;
 
 	/**
 	 * Whether this occurrence is important enough for users who chose the `important`
@@ -87,11 +141,11 @@ export interface Notification<TUser extends NotificationUser = NotificationUser>
 	important?(user: TUser): boolean;
 
 	/**
-	 * Seconds to hold `push` or `mail` back. It is sent only if the in-app item is
-	 * still unread by then, so someone already looking at the thing is not pinged.
-	 * Needs `inApp` in `via()`. Defaults to 0 (send at once).
+	 * Seconds to hold a channel other than `inApp` back. It is sent only if the in-app
+	 * item is still unread by then, so someone already looking at the thing is not
+	 * pinged. Needs `inApp` in `via()`. Defaults to 0 (send at once, still only while unread).
 	 */
-	holdUntilUnread?(channel: 'push' | 'mail', user: TUser): number;
+	holdUntilUnread?(channel: NotificationChannel, user: TUser): number;
 }
 
 /** User model or stable ID accepted by notification delivery. */
