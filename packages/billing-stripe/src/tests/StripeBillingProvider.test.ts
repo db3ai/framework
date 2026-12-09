@@ -13,7 +13,16 @@ function fakeStripe(overrides: { pay?: () => Promise<any> } = {}) {
 	const record = (name: string, result: () => any) => async (...args: any[]) => { calls.push([name, ...args] as [string, any, any?]); return result(); };
 	const client = {
 		customers: { create: record('customers.create', () => ({ id: 'cus_1' })), update: record('customers.update', () => ({})) },
-		checkout: { sessions: { create: record('checkout.sessions.create', () => ({ url: 'https://checkout.stripe.test/s' })) } },
+		checkout: { sessions: {
+			create: record('checkout.sessions.create', () => ({ url: 'https://checkout.stripe.test/s' })),
+			retrieve: record('checkout.sessions.retrieve', () => ({
+				id: 'cs_1', customer: 'cus_1', payment_status: 'paid', invoice: 'in_7', amount_total: 500,
+				metadata: { db3_bucket: 'ai', db3_credits: '1000' },
+				payment_intent: { id: 'pi_7', payment_method: 'pm_1' },
+				discounts: [{ coupon: null, promotion_code: { id: 'promo_1', promotion: { type: 'coupon', coupon: 'launch' } } }],
+			})),
+		} },
+		coupons: { retrieve: record('coupons.retrieve', () => ({ id: 'launch', metadata: { db3_credits: '250' } })) },
 		billingPortal: { sessions: { create: record('billingPortal.sessions.create', () => ({ url: 'https://billing.stripe.test/p' })) } },
 		invoices: {
 			create: record('invoices.create', () => ({ id: 'in_1' })),
@@ -64,6 +73,36 @@ describe('stripeBillingProvider', () => {
 		const provider = stripeBillingProvider({ client, webhookSecret: secret });
 		const event = await provider.parseWebhook(...signed({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { mode: 'setup', setup_intent: 'seti_1', customer: 'cus_1' } } }));
 		expect(event).toEqual({ eventId: 'evt_1', customerId: 'cus_1', type: 'card.saved', card: { brand: 'visa', last4: '4242', fingerprint: 'fp', country: 'GB', expMonth: 1, expYear: 2031 } });
+		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }]);
+	});
+
+	it('sells a pack in Checkout that saves the card and takes promotion codes', async () => {
+		const { client, calls } = fakeStripe();
+		const provider = stripeBillingProvider({ client, webhookSecret: secret });
+		const { url } = await provider.packCheckoutUrl({
+			customerId: 'cus_1', currency: 'usd', amount: 1000, description: 'AI credits: 1000', idempotencyKey: 'pack-checkout:1', risk,
+			purchase: { bucket: 'ai', wallet: null, credits: 1000 }, returnUrl: 'https://app.test/billing',
+		});
+		expect(url).toBe('https://checkout.stripe.test/s');
+		expect(calls[0]![1]).toMatchObject({
+			mode: 'payment', customer: 'cus_1', allow_promotion_codes: true,
+			payment_intent_data: { setup_future_usage: 'off_session' },
+			invoice_creation: { enabled: true },
+			line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: 1000 } }],
+			metadata: { db3_bucket: 'ai', db3_credits: '1000' },
+		});
+		expect(calls[0]![2]).toEqual({ idempotencyKey: 'pack-checkout:1' });
+	});
+
+	it('maps a paid pack checkout to checkout.paid with the card, its invoice and coupon credits', async () => {
+		const { client, calls } = fakeStripe();
+		const provider = stripeBillingProvider({ client, webhookSecret: secret });
+		const event = await provider.parseWebhook(...signed({ id: 'evt_7', type: 'checkout.session.completed', data: { object: { id: 'cs_1', mode: 'payment', customer: 'cus_1', metadata: { db3_credits: '1000' } } } }));
+		expect(event).toEqual({
+			eventId: 'evt_7', customerId: 'cus_1', type: 'checkout.paid', checkoutId: 'cs_1', providerId: 'in_7', amount: 500,
+			card: { brand: 'visa', last4: '4242', fingerprint: 'fp', country: 'GB', expMonth: 1, expYear: 2031 },
+			purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 250,
+		});
 		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }]);
 	});
 

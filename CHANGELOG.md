@@ -5,6 +5,11 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App billing: `billing.packCheckoutUrl({ ownerId, bucket, pack, ... })` asks a new owner to pay
+	up front: one hosted checkout buys a credit pack and saves the card, with promotion codes.
+	The provider reports it as `checkout.paid`; the pack is recorded and granted then, and a
+	coupon's `db3_credits` metadata adds credits on top. `BillingProvider` gains
+	`packCheckoutUrl`; the Stripe provider uses Checkout in payment mode with an invoice.
 - Notifications (breaking): channels work like Laravel's. Every channel but the in-app
 	inbox is a driver (`route`, `render`, `send`; `route(user)` returns the address like
 	Laravel's `routeNotificationFor`); `mail` and `push` are built in and apps

@@ -52,6 +52,38 @@ describe('billing accounts and cards', () => {
 	});
 });
 
+describe('buying a pack up front', () => {
+	it('records nothing until paid, then grants the pack and coupon credits, saves the card and wakes waiters once', async () => {
+		const url = await application.billing.packCheckoutUrl({ ownerId: 'org_1', bucket: 'ai', pack: 'ai-10', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test/apps' });
+		const customerId = url.split('/').at(-1)!;
+		expect(provider.calls.at(-1)!.input).toMatchObject({ customerId, currency: 'usd', amount: 1000, purchase: { bucket: 'ai', wallet: null, credits: 1000 } });
+		expect(await BillingCharge.where('kind', 'credits').all()).toHaveLength(0);
+		const waiting = application.billing.waitForBilling('org_1', { timeoutMs: 10_000 });
+		const paid = { type: 'checkout.paid', customerId, checkoutId: 'cs_1', providerId: 'in_7', amount: 500, card, purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 250 } as const;
+		await webhook(paid);
+		await webhook(paid);
+		expect(await waiting).toBe(true);
+		expect((await application.billing.credits.balance({ ownerId: 'org_1', bucket: 'ai' })).extra).toBe(1250);
+		expect(await BillingCharge.where('providerId', 'in_7').first()).toMatchObject({ kind: 'credits', state: 'paid', amount: 500, credits: 1000 });
+		await webhook({ type: 'charge.refunded', customerId, providerId: 'in_7', amount: 500 });
+		expect((await application.billing.credits.balance({ ownerId: 'org_1', bucket: 'ai' })).extra).toBe(250);
+		await expect(application.billing.packCheckoutUrl({ ownerId: 'org_1', bucket: 'ai', pack: 'nope', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' })).rejects.toThrow('not in db3/billing.json');
+	});
+});
+
+describe('a dispute that arrives before its checkout', () => {
+	it('takes the pack back and suspends the account once the checkout is recorded', async () => {
+		const url = await application.billing.packCheckoutUrl({ ownerId: 'org_9', bucket: 'ai', pack: 'ai-10', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });
+		const customerId = url.split('/').at(-1)!;
+		await webhook({ type: 'charge.disputed', customerId, providerId: 'in_9', amount: 1000 });
+		await webhook({ type: 'checkout.paid', customerId, checkoutId: 'cs_9', providerId: 'in_9', amount: 1000, card, purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 0 });
+		expect((await application.billing.credits.balance({ ownerId: 'org_9', bucket: 'ai' })).extra).toBe(0);
+		expect(await BillingCharge.where('providerId', 'in_9').first()).toMatchObject({ state: 'disputed' });
+		expect((await application.billing.summary('org_9')).status).toBe('suspended');
+		expect(await application.billing.hasBilling('org_9')).toBe(false);
+	});
+});
+
 describe('waiting for card setup', () => {
 	it('wakes as soon as the card is saved, and times out with false', async () => {
 		expect(await application.billing.waitForBilling('org_2', { timeoutMs: 20 })).toBe(false);
