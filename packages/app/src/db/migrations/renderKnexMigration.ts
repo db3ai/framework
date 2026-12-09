@@ -68,8 +68,8 @@ export function renderKnexMigration(plan: SchemaMigrationPlan, language: 'typesc
 		' * @param _knex - Unused Knex connection supplied by the migration runner.',
 		' * @returns Promise that always rejects before performing database DDL.',
 		' */',
-		language === 'typescript' ? 'export async function down(_knex: Knex): Promise<void> {' : 'export async function down(_knex) {',
-		"\tthrow new Error('Generated database migrations are forward-only.');",
+		language === 'typescript' ? 'export function down(_knex: Knex): Promise<void> {' : 'export function down(_knex) {',
+		"\treturn Promise.reject(new Error('Generated database migrations are forward-only.'));",
 		'}',
 		'',
 	);

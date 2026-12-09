@@ -10,19 +10,15 @@ export const installationArticle: DocArticle = {
 	packageName: '@db3.ai/app', sourcePath: 'packages/app/README.md', includeSourceDocument: false,
 	sections: [
 		{ id: 'starter', title: 'Want a working app shell?', paragraphs: [
-			'The `@db3.ai/create` preview generates a Vue/DOM Studio app with password login, private notes and optional AI summaries using your own server-side API key. Start there for a complete first feature. This page covers installing the runtime for a smaller HTTP app or script.',
+			'The published `@db3.ai/create` package generates a Vue/DOM Studio app with password login, private notes and optional AI summaries using your own server-side API key. Start there for a complete first feature. This page covers installing the runtime for a smaller HTTP app or script.',
 		], links: [{ label: 'Create the notes and AI starter', articleId: 'starter-app' }] },
 		{ id: 'requirements', title: 'Before you start', paragraphs: [
 			'Use Node.js 24 or newer and npm for these walkthroughs. Start in a new directory, outside the framework repository. The first HTTP app needs no Vue, database or cloud credentials.',
 			'The runtime package is `@db3.ai/app`. Its matching `@db3.ai/pure` dependency contains portable helpers. Fastify is optional: install it for this HTTP example, not for a script that only uses Storage.',
 		] },
-		{ id: 'publication-status', title: 'Publication status', paragraphs: [
-			'The framework and creator are not published to npm yet. The intended released install command is shown below, but it will not work until the first release. Use matching package tarballs supplied by a maintainer for now.',
+		{ id: 'install', title: 'Install the public npm release', paragraphs: [
+			'This walkthrough uses the examples shipped with `@db3.ai/app@0.1.1`. npm installs the matching Pure package as a dependency. Run these commands from the directory where you want to create your project.',
 		], codeSampleId: 'released-install' },
-		{ id: 'install', title: 'Install the current preview', paragraphs: [
-			'Obtain the matching App and Pure tarballs from a framework maintainer. Replace both `/path/to/` values below with those files. Install them together because the unreleased App package depends on the matching Pure version.',
-			'Nothing in this command publishes your application. Marking it private also protects against accidentally running `npm publish` from the app directory.',
-		], codeSampleId: 'install-preview' },
 		{ id: 'development-tools', title: 'Add the development tools', paragraphs: [
 			'`tsx` runs the copied TypeScript examples, TypeScript checks them, and Vitest runs your application tests. Fastify owns the HTTP listener; `App` owns framework services.',
 		], codeSampleId: 'tools', links: [{ label: 'Create and run your first app', articleId: 'create-app' }] },
@@ -32,17 +28,16 @@ export const installationArticle: DocArticle = {
 			'Each lab creates a unique database and removes it in `finally`. A forcibly killed process may leave a test database or temporary directory to inspect. The lab’s `Database.install()` is not your production migration workflow.',
 		], codeSampleId: 'test-env', links: [{ label: 'Native MariaDB setup', articleId: 'starter-app', sectionId: 'database' }, { label: 'Optional Docker setup', articleId: 'starter-app', sectionId: 'docker' }, { label: 'Test-account grants in the source-backed starter guide', articleId: 'starter-app', sectionId: 'testing' }] },
 		{ id: 'troubleshooting', title: 'When installation fails', paragraphs: [
-			'An npm 404 for `@db3.ai/app` is expected before publication. For the preview, check that both tarball paths exist and their versions match. Do not substitute an unrelated npm package with a similar name.',
+			'If npm reports a 404, check that your registry serves the public @db3.ai scope and the package name is spelled correctly.',
 			'If SQL reports connection refused, check its host and port. Access denied usually means credentials or grants; a socket-only account may not allow TCP login. Database creation needs additional test-account privileges beyond reading an existing database.',
 			'If port 3000 is occupied, choose another `PORT` when starting the HTTP example. None of the guides requires a global TypeScript or framework CLI installation.',
 		] },
 		{ id: 'coverage', title: 'What is working, and what comes next', paragraphs: [
-			'The minimal HTTP guide below has a real HTTP test and uses installed package artifacts. The separate Notes + AI starter adds a generated Vue shell, authentication and migrations. Until npm publication, install the matching preview tarballs.',
+			'The minimal HTTP guide below has a real HTTP test and uses installed package artifacts. The separate Notes + AI starter adds a generated Vue shell, authentication and migrations.',
 		], links: [{ label: 'Create an app and test it', articleId: 'create-app' }, { label: 'Your standalone application layout', articleId: 'create-app', sectionId: 'layout' }] },
 	],
 	codeSamples: [
-		{ id: 'released-install', title: 'After publication only', language: 'bash', code: 'npm install @db3.ai/app' },
-		{ id: 'install-preview', title: 'Current preview: run in a new directory', language: 'bash', code: 'mkdir my-db3-app\ncd my-db3-app\nnpm init -y\nnpm pkg set type=module\nnpm pkg set private=true --json\nnpm install /path/to/db3.ai-pure-0.1.0.tgz /path/to/db3.ai-app-0.1.0.tgz' },
+		{ id: 'released-install', title: 'Create a project and install App 0.1.1', language: 'bash', code: 'mkdir my-db3-app\ncd my-db3-app\nnpm init -y\nnpm pkg set type=module\nnpm pkg set private=true --json\nnpm install @db3.ai/app@0.1.1' },
 		{ id: 'tools', title: 'Install HTTP and development dependencies', language: 'bash', code: 'npm install fastify@^5\nnpm install --save-dev tsx@^4 typescript@^6 @types/node@^24 vitest@^4' },
 		{ id: 'test-env', title: '.env (test databases only)', language: 'bash', code: 'DB_CONNECTION=mariadb\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=your_test_user\nDB_PASSWORD=your_test_password\nDB_DATABASE=db3_app_test\nDB_TEST_DATABASE_PREFIX=db3_app_test' },
 	], relatedIds: ['create-app', 'app', 'auth'],
@@ -72,7 +67,7 @@ export const firstAppArticle: DocArticle = {
 			'Run this from your app directory. Leave the process running while you try the requests in another terminal. No database tables are created.',
 		], codeSampleId: 'start-command' },
 		{ id: 'use', title: 'Make a request', paragraphs: [
-			'The health route returns `{"status":"ready"}`. The greeting returns `{"message":"Hello, Ada!"}`. An unknown route returns 404; a name longer than 80 characters returns 400.',
+			'Both requests return HTTP 200. The health JSON includes `"status":"ok"`. The greeting returns `{"message":"Hello, Ada!"}`. An unknown route returns 404; a name longer than 80 characters returns 400.',
 		], codeSampleId: 'requests' },
 		serviceLabTesting('server', 'firstApplication'),
 		{ id: 'run-tests', title: 'Run your tests', paragraphs: [

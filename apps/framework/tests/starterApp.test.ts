@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findArticle } from '../client/docs';
 
-test('starter teaches optional server-side BYOK and clearly separates preview from publication', () => {
+test('starter teaches optional server-side BYOK with the public creator', () => {
 	const article = findArticle('starter-app');
 	assert.ok(article);
 	assert.equal(article.packageName, '@db3.ai/create');
 	assert.equal(article.testPath, 'apps/starter/tests/app.test.ts');
 	const text = article.sections.flatMap(section => section.paragraphs).join('\n');
-	assert.match(text, /not published to npm yet/);
+	assert.doesNotMatch(text, /not published|maintainer tarballs/);
 	assert.match(text, /work without one/);
 	assert.match(text, /server.*\.env/);
 	assert.match(text, /simulated/);

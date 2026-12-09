@@ -9,6 +9,7 @@ import GlobalDocsRail from './components/GlobalDocsRail.vue';
 import LandingHeader from './components/LandingHeader.vue';
 import LandingPage from './components/LandingPage.vue';
 import LearningPage from './components/LearningPage.vue';
+import SiteHeader from './site-header/SiteHeader.vue';
 import { articleNavigation, docArticles, findArticle, navigationGroups, type DocArticle } from './docs';
 import { findLearningCourse } from './learning';
 import { documentationPageMetadata, type DocumentationPageKind } from './pageMetadata';
@@ -312,6 +313,8 @@ onBeforeUnmount(() => {
 
 <template>
 	<div class="min-h-screen bg-canvas text-canvas-fg">
+		<a class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-canvas focus:p-4" href="#main">Skip to content</a>
+		<SiteHeader section="framework" />
 		<template v-if="landingOpen">
 			<LandingHeader
 				@navigate="navigateTo"
@@ -330,7 +333,7 @@ onBeforeUnmount(() => {
 				@open-navigation="navigationOpen = true"
 				@open-search="openSearch"
 			/>
-			<main class="docs-article mx-auto min-h-[70vh] max-w-4xl">
+			<main id="main" tabindex="-1" class="docs-article mx-auto min-h-[70vh] max-w-4xl">
 				<p class="landing-section-label">404</p>
 				<h1>Documentation page not found</h1>
 				<p>The requested page is not part of this framework documentation version.</p>
@@ -358,7 +361,7 @@ onBeforeUnmount(() => {
 					@select-package="selectPackage"
 				/>
 
-				<main class="min-w-0 border-border xl:border-r">
+				<main id="main" tabindex="-1" class="min-w-0 border-border xl:border-r">
 					<DocsArticle
 						:article="activeArticle"
 						:navigation="adjacentArticles"

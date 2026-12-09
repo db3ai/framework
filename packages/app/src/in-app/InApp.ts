@@ -128,23 +128,6 @@ export class InApp {
 		return Boolean(record && !record.readAt && !record.archivedAt);
 	}
 
-	/**
-	 * Claims the one push or email about a stored item while it is still unread, for
-	 * trusted server work such as delayed follow-ups. A retry or duplicate job finds it
-	 * claimed and sends nothing.
-	 *
-	 * @returns Whether this caller won the claim and should send.
-	 */
-	async claimFollowUp(id: string, channel: 'push' | 'mail'): Promise<boolean> {
-		const column = channel === 'push' ? 'pushedAt' : 'mailedAt';
-		return await InAppRecord.where('id', id).whereNull('readAt').whereNull('archivedAt').whereNull(column).patch({ [column]: new Date() }) === 1;
-	}
-
-	/** Gives back a claim whose send failed, so the next attempt sends. */
-	async releaseFollowUp(id: string, channel: 'push' | 'mail'): Promise<void> {
-		await InAppRecord.where('id', id).patch({ [channel === 'push' ? 'pushedAt' : 'mailedAt']: null });
-	}
-
 	/** Patches read time on unread rows of one recipient and publishes the change. */
 	async #markRead(userId: string, query: ReturnType<typeof InAppRecord.where>): Promise<number> {
 		const committed = this.#committed(InAppRecord.getDb());

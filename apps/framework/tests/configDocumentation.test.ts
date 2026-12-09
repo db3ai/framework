@@ -7,9 +7,9 @@ import { documentationArticleMarkdown } from '../client/documentationMarkdown';
 test('Introduction gives the shortest existing path without presenting future APIs as shipped', () => {
 	const article = findArticle('welcome')!;
 	const markdown = documentationArticleMarkdown(article);
-	assert.match(markdown, /not published to npm yet/);
+	assert.match(markdown, /npm create @db3\.ai@latest my-app/);
 	assert.match(markdown, /agent classes, function calls, saved conversations/);
-	assert.ok(article.sections[0].links?.some(link => link.articleId === 'starter-app'));
+	assert.ok(article.sections[0].links?.some(link => link.articleId === 'installation'));
 	assert.equal(article.verifiedExample, undefined);
 });
 

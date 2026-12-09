@@ -3,7 +3,7 @@ export interface PushSubscriptionJson { endpoint?: string; keys?: Record<string,
 
 /** The small part of the browser push API used here; typed locally so server builds need no DOM types. */
 interface BrowserSubscription { endpoint: string; toJSON(): PushSubscriptionJson; unsubscribe(): Promise<boolean> }
-interface BrowserRegistration { pushManager: { getSubscription(): Promise<BrowserSubscription | null>; subscribe(options: { userVisibleOnly: boolean; applicationServerKey: Uint8Array<ArrayBuffer> }): Promise<BrowserSubscription> } }
+interface BrowserRegistration { getNotifications?(filter: { tag: string }): Promise<Array<{ close(): void }>>; pushManager: { getSubscription(): Promise<BrowserSubscription | null>; subscribe(options: { userVisibleOnly: boolean; applicationServerKey: Uint8Array<ArrayBuffer> }): Promise<BrowserSubscription> } }
 interface BrowserGlobals {
 	navigator: { serviceWorker: { register(url: string): Promise<BrowserRegistration>; getRegistration(url: string): Promise<BrowserRegistration | undefined>; ready: Promise<unknown> } };
 	Notification: { permission: 'default' | 'granted' | 'denied'; requestPermission(): Promise<'default' | 'granted' | 'denied'> };
@@ -64,6 +64,21 @@ export async function disableWebPush(options: Pick<WebPushOptions, 'serviceWorke
 	const subscription = await (await web.navigator.serviceWorker.getRegistration(options.serviceWorker))?.pushManager.getSubscription();
 	if (subscription) { await options.remove(subscription.endpoint); await subscription.unsubscribe(); }
 	return 'off';
+}
+
+/**
+ * Closes this device's open push notifications with a tag, such as the subject of an
+ * in-app item the user just read, so a desktop notification doesn't outlive it. A
+ * notification's click opens its page, and the page marks it read as usual.
+ *
+ * @returns How many were closed.
+ */
+export async function closePushNotifications(serviceWorker: string, tag: string): Promise<number> {
+	const web = browser();
+	const registration = web ? await web.navigator.serviceWorker.getRegistration(serviceWorker) : undefined;
+	const open = await registration?.getNotifications?.({ tag }) ?? [];
+	for (const notification of open) notification.close();
+	return open.length;
 }
 
 /** Decodes the server's base64url public key for `applicationServerKey`. */

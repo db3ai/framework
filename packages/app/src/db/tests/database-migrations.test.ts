@@ -323,8 +323,8 @@ describe('Knex migration rendering', () => {
 		expect(source).toContain('.foreign("organization_id", "migration_ai_requests_organization_id_foreign")');
 		expect(source.indexOf('createTable("migration_organizations"'))
 			.toBeLessThan(source.indexOf('.foreign("organization_id"'));
-		expect(source).toContain('export async function down(_knex: Knex): Promise<void>');
-		expect(source).toContain("throw new Error('Generated database migrations are forward-only.')");
+		expect(source).toContain('export function down(_knex: Knex): Promise<void>');
+		expect(source).toContain("return Promise.reject(new Error('Generated database migrations are forward-only.'))");
 	});
 
 	it('renders complete column attributes for MariaDB modify statements', () => {
