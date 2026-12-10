@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '@db3.ai/app';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
-import { BillingCharge, BillingCurrencyLockedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
+import { BillingAccount, BillingCharge, BillingCurrencyLockedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
 import { billingConfigJson } from './support/billingConfigJson';
 import { FakeBillingProvider } from './support/FakeBillingProvider';
 
@@ -234,5 +234,12 @@ describe('paying in another currency', () => {
 		await application.billing.credits.buy({ ownerId: 'org_free', bucket: 'ai', pack: 'ai-10' });
 		await application.billing.setCurrency({ ownerId: 'org_free', currency: 'gbp' });
 		expect(await application.billing.summary('org_free')).toMatchObject({ currency: 'gbp', currencyLocked: false });
+	});
+});
+
+describe('choosing the main currency', () => {
+	it('creates no account for an owner that has none', async () => {
+		await application.billing.setCurrency({ ownerId: 'org_us', currency: 'usd' });
+		expect(await BillingAccount.where('ownerId', 'org_us').first()).toBeNull();
 	});
 });

@@ -150,8 +150,10 @@ export class Billing implements BillingService {
 
 	async setCurrency(input: { ownerId: string; currency: string }): Promise<void> {
 		if (input.currency !== this.config.currency && !Object.hasOwn(this.config.currencies, input.currency)) throw new Error(`Currency ${input.currency} is not in db3/billing.json.`);
-		const account = await this.#account(input.ownerId);
 		const currency = input.currency === this.config.currency ? null : input.currency;
+		// An owner with no account already pays in the main currency; choosing it creates nothing.
+		if (currency === null && !await BillingAccount.where('ownerId', input.ownerId).first()) return;
+		const account = await this.#account(input.ownerId);
 		if ((account.currency ?? null) === currency) return;
 		if (account.currencyLockedAt) throw new BillingCurrencyLockedError(account.ownerId, this.#currency(account));
 		// Conditional update: a charge that locks the currency between the read above and this write wins.
