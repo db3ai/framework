@@ -8,6 +8,7 @@ import type {
 	BillingInvoiceSummary,
 	BillingConfig,
 	BillingPeriod,
+	BillingPlan,
 	BillingProvider,
 	BillingProviderEvent,
 	BillingService,
@@ -44,6 +45,7 @@ export class Billing implements BillingService {
 	readonly #provider: BillingProvider | undefined;
 	readonly #now: () => Date;
 	readonly #waiters = new Map<string, Set<() => void>>();
+	readonly #planListeners = new Set<(event: { ownerId: string; plan: string }) => Promise<void> | void>();
 	readonly credits: Credits;
 
 	constructor(options: BillingOptions) {
@@ -129,6 +131,28 @@ export class Billing implements BillingService {
 		return url;
 	}
 
+	async planCheckoutUrl(input: { ownerId: string; plan: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string> {
+		const plan = this.#plan(input.plan);
+		if (!plan.upfront) throw new Error(`Plan ${input.plan} is not paid up front; set "upfront": true on it in db3/billing.json, or start it with setPlan.`);
+		const provider = this.#requireProvider(input.ownerId);
+		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
+		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
+		const price = Object.hasOwn(this.config.prices, plan.price) ? this.config.prices[plan.price] : undefined;
+		if (!price) throw new Error(`Plan ${input.plan} names price ${plan.price}, which is not in db3/billing.json prices.`);
+		const { url } = await provider.planCheckoutUrl({
+			customerId, currency: this.config.currency, amount: price.amount,
+			description: `${plan.label}: first month`, purchase: { plan: input.plan },
+			returnUrl: input.returnUrl, idempotencyKey: `plan-checkout:${account.id}:${randomUUID()}`,
+			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
+		});
+		return url;
+	}
+
+	onPlanStarted(listener: (event: { ownerId: string; plan: string }) => Promise<void> | void): () => void {
+		this.#planListeners.add(listener);
+		return () => { this.#planListeners.delete(listener); };
+	}
+
 	async portalUrl(input: { ownerId: string; returnUrl: string }): Promise<string> {
 		const provider = this.#requireProvider(input.ownerId);
 		const account = await BillingAccount.where('ownerId', input.ownerId).first();
@@ -144,12 +168,12 @@ export class Billing implements BillingService {
 		for (const wake of [...(this.#waiters.get(account.ownerId) ?? [])]) wake();
 	}
 
-	async setPlan(input: { ownerId: string; plan: string | null }): Promise<void> {
+	async setPlan(input: { ownerId: string; plan: string | null; billFrom?: Date }): Promise<void> {
 		if (input.plan !== null && !Object.hasOwn(this.config.plans, input.plan)) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
 		const plan = input.plan === null ? null : this.config.plans[input.plan];
 		const account = await this.#account(input.ownerId);
 		const previous = account.plan && Object.hasOwn(this.config.plans, account.plan) ? this.config.plans[account.plan] : null;
-		if (plan) await this.startUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE, price: plan.price });
+		if (plan) await this.startUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE, price: plan.price, ...(input.billFrom ? { at: input.billFrom } : {}) });
 		else await this.stopUsage({ ownerId: input.ownerId, resourceId: PLAN_RESOURCE });
 		for (const bucket of new Set([...Object.keys(previous?.credits ?? {}), ...Object.keys(plan?.credits ?? {})])) {
 			const credits = plan && Object.hasOwn(plan.credits, bucket) ? plan.credits[bucket] : 0;
@@ -359,22 +383,49 @@ export class Billing implements BillingService {
 		for (const wake of [...(this.#waiters.get(account.ownerId) ?? [])]) wake();
 	}
 
-	/** Records the paid pack as a charge (refunds and disputes find it by provider id), then grants it. */
+	/**
+	 * Records the paid checkout as a charge (refunds and disputes find it by provider id), then grants
+	 * the pack, or starts the plan billed from a month on, since that month is paid.
+	 */
 	async #checkoutPaid(account: BillingAccount, event: Extract<BillingProviderEvent, { type: 'checkout.paid' }>) {
 		const { purchase } = event;
 		const idempotencyKey = `checkout:${event.checkoutId}`;
 		let charge = await BillingCharge.where('idempotencyKey', idempotencyKey).first();
 		if (!charge) {
-			charge = BillingCharge.create({
-				accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
-				bucket: purchase.bucket, wallet: purchase.wallet, credits: purchase.credits, providerId: event.providerId,
-			});
+			const paid = this.#now();
+			charge = 'plan' in purchase
+				? BillingCharge.create({
+					accountId: account.id, kind: 'invoice', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
+					periodStart: paid, providerId: event.providerId,
+					lines: [{ price: this.#plan(purchase.plan).price, label: `${this.#plan(purchase.plan).label}: first month`, quantity: 1, unit: 'month', amount: event.amount }],
+				})
+				: BillingCharge.create({
+					accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
+					bucket: purchase.bucket, wallet: purchase.wallet, credits: purchase.credits, providerId: event.providerId,
+				});
 			await charge.save();
 		}
 		await this.#markPaid(charge, account);
-		const ref = { ownerId: account.ownerId, ...(purchase.wallet ? { wallet: purchase.wallet } : {}), bucket: purchase.bucket };
-		if (event.bonusCredits > 0) await this.credits.grant({ ...ref, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
 		if (event.card) await this.#saveCard(account, event.card);
+		if ('plan' in purchase) {
+			// The month runs from when the checkout was first recorded, however often the event is replayed.
+			const paid = charge.periodStart ?? this.#now();
+			// Same day next month, or that month's last day when it is shorter (31 January -> 28 February).
+			const lastDay = new Date(Date.UTC(paid.getUTCFullYear(), paid.getUTCMonth() + 2, 0)).getUTCDate();
+			const billFrom = new Date(Date.UTC(paid.getUTCFullYear(), paid.getUTCMonth() + 1, Math.min(paid.getUTCDate(), lastDay), paid.getUTCHours(), paid.getUTCMinutes()));
+			// A 100% promotion code saves no card; the account still enters the usual renewal and grace lifecycle.
+			if (account.status === 'none') {
+				const fresh = await BillingAccount.findOrFail(account.id);
+				if (fresh.status === 'none') { fresh.status = 'active'; await fresh.save(); }
+			}
+			await this.setPlan({ ownerId: account.ownerId, plan: purchase.plan, billFrom });
+			const bucket = Object.keys(this.#plan(purchase.plan).credits)[0];
+			if (event.bonusCredits > 0 && bucket) await this.credits.grant({ ownerId: account.ownerId, bucket, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
+			for (const listener of this.#planListeners) await listener({ ownerId: account.ownerId, plan: purchase.plan });
+		} else {
+			const ref = { ownerId: account.ownerId, ...(purchase.wallet ? { wallet: purchase.wallet } : {}), bucket: purchase.bucket };
+			if (event.bonusCredits > 0) await this.credits.grant({ ...ref, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
+		}
 		await this.#replayEarlyReversals(event.providerId);
 	}
 
@@ -492,6 +543,13 @@ export class Billing implements BillingService {
 	#spendLimit(account: BillingAccount): number | null {
 		if (account.spendLimit !== null && account.spendLimit !== undefined) return account.spendLimit;
 		return account.firstPaidAt ? null : this.config.newAccountSpendLimit;
+	}
+
+	/** A plan from db3/billing.json, or an error naming it. */
+	#plan(id: string): BillingPlan {
+		const plan = Object.entries(this.config.plans).find(([name]) => name === id)?.[1];
+		if (!plan) throw new Error(`Plan ${id} is not in db3/billing.json plans.`);
+		return plan;
 	}
 
 	#requireProvider(ownerId: string): BillingProvider {

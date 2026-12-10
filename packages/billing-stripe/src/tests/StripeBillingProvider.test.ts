@@ -8,7 +8,7 @@ const real = new Stripe('sk_test_unused');
 const risk = { accountId: 'acc_1', accountCreatedAt: new Date('2026-11-01T00:00:00Z') };
 
 /** Fake Stripe resources recording calls; webhooks use the real signature code. */
-function fakeStripe(overrides: { pay?: () => Promise<any> } = {}) {
+function fakeStripe(overrides: { pay?: () => Promise<any>; metadata?: Record<string, string> } = {}) {
 	const calls: [string, any, any?][] = [];
 	const record = (name: string, result: () => any) => async (...args: any[]) => { calls.push([name, ...args] as [string, any, any?]); return result(); };
 	const client = {
@@ -17,7 +17,7 @@ function fakeStripe(overrides: { pay?: () => Promise<any> } = {}) {
 			create: record('checkout.sessions.create', () => ({ url: 'https://checkout.stripe.test/s' })),
 			retrieve: record('checkout.sessions.retrieve', () => ({
 				id: 'cs_1', customer: 'cus_1', payment_status: 'paid', invoice: 'in_7', amount_total: 500,
-				metadata: { db3_bucket: 'ai', db3_credits: '1000' },
+				metadata: overrides.metadata ?? { db3_bucket: 'ai', db3_credits: '1000' },
 				payment_intent: { id: 'pi_7', payment_method: 'pm_1' },
 				discounts: [{ coupon: null, promotion_code: { id: 'promo_1', promotion: { type: 'coupon', coupon: 'launch' } } }],
 			})),
@@ -104,6 +104,18 @@ describe('stripeBillingProvider', () => {
 			purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 250,
 		});
 		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }]);
+	});
+
+	it('sells a plan\'s first month in the same Checkout, and maps it paid to checkout.paid naming the plan', async () => {
+		const { client, calls } = fakeStripe({ metadata: { db3_plan: 'pro' } });
+		const provider = stripeBillingProvider({ client, webhookSecret: secret });
+		await provider.planCheckoutUrl({
+			customerId: 'cus_1', currency: 'usd', amount: 2000, description: 'Pro: first month', idempotencyKey: 'plan-checkout:1', risk,
+			purchase: { plan: 'pro' }, returnUrl: 'https://app.test/billing',
+		});
+		expect(calls[0]![1]).toMatchObject({ mode: 'payment', allow_promotion_codes: true, payment_intent_data: { setup_future_usage: 'off_session' }, metadata: { db3_plan: 'pro' } });
+		const event = await provider.parseWebhook(...signed({ id: 'evt_8', type: 'checkout.session.completed', data: { object: { id: 'cs_1', mode: 'payment', customer: 'cus_1', metadata: { db3_plan: 'pro' } } } }));
+		expect(event).toMatchObject({ type: 'checkout.paid', checkoutId: 'cs_1', purchase: { plan: 'pro' } });
 	});
 
 	it('maps disputes and fraud warnings to the invoice the charge paid', async () => {

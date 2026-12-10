@@ -57,8 +57,7 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		}
 		credits[key] = { label: string(bucket.label, `${path}.label`), packs, ...(autoTopUp ? { autoTopUp } : {}), ...(fromCost ? { fromCost } : {}) };
 	}
-	const plans: Record<string, BillingPlan> = {};
-	for (const [key, value] of entries(root.plans ?? {}, 'plans')) {
+	const plans: Record<string, BillingPlan> = Object.fromEntries(entries(root.plans ?? {}, 'plans').map(([key, value]) => {
 		const path = `plans.${key}`;
 		const plan = object(value, path);
 		const price = string(plan.price, `${path}.price`);
@@ -67,8 +66,9 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 			if (!Object.hasOwn(credits, bucket)) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
 			return [bucket, positive(amountValue, `${path}.credits.${bucket}`)] as const;
 		}));
-		plans[key] = { label: string(plan.label, `${path}.label`), price, credits: planCredits };
-	}
+		if (plan.upfront !== undefined && typeof plan.upfront !== 'boolean') throw new BillingConfigError(`${path}.upfront`, 'must be true or false');
+		return [key, { label: string(plan.label, `${path}.label`), price, credits: planCredits, upfront: plan.upfront === true }] as const;
+	}));
 	let platformFee: BillingConfig['platformFee'];
 	if (root.platformFee !== undefined) {
 		const fee = object(root.platformFee, 'platformFee');
