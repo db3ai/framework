@@ -8,6 +8,7 @@ import type {
 	BillingInvoiceSummary,
 	BillingConfig,
 	BillingPeriod,
+	BillingPlan,
 	BillingProvider,
 	BillingProviderEvent,
 	BillingService,
@@ -136,8 +137,10 @@ export class Billing implements BillingService {
 		const provider = this.#requireProvider(input.ownerId);
 		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
+		const price = Object.hasOwn(this.config.prices, plan.price) ? this.config.prices[plan.price] : undefined;
+		if (!price) throw new Error(`Plan ${input.plan} names price ${plan.price}, which is not in db3/billing.json prices.`);
 		const { url } = await provider.planCheckoutUrl({
-			customerId, currency: this.config.currency, amount: this.config.prices[plan.price]!.amount,
+			customerId, currency: this.config.currency, amount: price.amount,
 			description: `${plan.label}: first month`, purchase: { plan: input.plan },
 			returnUrl: input.returnUrl, idempotencyKey: `plan-checkout:${account.id}:${randomUUID()}`,
 			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
@@ -394,7 +397,7 @@ export class Billing implements BillingService {
 				? BillingCharge.create({
 					accountId: account.id, kind: 'invoice', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
 					periodStart: paid, providerId: event.providerId,
-					lines: [{ price: this.config.plans[purchase.plan]?.price ?? purchase.plan, label: `${this.config.plans[purchase.plan]?.label ?? purchase.plan}: first month`, quantity: 1, unit: 'month', amount: event.amount }],
+					lines: [{ price: this.#plan(purchase.plan).price, label: `${this.#plan(purchase.plan).label}: first month`, quantity: 1, unit: 'month', amount: event.amount }],
 				})
 				: BillingCharge.create({
 					accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
@@ -416,7 +419,7 @@ export class Billing implements BillingService {
 				if (fresh.status === 'none') { fresh.status = 'active'; await fresh.save(); }
 			}
 			await this.setPlan({ ownerId: account.ownerId, plan: purchase.plan, billFrom });
-			const bucket = Object.keys(this.config.plans[purchase.plan]?.credits ?? {})[0];
+			const bucket = Object.keys(this.#plan(purchase.plan).credits)[0];
 			if (event.bonusCredits > 0 && bucket) await this.credits.grant({ ownerId: account.ownerId, bucket, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
 			for (const listener of this.#planListeners) await listener({ ownerId: account.ownerId, plan: purchase.plan });
 		} else {
@@ -540,6 +543,13 @@ export class Billing implements BillingService {
 	#spendLimit(account: BillingAccount): number | null {
 		if (account.spendLimit !== null && account.spendLimit !== undefined) return account.spendLimit;
 		return account.firstPaidAt ? null : this.config.newAccountSpendLimit;
+	}
+
+	/** A plan from db3/billing.json, or an error naming it. */
+	#plan(id: string): BillingPlan {
+		const plan = Object.hasOwn(this.config.plans, id) ? this.config.plans[id] : undefined;
+		if (!plan) throw new Error(`Plan ${id} is not in db3/billing.json plans.`);
+		return plan;
 	}
 
 	#requireProvider(ownerId: string): BillingProvider {
