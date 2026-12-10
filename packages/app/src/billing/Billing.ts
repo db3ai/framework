@@ -154,7 +154,9 @@ export class Billing implements BillingService {
 		// An owner with no account already pays in the main currency; choosing it creates nothing.
 		if (currency === null && !await BillingAccount.where('ownerId', input.ownerId).first()) return;
 		const account = await this.#account(input.ownerId);
-		if ((account.currency ?? null) === currency) return;
+		if (this.#currency(account) === input.currency) return;
+		// An account that paid through the provider before currencies existed has no lock yet; its history fixes it.
+		if (!account.currencyLockedAt && await this.#sentToProvider(account)) await this.#lockCurrency(account);
 		if (account.currencyLockedAt) throw new BillingCurrencyLockedError(account.ownerId, this.#currency(account));
 		// Conditional update: a charge that locks the currency between the read above and this write wins.
 		const changed = await BillingAccount.where('id', account.id).whereNull('currencyLockedAt').patch({ currency });
@@ -237,10 +239,11 @@ export class Billing implements BillingService {
 
 	async #buyPack(account: BillingAccount, input: { wallet: string | null; bucket: string; pack: string; ipAddress?: string }) {
 		const pack = this.config.credits[input.bucket].packs[input.pack];
-		const currency = this.#currency(account);
-		const amount = amountIn(this.config, pack, currency);
 		if (!account.complimentary && (!account.cardLast4 || !account.providerCustomerId)) throw new BillingNotSetUpError(account.ownerId);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
+		// Locked before the price is worked out, so the charge row and the provider charge share the currency that won.
+		const currency = account.complimentary ? this.#currency(account) : await this.#lockCurrency(account);
+		const amount = amountIn(this.config, pack, currency);
 		const charge = BillingCharge.create({
 			accountId: account.id, kind: 'credits', idempotencyKey: `credits:${randomUUID()}`, state: 'pending',
 			amount, currency, bucket: input.bucket, wallet: input.wallet, credits: pack.credits,
@@ -250,7 +253,6 @@ export class Billing implements BillingService {
 			await this.#chargeResult(charge, complimentary(charge));
 			return { status: 'paid' as const };
 		}
-		await this.#lockCurrency(account);
 		const result = await this.#requireProvider(account.ownerId).chargeOnce({
 			customerId: account.providerCustomerId!, currency, amount,
 			description: `${this.config.credits[input.bucket]!.label}: ${pack.credits}`, idempotencyKey: charge.idempotencyKey,
@@ -525,6 +527,12 @@ export class Billing implements BillingService {
 	/** What the account pays in; a currency removed from the config is still reported, and amounts in it then fail loudly. */
 	#currency(account: BillingAccount): string {
 		return account.currency ?? this.config.currency;
+	}
+
+	/** Whether any charge of the account was sent to the provider (not paid at $0 or failed for want of a card). */
+	async #sentToProvider(account: BillingAccount): Promise<boolean> {
+		const charges = await BillingCharge.where('accountId', account.id).whereNotNull('providerId').all();
+		return charges.some(charge => !charge.providerId!.startsWith('complimentary:') && !charge.providerId!.startsWith('none:'));
 	}
 
 	/**

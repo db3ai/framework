@@ -243,3 +243,16 @@ describe('choosing the main currency', () => {
 		expect(await BillingAccount.where('ownerId', 'org_us').first()).toBeNull();
 	});
 });
+
+describe('currency locks from earlier payments', () => {
+	it('locks an account that paid before currencies existed, and lets a locked owner pick its own currency again', async () => {
+		await withCard('org_old');
+		await application.billing.startUsage({ ownerId: 'org_old', resourceId: 'srv_1', price: 'server.small', at: new Date('2026-10-01T00:00:00Z') });
+		await application.billing.invoicePeriod({ start: new Date('2026-10-01T00:00:00Z'), end: new Date('2026-11-01T00:00:00Z') });
+		// As if the invoice had been charged before the lock column existed.
+		await BillingAccount.where('ownerId', 'org_old').patch({ currency: null, currencyLockedAt: null });
+		await expect(application.billing.setCurrency({ ownerId: 'org_old', currency: 'gbp' })).rejects.toBeInstanceOf(BillingCurrencyLockedError);
+		expect(await application.billing.summary('org_old')).toMatchObject({ currency: 'usd', currencyLocked: true });
+		await application.billing.setCurrency({ ownerId: 'org_old', currency: 'usd' });
+	});
+});
