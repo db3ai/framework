@@ -69,6 +69,9 @@ describe('buying a pack up front', () => {
 		expect((await application.billing.credits.balance({ ownerId: 'org_1', bucket: 'ai' })).extra).toBe(250);
 		await expect(application.billing.packCheckoutUrl({ ownerId: 'org_1', bucket: 'ai', pack: 'nope', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' })).rejects.toThrow('not in db3/billing.json');
 	});
+	it('refuses a checkout for a plan that is not paid up front', async () => {
+		await expect(application.billing.planCheckoutUrl({ ownerId: 'org_1', plan: 'team', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' })).rejects.toThrow('not paid up front');
+	});
 });
 
 describe('paying a plan\'s first month up front', () => {

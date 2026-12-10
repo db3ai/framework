@@ -5,8 +5,8 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
-- App billing: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes a plan's first month up
-	front in one hosted checkout that saves the card and accepts promotion codes (a 100% code
+- App billing: a plan marked `"upfront": true` in `db3/billing.json` (off by default) has its
+	first month paid up front: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes it in one hosted checkout that saves the card and accepts promotion codes (a 100% code
 	takes no card). When paid, the plan starts with its credits at once and its price billed from
 	a month later. `billing.onPlanStarted(listener)` runs code when that happens; a listener that
 	throws fails the webhook so it is sent again. `setPlan` takes `billFrom`. `BillingProvider`

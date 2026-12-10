@@ -132,8 +132,8 @@ export class Billing implements BillingService {
 	}
 
 	async planCheckoutUrl(input: { ownerId: string; plan: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string> {
-		const plan = Object.hasOwn(this.config.plans, input.plan) ? this.config.plans[input.plan] : undefined;
-		if (!plan) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
+		const plan = this.#plan(input.plan);
+		if (!plan.upfront) throw new Error(`Plan ${input.plan} is not paid up front; set "upfront": true on it in db3/billing.json, or start it with setPlan.`);
 		const provider = this.#requireProvider(input.ownerId);
 		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);

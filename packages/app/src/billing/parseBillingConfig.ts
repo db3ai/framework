@@ -67,7 +67,8 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 			if (!Object.hasOwn(credits, bucket)) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
 			return [bucket, positive(amountValue, `${path}.credits.${bucket}`)] as const;
 		}));
-		plans[key] = { label: string(plan.label, `${path}.label`), price, credits: planCredits };
+		if (plan.upfront !== undefined && typeof plan.upfront !== 'boolean') throw new BillingConfigError(`${path}.upfront`, 'must be true or false');
+		plans[key] = { label: string(plan.label, `${path}.label`), price, credits: planCredits, upfront: plan.upfront === true };
 	}
 	let platformFee: BillingConfig['platformFee'];
 	if (root.platformFee !== undefined) {

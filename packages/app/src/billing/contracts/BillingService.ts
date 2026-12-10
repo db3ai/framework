@@ -91,7 +91,8 @@ export interface BillingService {
 	 */
 	packCheckoutUrl(input: { ownerId: string; wallet?: string; bucket: string; pack: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
 	/**
-	 * Hosted checkout that pays a plan's first month up front and saves the card, with promotion
+	 * For a plan with `"upfront": true` in db3/billing.json (others throw): a hosted checkout that
+	 * pays the plan's first month up front and saves the card, with promotion
 	 * codes allowed (a 100% code starts the plan with no card). When the provider reports it paid,
 	 * the plan starts: its credits at once, its monthly price billed from a month later, so the
 	 * month paid up front is never invoiced again. Listeners from `onPlanStarted` then run.

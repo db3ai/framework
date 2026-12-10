@@ -77,7 +77,15 @@ await app().billing.setPlan({ ownerId: org.id, plan: null }); // cancel: price s
 (await app().billing.summary(org.id)).plan; // 'pro'
 ```
 
-To take the first month up front, send the owner to a plan checkout. It charges the plan's price
+Whether a plan's first month is paid up front is the plan's own setting. Mark it `"upfront": true`
+in `db3/billing.json` and send the owner to a plan checkout instead of calling `setPlan`; plans
+without it (the default) start with `setPlan` and their first month is on the monthly invoice.
+
+```json
+"plans": { "pro": { "label": "Pro", "price": "plan.pro", "credits": { "ai": 2000 }, "upfront": true } }
+```
+
+The checkout charges the plan's price
 once, saves the card and accepts promotion codes; a 100% code starts the plan with no card. When
 the provider reports it paid, the plan starts with its credits at once and its price billed from a
 month later, so the paid month is never invoiced again. `onPlanStarted` runs your code then, such as
