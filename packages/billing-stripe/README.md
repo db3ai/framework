@@ -14,6 +14,8 @@ Prices are not created in Stripe; each charge is a Stripe invoice built from
 `db3/billing.json` amounts, so price changes need no Stripe setup.
 
 - Cards are saved with Checkout in setup mode and set as the customer's default card.
+- `planCheckoutUrl` is the same Checkout for a plan's first month, with `db3_plan` in its
+  metadata, so the paid event names the plan.
 - `packCheckoutUrl` is Checkout in payment mode: it buys one credit pack, saves the card
   as the default for later invoices, and accepts promotion codes. A coupon with
   `db3_credits` in its metadata adds that many credits on top of the pack. Stripe

@@ -71,6 +71,47 @@ describe('buying a pack up front', () => {
 	});
 });
 
+describe('paying a plan\'s first month up front', () => {
+	it('starts the plan once paid, with its credits now and its price billed only after the paid month', async () => {
+		const started: Array<{ ownerId: string; plan: string }> = [];
+		application.billing.onPlanStarted(event => { started.push(event); });
+		const url = await application.billing.planCheckoutUrl({ ownerId: 'org_1', plan: 'pro', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test/billing' });
+		const customerId = url.split('/').at(-1)!;
+		expect(provider.calls.at(-1)).toMatchObject({ method: 'planCheckoutUrl', input: { customerId, amount: 2000, description: 'Pro: first month', purchase: { plan: 'pro' } } });
+		expect((await application.billing.summary('org_1')).plan).toBeNull();
+		// A 100% promotion code: nothing paid and no card taken, and the plan still starts.
+		const paid = { eventId: 'evt_plan', type: 'checkout.paid', customerId, checkoutId: 'cs_plan', providerId: 'in_plan', amount: 0, card: null, purchase: { plan: 'pro' }, bonusCredits: 0 } as const;
+		await webhook(paid);
+		await webhook(paid);
+		expect(started).toEqual([{ ownerId: 'org_1', plan: 'pro' }]);
+		expect((await application.billing.summary('org_1')).plan).toBe('pro');
+		expect((await application.billing.credits.balance({ ownerId: 'org_1', bucket: 'ai' })).available).toBe(2000);
+		expect(await BillingCharge.where('providerId', 'in_plan').first()).toMatchObject({ kind: 'invoice', state: 'paid', amount: 0, lines: [{ label: 'Pro: first month', unit: 'month' }] });
+		// The paid month is never invoiced again: November has no plan line, December only from the 10th.
+		expect((await application.billing.previewInvoice('org_1')).lines).toEqual([]);
+		now = new Date('2027-01-01T00:00:00Z');
+		await application.billing.invoicePeriod({ start: new Date('2026-11-01T00:00:00Z'), end: new Date('2026-12-01T00:00:00Z') });
+		await application.billing.invoicePeriod({ start: new Date('2026-12-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') });
+		const invoices = (await BillingCharge.where('kind', 'invoice').all()).filter(charge => charge.providerId !== 'in_plan');
+		expect(invoices).toHaveLength(1);
+		expect(invoices[0]!.lines).toMatchObject([{ price: 'plan.pro', quantity: 21 * 24 + 12 }]);
+		await expect(application.billing.planCheckoutUrl({ ownerId: 'org_1', plan: 'nope', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' })).rejects.toThrow('not in db3/billing.json');
+	});
+
+	it('fails the webhook when a listener throws, so the provider sends it again', async () => {
+		let fail = true;
+		application.billing.onPlanStarted(() => { if (fail) throw new Error('server not ready'); });
+		const url = await application.billing.planCheckoutUrl({ ownerId: 'org_2', plan: 'pro', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });
+		const customerId = url.split('/').at(-1)!;
+		const paid = { eventId: 'evt_plan_retry', type: 'checkout.paid', customerId, checkoutId: 'cs_retry', providerId: 'in_retry', amount: 2000, card, purchase: { plan: 'pro' }, bonusCredits: 0 } as const;
+		await expect(webhook(paid)).rejects.toThrow('server not ready');
+		fail = false;
+		await webhook(paid);
+		expect((await application.billing.summary('org_2')).plan).toBe('pro');
+		expect(await BillingCharge.where('providerId', 'in_retry').all()).toHaveLength(1);
+	});
+});
+
 describe('a dispute that arrives before its checkout', () => {
 	it('takes the pack back and suspends the account once the checkout is recorded', async () => {
 		const url = await application.billing.packCheckoutUrl({ ownerId: 'org_9', bucket: 'ai', pack: 'ai-10', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });

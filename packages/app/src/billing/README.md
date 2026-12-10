@@ -77,6 +77,18 @@ await app().billing.setPlan({ ownerId: org.id, plan: null }); // cancel: price s
 (await app().billing.summary(org.id)).plan; // 'pro'
 ```
 
+To take the first month up front, send the owner to a plan checkout. It charges the plan's price
+once, saves the card and accepts promotion codes; a 100% code starts the plan with no card. When
+the provider reports it paid, the plan starts with its credits at once and its price billed from a
+month later, so the paid month is never invoiced again. `onPlanStarted` runs your code then, such as
+setting up what the plan includes; a listener that throws fails the webhook so the provider sends it
+again, so make it safe to run twice.
+
+```ts
+const url = await app().billing.planCheckoutUrl({ ownerId: org.id, plan: 'pro', name: org.name, email, returnUrl });
+app().billing.onPlanStarted(async ({ ownerId, plan }) => { await setUpWhatThePlanIncludes(ownerId, plan); });
+```
+
 Changing plan changes the monthly credits from the next month; this month's credits stay as granted,
 and cancelling then choosing a plan again in the same month does not refill it.
 

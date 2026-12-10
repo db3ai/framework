@@ -5,6 +5,12 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App billing: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes a plan's first month up
+	front in one hosted checkout that saves the card and accepts promotion codes (a 100% code
+	takes no card). When paid, the plan starts with its credits at once and its price billed from
+	a month later. `billing.onPlanStarted(listener)` runs code when that happens; a listener that
+	throws fails the webhook so it is sent again. `setPlan` takes `billFrom`. `BillingProvider`
+	gains `planCheckoutUrl`, and `checkout.paid`'s purchase is a pack or `{ plan }`.
 - App billing: `billing.packCheckoutUrl({ ownerId, bucket, pack, ... })` asks a new owner to pay
 	up front: one hosted checkout buys a credit pack and saves the card, with promotion codes.
 	The provider reports it as `checkout.paid`; the pack is recorded and granted then, and a
