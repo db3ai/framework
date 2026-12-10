@@ -547,7 +547,7 @@ export class Billing implements BillingService {
 
 	/** A plan from db3/billing.json, or an error naming it. */
 	#plan(id: string): BillingPlan {
-		const plan = Object.hasOwn(this.config.plans, id) ? this.config.plans[id] : undefined;
+		const plan = Object.entries(this.config.plans).find(([name]) => name === id)?.[1];
 		if (!plan) throw new Error(`Plan ${id} is not in db3/billing.json plans.`);
 		return plan;
 	}
