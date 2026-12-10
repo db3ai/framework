@@ -223,6 +223,9 @@ describe('paying in another currency', () => {
 		expect((await application.billing.previewInvoice('org_uk')).currency).toBe('gbp');
 		// The spend check takes a main-currency amount, converts it at the rate and answers in pounds.
 		expect(await application.billing.checkSpend('org_uk', 2400)).toMatchObject({ projected: 1900 + 1920, spendLimit: 4000, allowed: true });
+		// A price key uses the hand-picked pound price; a resize counts only the difference.
+		expect(await application.billing.checkSpend('org_uk', { price: 'server.medium' })).toMatchObject({ projected: 1900 + 1900 });
+		expect(await application.billing.checkSpend('org_uk', { price: 'server.medium', replaces: 'server.small' })).toMatchObject({ projected: 1900 + 1900 - 538 });
 		const november = { start: new Date('2026-11-01T00:00:00Z'), end: new Date('2026-12-01T00:00:00Z') };
 		await application.billing.invoicePeriod(november);
 		expect(provider.calls.filter((call) => call.method === 'chargeInvoice').at(-1)!.input).toMatchObject({ currency: 'gbp', lines: [{ price: 'server.medium', amount: 1900 }] });

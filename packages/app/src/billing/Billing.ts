@@ -12,6 +12,7 @@ import type {
 	BillingProviderEvent,
 	BillingService,
 	BillingSpendCheck,
+	BillingSpendPrice,
 	BillingUsageSpan,
 	BillingUse,
 } from './contracts';
@@ -183,16 +184,17 @@ export class Billing implements BillingService {
 		await fresh.save();
 	}
 
-	async checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck> {
+	async checkSpend(ownerId: string, input: number | BillingSpendPrice): Promise<BillingSpendCheck> {
 		const account = await BillingAccount.where('ownerId', ownerId).first();
 		const currency = account ? this.#currency(account) : this.config.currency;
+		const monthly = typeof input === 'number' ? convertAmount(this.config, input, currency) : this.#priceIn(input.price, currency) - (input.replaces ? this.#priceIn(input.replaces, currency) : 0);
 		const spendLimit = account ? this.#spendLimit(account) : this.config.newAccountSpendLimit;
 		const now = this.#now();
 		const monthToDate = account ? await this.#total(account, { start: monthStart(now), end: now }) : 0;
 		const month = account ? await this.#total(account, { start: monthStart(now), end: nextMonth(now) }) : 0;
 		// The platform fee only appears once a month has charges, so the first resource brings it in.
 		const fee = month === 0 && monthly > 0 && this.config.platformFee ? amountIn(this.config, this.config.platformFee, currency) : 0;
-		const projected = month + convertAmount(this.config, monthly, currency) + fee;
+		const projected = month + monthly + fee;
 		const result = { monthToDate, projected, spendLimit };
 		if (account?.complimentary) return this.#status(account) === 'suspended' ? { allowed: false, reason: 'suspended', ...result } : { allowed: true, ...result, spendLimit: null };
 		if (!account?.cardLast4) return { allowed: false, reason: 'no_card', ...result };
@@ -527,6 +529,13 @@ export class Billing implements BillingService {
 	/** What the account pays in; a currency removed from the config is still reported, and amounts in it then fail loudly. */
 	#currency(account: BillingAccount): string {
 		return account.currency ?? this.config.currency;
+	}
+
+	/** A price from `db3/billing.json` in `currency`. */
+	#priceIn(key: string, currency: string): number {
+		const price = Object.hasOwn(this.config.prices, key) ? this.config.prices[key] : undefined;
+		if (!price) throw new Error(`Billing price ${key} is not in db3/billing.json.`);
+		return amountIn(this.config, price, currency);
 	}
 
 	/** Whether any charge of the account was sent to the provider (not paid at $0 or failed for want of a card). */

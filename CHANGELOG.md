@@ -12,7 +12,8 @@ Pure, App and Create use one lockstep version and one release entry.
 	`convertAmount`, `currencyDigits`, `currencyForCountry` helpers. `summary` gains `currency`
 	and `currencyLocked`; the currency locks at the first charge or checkout sent to the
 	provider (`BillingCurrencyLockedError`). `usageInvoiceLines(config, currency, period, spans, uses)`
-	takes the currency (breaking). New `billing_accounts` columns `currency` and `currency_locked_at`.
+	takes the currency (breaking). `checkSpend(ownerId, { price, replaces })` counts a price key in the
+	owner's currency; a number is still a main-currency amount. New `billing_accounts` columns `currency` and `currency_locked_at`.
 - App billing: `billing.packCheckoutUrl({ ownerId, bucket, pack, ... })` asks a new owner to pay
 	up front: one hosted checkout buys a credit pack and saves the card, with promotion codes.
 	The provider reports it as `checkout.paid`; the pack is recorded and granted then, and a

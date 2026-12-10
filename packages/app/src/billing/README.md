@@ -36,7 +36,7 @@ Amounts are whole minor units (cents, pence) of the main `currency`. Optional `p
 ## Currencies
 
 `currency` is the main currency: every amount in the file is written in it, and AI costs,
-`fromCost`, `newAccountSpendLimit` and `checkSpend` work in it. `currencies` lists the others
+`fromCost` and `newAccountSpendLimit` work in it. `currencies` lists the others
 owners may pay in, each with a `rate` (one main unit in that currency) and the `countries`
 (ISO 3166) whose owners start in it. Any price, pack or `platformFee` may set a hand-picked
 amount per currency in `amounts`; anything else converts at the rate and rounds to a whole
@@ -71,8 +71,8 @@ const serverPrice = amountIn(app().billing.config, app().billing.config.prices['
 The currency locks when the first charge or checkout reaches the provider, because a Stripe
 customer pays in one currency; `setCurrency` then throws `BillingCurrencyLockedError`.
 Complimentary accounts never lock. `summary`, `previewInvoice`, invoices and `checkSpend`
-answer in the owner's currency; `checkSpend` takes a main-currency amount and converts it at
-the rate. Credits have no currency: a pack costs its amount in the owner's currency and
+answer in the owner's currency. Give `checkSpend` a price key (`{ price, replaces }`) so it counts
+the owner's own price; a plain number is a main-currency amount converted at the rate. Credits have no currency: a pack costs its amount in the owner's currency and
 grants the same credits everywhere.
 
 `previewInvoice(ownerId)` is this month so far; `invoices(ownerId)` lists charges.
@@ -93,7 +93,7 @@ const application = new App({ billing: { provider: stripeBillingProvider() } });
 if (!await app().billing.hasBilling(org.id)) return { checkoutUrl: await app().billing.packCheckoutUrl({ ownerId: org.id, bucket: 'ai', pack: 'ai-10', name: org.name, email, returnUrl }) };
 
 // Before creating a server: card, standing and spend limit.
-const check = await app().billing.checkSpend(org.id, app().billing.config.prices['server.small'].amount);
+const check = await app().billing.checkSpend(org.id, { price: 'server.small' }); // a resize adds replaces: 'server.tiny'
 if (!check.allowed) return { setupUrl: await app().billing.cardSetupUrl({ ownerId: org.id, name: org.name, email, returnUrl }) };
 
 await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 'server.small' });

@@ -63,6 +63,12 @@ export interface BillingInvoicePreview {
 	readonly currency: string;
 }
 
+/** A price a spend check counts: `price` starts, and the `replaces` price, if any, stops (a resize). */
+export interface BillingSpendPrice {
+	readonly price: string;
+	readonly replaces?: string | null;
+}
+
 /** Answer to "may this owner start something that costs `monthly` more per month?". */
 export interface BillingSpendCheck {
 	readonly allowed: boolean;
@@ -113,10 +119,12 @@ export interface BillingService {
 	currencyForCountry(country: string | null | undefined): string;
 
 	/**
-	 * Before creating or resizing a resource: card, status and spend limit, counting `monthly` (main
-	 * currency, such as a price's `amount`) as a full month. `projected` and `spendLimit` come back in the owner's currency.
+	 * Before creating or resizing a resource: card, status and spend limit, counting a full month more.
+	 * `monthly` is a price key from `db3/billing.json`, worked out in the owner's currency (`replaces`
+	 * subtracts the price a resize leaves), or a plain main-currency amount converted at the rate.
+	 * `projected` and `spendLimit` come back in the owner's currency.
 	 */
-	checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck>;
+	checkSpend(ownerId: string, monthly: number | BillingSpendPrice): Promise<BillingSpendCheck>;
 	/** A resource starts on a `month` or `day` price. Starting it again on a new price ends the old span (resize). */
 	startUsage(input: { ownerId: string; resourceId: string; price: string; at?: Date }): Promise<void>;
 	/** A resource stops (server destroyed, add-on switched off). Does nothing if it is not running. */
