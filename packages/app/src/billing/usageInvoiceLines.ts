@@ -1,3 +1,4 @@
+import { amountIn } from './billingAmounts';
 import type { BillingConfig, BillingInvoiceLine, BillingPeriod, BillingUsageSpan, BillingUse } from './contracts';
 
 /** Hours in the monthly cap: 28 days, so a `month` price never charges more than its amount. */
@@ -17,11 +18,13 @@ const DAY = 86_400_000;
  * - `day` prices: each UTC day a resource was on at any moment counts once.
  * - `use` prices: quantities summed per price, keyed uses counted once.
  *
+ * Amounts are in `currency`: the main currency or one of `currencies` in `db3/billing.json`.
  * Lines with zero amount are left out. Lines are sorted by price then resource, and the
  * platform fee, when configured, comes last on any period with other charges.
  */
 export function usageInvoiceLines(
 	config: BillingConfig,
+	currency: string,
 	period: BillingPeriod,
 	spans: readonly BillingUsageSpan[],
 	uses: readonly BillingUse[],
@@ -41,16 +44,17 @@ export function usageInvoiceLines(
 	}
 	for (const group of groups.values()) {
 		const price = priceFor(config, group.price);
+		const full = amountIn(config, price, currency);
 		const ranges = merge(group.ranges);
 		if (price.per === 'month') {
 			const ms = ranges.reduce((sum, [from, to]) => sum + to - from, 0);
 			const hours = Math.min(BILLING_MONTH_HOURS, Math.ceil(ms / HOUR));
-			const amount = hours === BILLING_MONTH_HOURS ? price.amount : Math.round((price.amount * hours) / BILLING_MONTH_HOURS);
+			const amount = hours === BILLING_MONTH_HOURS ? full : Math.round((full * hours) / BILLING_MONTH_HOURS);
 			lines.push({ price: group.price, label: price.label, resourceId: group.resourceId, quantity: hours, unit: 'hour', amount });
 		} else if (price.per === 'day') {
 			const days = new Set<number>();
 			for (const [from, to] of ranges) for (let day = Math.floor(from / DAY); day * DAY < to; day++) days.add(day);
-			lines.push({ price: group.price, label: price.label, resourceId: group.resourceId, quantity: days.size, unit: 'day', amount: days.size * price.amount });
+			lines.push({ price: group.price, label: price.label, resourceId: group.resourceId, quantity: days.size, unit: 'day', amount: days.size * full });
 		} else {
 			throw new Error(`Billing price ${group.price} is per use; report it with recordUse, not as a span.`);
 		}
@@ -66,13 +70,14 @@ export function usageInvoiceLines(
 	}
 	for (const [key, quantity] of useTotals) {
 		const price = priceFor(config, key);
-		lines.push({ price: key, label: price.label, quantity, unit: 'use', amount: quantity * price.amount });
+		lines.push({ price: key, label: price.label, quantity, unit: 'use', amount: quantity * amountIn(config, price, currency) });
 	}
 	const charged = lines
 		.filter((line) => line.amount > 0)
 		.sort((a, b) => a.price.localeCompare(b.price) || (a.resourceId ?? '').localeCompare(b.resourceId ?? ''));
 	const fee = config.platformFee;
-	if (fee && fee.amount > 0 && charged.length > 0) charged.push({ price: PLATFORM_FEE, label: fee.label, quantity: 1, unit: 'month', amount: fee.amount });
+	const feeAmount = fee ? amountIn(config, fee, currency) : 0;
+	if (fee && feeAmount > 0 && charged.length > 0) charged.push({ price: PLATFORM_FEE, label: fee.label, quantity: 1, unit: 'month', amount: feeAmount });
 	return charged;
 }
 

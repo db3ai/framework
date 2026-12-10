@@ -21,3 +21,11 @@ export class BillingWebhookSignatureError extends Error {
 		this.name = 'BillingWebhookSignatureError';
 	}
 }
+
+/** The owner's currency cannot change: a charge or checkout already reached the provider in `currency`. */
+export class BillingCurrencyLockedError extends Error {
+	constructor(readonly ownerId: string, readonly currency: string) {
+		super(`${ownerId} already pays in ${currency.toUpperCase()}; the currency cannot change after the first payment.`);
+		this.name = 'BillingCurrencyLockedError';
+	}
+}
