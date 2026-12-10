@@ -407,7 +407,14 @@ export class Billing implements BillingService {
 		if ('plan' in purchase) {
 			// The month runs from when the checkout was first recorded, however often the event is replayed.
 			const paid = charge.periodStart ?? this.#now();
-			const billFrom = new Date(Date.UTC(paid.getUTCFullYear(), paid.getUTCMonth() + 1, paid.getUTCDate(), paid.getUTCHours(), paid.getUTCMinutes()));
+			// Same day next month, or that month's last day when it is shorter (31 January -> 28 February).
+			const lastDay = new Date(Date.UTC(paid.getUTCFullYear(), paid.getUTCMonth() + 2, 0)).getUTCDate();
+			const billFrom = new Date(Date.UTC(paid.getUTCFullYear(), paid.getUTCMonth() + 1, Math.min(paid.getUTCDate(), lastDay), paid.getUTCHours(), paid.getUTCMinutes()));
+			// A 100% promotion code saves no card; the account still enters the usual renewal and grace lifecycle.
+			if (account.status === 'none') {
+				const fresh = await BillingAccount.findOrFail(account.id);
+				if (fresh.status === 'none') { fresh.status = 'active'; await fresh.save(); }
+			}
 			await this.setPlan({ ownerId: account.ownerId, plan: purchase.plan, billFrom });
 			const bucket = Object.keys(this.config.plans[purchase.plan]?.credits ?? {})[0];
 			if (event.bonusCredits > 0 && bucket) await this.credits.grant({ ownerId: account.ownerId, bucket, credits: event.bonusCredits, key: `coupon:${charge.id}`, source: 'coupon' });
