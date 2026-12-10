@@ -255,8 +255,10 @@ export class Billing implements BillingService {
 			await this.#chargeResult(charge, complimentary(charge));
 			return { status: 'paid' as const };
 		}
+		const customerId = account.providerCustomerId;
+		if (!customerId) throw new BillingNotSetUpError(account.ownerId);
 		const result = await this.#requireProvider(account.ownerId).chargeOnce({
-			customerId: account.providerCustomerId!, currency, amount,
+			customerId, currency, amount,
 			description: `${this.config.credits[input.bucket]!.label}: ${pack.credits}`, idempotencyKey: charge.idempotencyKey,
 			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
 		});
@@ -533,7 +535,7 @@ export class Billing implements BillingService {
 
 	/** A price from `db3/billing.json` in `currency`. */
 	#priceIn(key: string, currency: string): number {
-		const price = Object.hasOwn(this.config.prices, key) ? this.config.prices[key] : undefined;
+		const price = Object.entries(this.config.prices).find(([name]) => name === key)?.[1];
 		if (!price) throw new Error(`Billing price ${key} is not in db3/billing.json.`);
 		return amountIn(this.config, price, currency);
 	}
@@ -541,7 +543,7 @@ export class Billing implements BillingService {
 	/** Whether any charge of the account was sent to the provider (not paid at $0 or failed for want of a card). */
 	async #sentToProvider(account: BillingAccount): Promise<boolean> {
 		const charges = await BillingCharge.where('accountId', account.id).whereNotNull('providerId').all();
-		return charges.some(charge => !charge.providerId!.startsWith('complimentary:') && !charge.providerId!.startsWith('none:'));
+		return charges.some(({ providerId = '' }) => !providerId?.startsWith('complimentary:') && !providerId?.startsWith('none:'));
 	}
 
 	/**

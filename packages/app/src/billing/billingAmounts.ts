@@ -11,13 +11,14 @@ export function currencyDigits(currency: string): number {
  * `rate` and rounded to the nearest minor unit.
  */
 export function amountIn(config: BillingConfig, item: BillingAmount, currency: string): number {
-	return item.amounts?.[currency] ?? convertAmount(config, item.amount, currency);
+	const own = Object.entries(item.amounts ?? {}).find(([code]) => code === currency)?.[1];
+	return own ?? convertAmount(config, item.amount, currency);
 }
 
 /** Converts a main-currency amount (minor units) into `currency` at its configured rate. */
 export function convertAmount(config: BillingConfig, amount: number, currency: string): number {
 	if (currency === config.currency) return amount;
-	const other = Object.hasOwn(config.currencies, currency) ? config.currencies[currency] : undefined;
+	const other = Object.entries(config.currencies).find(([code]) => code === currency)?.[1];
 	if (!other) throw new Error(`Currency ${currency} is not in db3/billing.json currencies.`);
 	const scale = 10 ** (currencyDigits(currency) - currencyDigits(config.currency));
 	return Math.round(amount * other.rate * scale);

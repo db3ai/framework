@@ -23,7 +23,7 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 	const root = object(input, '');
 	const currency = string(root.currency, 'currency');
 	if (!CURRENCY.test(currency)) throw new BillingConfigError('currency', 'must be a lower-case ISO 4217 code');
-	const currencies: Record<string, BillingCurrency> = {};
+	const currencies = new Map<string, BillingCurrency>();
 	const countries = new Set<string>();
 	for (const [code, value] of Object.entries(object(root.currencies ?? {}, 'currencies'))) {
 		const path = `currencies.${code}`;
@@ -37,25 +37,24 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 			if (countries.has(country)) throw new BillingConfigError(`${path}.countries`, `${country} is listed under two currencies`);
 			countries.add(country);
 		}
-		currencies[code] = { rate, countries: [...list as string[]] };
+		currencies.set(code, { rate, countries: [...list as string[]] });
 	}
 	const money = (value: Record<string, unknown>, path: string, read: (input: unknown, at: string) => number = amount): BillingAmount => {
 		const result = read(value.amount, `${path}.amount`);
 		if (value.amounts === undefined) return { amount: result };
-		const amounts: Record<string, number> = {};
-		for (const [code, other] of Object.entries(object(value.amounts, `${path}.amounts`))) {
-			if (!Object.hasOwn(currencies, code)) throw new BillingConfigError(`${path}.amounts.${code}`, 'names no currency in currencies');
-			amounts[code] = read(other, `${path}.amounts.${code}`);
-		}
-		return { amount: result, amounts };
+		const amounts = Object.entries(object(value.amounts, `${path}.amounts`)).map(([code, other]) => {
+			if (!currencies.has(code)) throw new BillingConfigError(`${path}.amounts.${code}`, 'names no currency in currencies');
+			return [code, read(other, `${path}.amounts.${code}`)] as const;
+		});
+		return { amount: result, amounts: Object.fromEntries(amounts) };
 	};
-	const prices: Record<string, BillingPrice> = {};
+	const prices = new Map<string, BillingPrice>();
 	for (const [key, value] of entries(root.prices, 'prices')) {
 		const path = `prices.${key}`;
 		const price = object(value, path);
 		const per = string(price.per, `${path}.per`);
 		if (!PRICE_PER.includes(per as BillingPrice['per'])) throw new BillingConfigError(`${path}.per`, `must be one of ${PRICE_PER.join(', ')}`);
-		prices[key] = { per: per as BillingPrice['per'], ...money(price, path), label: string(price.label, `${path}.label`) };
+		prices.set(key, { per: per as BillingPrice['per'], ...money(price, path), label: string(price.label, `${path}.label`) });
 	}
 	const credits: Record<string, BillingCreditBucket> = {};
 	for (const [key, value] of entries(root.credits ?? {}, 'credits')) {
@@ -90,7 +89,7 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		const path = `plans.${key}`;
 		const plan = object(value, path);
 		const price = string(plan.price, `${path}.price`);
-		if (!Object.hasOwn(prices, price) || prices[price].per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
+		if (prices.get(price)?.per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
 		const planCredits = Object.fromEntries(entries(plan.credits ?? {}, `${path}.credits`).map(([bucket, amountValue]) => {
 			if (!Object.hasOwn(credits, bucket)) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
 			return [bucket, positive(amountValue, `${path}.credits.${bucket}`)] as const;
@@ -104,10 +103,10 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 	}
 	return {
 		currency,
-		currencies,
+		currencies: Object.fromEntries(currencies),
 		graceDays: amount(root.graceDays, 'graceDays'),
 		newAccountSpendLimit: amount(root.newAccountSpendLimit, 'newAccountSpendLimit'),
-		prices,
+		prices: Object.fromEntries(prices),
 		credits,
 		plans,
 		...(platformFee ? { platformFee } : {}),
