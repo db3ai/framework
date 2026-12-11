@@ -162,7 +162,7 @@ refused with `MediaUploadError`, whose message is written for the sender, when:
 
 - its extension is not one of `types` (`MEDIA_UPLOAD_TYPES` lists every kind:
   PNG, JPEG, WebP, GIF, PDF, Word `.docx`/`.doc`, Excel `.xlsx`/`.xls`, CSV, TSV,
-  Markdown and plain text),
+  Markdown, plain text, and videos: MP4, QuickTime `.mov` and WebM),
 - its first bytes are not that kind's (a renamed file is caught before anything
   is written),
 - it passes `maxBytes`,
@@ -175,6 +175,11 @@ applies orientation, strips metadata and trailing bytes, and writes a new image
 in the same format. A refused or failed upload leaves no row and no partial file.
 `mediaUploadAccept(types)` gives the matching `accept` list for a file picker; it
 is also exported from `@db3.ai/app/media/upload-types`, which browser code can import.
+
+Large files, such as videos, arrive in parts that can resume after a dropped
+connection: `app.media.resumableUploads` keeps unfinished uploads on disk in
+`media.uploads.directory`, and upload routes speak tus to it. See
+[resumable uploads](../apps/README.md#large-files-resumable-uploads).
 
 ## Spreadsheet rows
 

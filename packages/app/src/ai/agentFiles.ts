@@ -1,5 +1,5 @@
 import { app } from '../server/appContext';
-import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES, MEDIA_UPLOAD_TYPES, type MediaFile } from '../media';
+import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES, MEDIA_UPLOAD_TYPES, VIDEO_UPLOAD_TYPES, type MediaFile } from '../media';
 
 /** Widest image an agent sees; larger images are scaled down to it and sent as WebP. */
 export const AGENT_IMAGE_WIDTH = 1600;
@@ -7,14 +7,20 @@ export const AGENT_IMAGE_WIDTH = 1600;
 /** Most files one message can carry. */
 export const MAX_AGENT_FILES = 8;
 
-/** Kinds of upload an agent can read: images, documents and spreadsheets. */
-export const AGENT_FILE_TYPES = [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES] as const;
+/**
+ * Kinds of upload an agent can be given: images, documents and spreadsheets, which it reads, and
+ * videos, which it is only told about (see {@link resolveAgentFiles}).
+ */
+export const AGENT_FILE_TYPES = [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES, ...VIDEO_UPLOAD_TYPES] as const;
 
 /** Image types models see as pictures. SVG passes through the media renderer unchanged, so it is left out. */
 const MODEL_IMAGE_TYPES = new Set<string>(IMAGE_UPLOAD_TYPES.map(type => MEDIA_UPLOAD_TYPES[type].mimeType));
 
 /** Document types the model reads through the provider's file input. */
 const MODEL_DOCUMENT_TYPES = new Set<string>(DOCUMENT_UPLOAD_TYPES.map(type => MEDIA_UPLOAD_TYPES[type].mimeType));
+
+/** Video types: never sent to a model, which is told the file's name, id, type and size instead. */
+const VIDEO_TYPES = new Set<string>(VIDEO_UPLOAD_TYPES.map(type => MEDIA_UPLOAD_TYPES[type].mimeType));
 
 /** Spreadsheet types whose rows `read_attached_rows` can read. */
 export const SPREADSHEET_TYPES = new Set<string>(['text/csv', 'text/tab-separated-values', MEDIA_UPLOAD_TYPES.xlsx.mimeType]);
@@ -58,7 +64,7 @@ export async function assertAgentFiles(files: readonly string[]): Promise<void> 
 		const file = await app().media.file(id);
 		if (!file) throw new Error(`Attached file ${id} no longer exists.`);
 		const type = file.mimeType ?? '';
-		if (!MODEL_IMAGE_TYPES.has(type) && !MODEL_DOCUMENT_TYPES.has(type)) throw new Error(`${file.name ?? id} is not a file the AI can read.`);
+		if (!MODEL_IMAGE_TYPES.has(type) && !MODEL_DOCUMENT_TYPES.has(type) && !VIDEO_TYPES.has(type)) throw new Error(`${file.name ?? id} is not a file the AI can read.`);
 	}
 }
 
@@ -78,7 +84,8 @@ export function agentUserContent(text: string, files: readonly string[] | undefi
 /**
  * Reads every media file named in model input. Images become data URLs scaled for the model;
  * documents are uploaded to the provider once, streamed, and sent by the provider's file id,
- * after a line naming the file and its media id. A file that can no longer be read becomes a
+ * after a line naming the file and its media id. Videos become a line naming the file, its id,
+ * type and size: models cannot watch them, and they are too large to send. A file that can no longer be read becomes a
  * short note, so one deleted file never stops a conversation.
  *
  * @param input - Model input items.
@@ -143,6 +150,7 @@ async function agentFileParts(id: string, rowsTool: boolean): Promise<AgentUserC
 	if (!file) return missing;
 	try {
 		if (MODEL_IMAGE_TYPES.has(file.mimeType ?? '')) return [await imagePart(file)];
+		if (VIDEO_TYPES.has(file.mimeType ?? '')) return [{ type: 'input_text', text: `Attached video ${file.name} (id ${id}, ${file.mimeType}, ${megabytes(file)}). Videos are not sent to you, so you cannot watch it in this chat; use your tools to work with the file.` }];
 		if (!MODEL_DOCUMENT_TYPES.has(file.mimeType ?? '')) return missing;
 		const rows = rowsTool && SPREADSHEET_TYPES.has(file.mimeType ?? '') ? ' Call read_attached_rows with this id to read any of its rows.' : '';
 		return [{ type: 'input_text', text: `Attached file ${file.name} (id ${id}).${rows}` }, { type: 'input_file', file: { id: await providerFileId(file) } }];
@@ -150,6 +158,11 @@ async function agentFileParts(id: string, rowsTool: boolean): Promise<AgentUserC
 		app().log.warn({ action: 'agent-file:unreadable', mediaFileId: id, err: error }, 'An attached file could not be read for the model.');
 		return missing;
 	}
+}
+
+/** A file's size in megabytes, for a note. */
+function megabytes(file: MediaFile): string {
+	return `${Math.max(0.1, Math.round(Number(file.size ?? 0) / 1024 / 1024 * 10) / 10)} MB`;
 }
 
 /** Reads a media image scaled for a model as a data URL. */

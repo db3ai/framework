@@ -26,12 +26,21 @@ export interface AppRouteContext<TService> {
  * router signs the caller in, asks `library` where the file goes (refuse there to deny access),
  * then streams the body into framework media through `app.media.storeUpload`, which checks the
  * kind, the first bytes and the size. `handle` runs after with the stored file as `file`.
+ *
+ * Every upload route also takes a file in parts that can resume after a dropped connection,
+ * with the [tus 1.0](https://tus.io/protocols/resumable-upload) core protocol: `POST` with
+ * `Upload-Length` starts it and answers its address, `PATCH` adds parts, `HEAD` says how much
+ * arrived and `DELETE` cancels it. `uploadFile()` from `@db3.ai/app/media/upload-client` does this
+ * in the browser. Each request signs in again; the last part stores the file and answers what
+ * `handle` returns.
  */
 export interface AppRouteUpload<TService = unknown> {
 	/** Kinds of file accepted, such as `[...IMAGE_UPLOAD_TYPES, 'pdf']`. */
 	types: readonly MediaUploadTypeName[];
 	/** Largest file accepted, in bytes. */
 	maxBytes: number;
+	/** Largest file of some kinds, when it differs from `maxBytes`, such as `{ mov: 2 * 1024 ** 3 }`. */
+	maxBytesByType?: Partial<Record<MediaUploadTypeName, number>>;
 	/** Media library the file is stored in. Runs before the body is read; throw AppRouteError to refuse. */
 	library(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
 	/** Browser folder in the library; defaults to the root. */

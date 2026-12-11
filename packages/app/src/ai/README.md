@@ -74,12 +74,17 @@ supplying its ID with matching user, scope and agent identity.
 ### Show an agent files
 
 `input(message, files)` takes up to eight media file ids and gives the model those
-files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown and text.
+files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown, text and
+videos (MP4, QuickTime, WebM).
 Store them through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in)
 first (`AGENT_FILE_TYPES` lists the kinds, exported from `@db3.ai/app/ai`), then check the caller may read each
 file; the agent does not. Other types are refused before the run starts.
 
 - Images are scaled to 1600 px WebP and shown as pictures.
+- Videos are never sent to the model: it gets one line with the file's name, id,
+  type and size. Give the agent a tool to work with the file, such as one that
+  copies it into a coding workspace with an [`appRouteLink`](../apps/README.md#short-lived-links),
+  where it can convert it and look at frames. The `web-video` skill explains that work.
 - Documents are uploaded to the OpenAI account once, streamed from storage, and
   sent by file id. The id is kept in the media file's `meta.aiFiles` for that
   account, so later turns do not upload again. OpenAI reads PDFs as text and page
@@ -356,8 +361,9 @@ class SupportAgent extends Agent<SupportContext> {
 `builtInSkills()` returns the skills that ship with the framework: `db3-cloud`,
 `db3-framework`, `db3-app-features`, `design-basics`, `design-direction`,
 `landing-pages`, `dashboards`, `forms`, `charts`, and the design systems
-`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom` and
-`design-system-shadcn-vue`. Their source is `packages/app/skills/<name>/`; after
+`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom`,
+`design-system-shadcn-vue`, and `web-video` (converting a person's video for a
+site, frames, playback checks). Their source is `packages/app/skills/<name>/`; after
 changing one, run `npm run skills:build` to regenerate
 `src/ai/skills/builtInSkills.generated.ts` (a test fails when it is stale).
 

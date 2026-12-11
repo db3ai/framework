@@ -73,6 +73,7 @@
 		"./media": "./src/media/index.ts",
 		"./media/image": "./src/media/image/index.ts",
 		"./media/upload-types": "./src/media/upload/mediaUploadTypes.ts",
+		"./media/upload-client": "./src/media/upload/uploadFile.ts",
 		"./notifications": "./src/notifications/index.ts",
 		"./push": "./src/push/index.ts",
 		"./push/client": "./src/push/client/index.ts",
