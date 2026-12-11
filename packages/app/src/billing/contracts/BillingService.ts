@@ -15,6 +15,10 @@ export interface BillingAccountSummary {
 	readonly ownerId: string;
 	readonly status: BillingAccountStatus;
 	readonly card: Pick<BillingCard, 'brand' | 'last4' | 'expMonth' | 'expYear'> | null;
+	/** What the owner pays in: the main currency of `db3/billing.json` or one of its `currencies`. Every amount here is in it. */
+	readonly currency: string;
+	/** True once a charge or checkout reached the provider; the currency cannot change after that. */
+	readonly currencyLocked: boolean;
 	/** Usage so far this month, in minor units, worked out the same way as the invoice. */
 	readonly monthToDate: number;
 	/** Monthly spend limit in minor units; null once the account has paid an invoice and has no override. */
@@ -57,6 +61,12 @@ export interface BillingInvoicePreview {
 	readonly lines: readonly BillingInvoiceLine[];
 	readonly amount: number;
 	readonly currency: string;
+}
+
+/** A price a spend check counts: `price` starts, and the `replaces` price, if any, stops (a resize). */
+export interface BillingSpendPrice {
+	readonly price: string;
+	readonly replaces?: string | null;
 }
 
 /** Answer to "may this owner start something that costs `monthly` more per month?". */
@@ -113,8 +123,22 @@ export interface BillingService {
 	 */
 	setComplimentary(input: { ownerId: string; complimentary: boolean }): Promise<void>;
 
-	/** Before creating or resizing a resource: card, status and spend limit, counting `monthly` as a full month. */
-	checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck>;
+	/**
+	 * Sets the currency the owner pays in: the main currency or one of `currencies` in `db3/billing.json`.
+	 * Refused with `BillingCurrencyLockedError` once a charge or checkout reached the provider, because a
+	 * provider customer pays in one currency. Complimentary accounts never lock.
+	 */
+	setCurrency(input: { ownerId: string; currency: string }): Promise<void>;
+	/** The currency a new owner in `country` (ISO 3166) starts in, from `currencies[].countries`; the main currency otherwise. */
+	currencyForCountry(country: string | null | undefined): string;
+
+	/**
+	 * Before creating or resizing a resource: card, status and spend limit, counting a full month more.
+	 * `monthly` is a price key from `db3/billing.json`, worked out in the owner's currency (`replaces`
+	 * subtracts the price a resize leaves), or a plain main-currency amount converted at the rate.
+	 * `projected` and `spendLimit` come back in the owner's currency.
+	 */
+	checkSpend(ownerId: string, monthly: number | BillingSpendPrice): Promise<BillingSpendCheck>;
 	/** A resource starts on a `month` or `day` price. Starting it again on a new price ends the old span (resize). */
 	startUsage(input: { ownerId: string; resourceId: string; price: string; at?: Date }): Promise<void>;
 	/** A resource stops (server destroyed, add-on switched off). Does nothing if it is not running. */

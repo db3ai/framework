@@ -11,7 +11,9 @@ export const application = new App({ billing: { provider: stripeBillingProvider(
 
 Secrets only, from the environment: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
 Prices are not created in Stripe; each charge is a Stripe invoice built from
-`db3/billing.json` amounts, so price changes need no Stripe setup.
+`db3/billing.json` amounts, so price changes need no Stripe setup. Each charge and checkout
+uses the owner's currency (see `currencies` in the billing README); Stripe keeps a customer
+to one currency, which is why the framework locks it at the first payment.
 
 - Cards are saved with Checkout in setup mode and set as the customer's default card.
 - `planCheckoutUrl` is the same Checkout for a plan's first month, with `db3_plan` in its

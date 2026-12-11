@@ -31,7 +31,49 @@ holds only provider secrets. The payment provider sits behind the
 }
 ```
 
-Amounts are in cents. Optional `platformFee` `{ amount, label }` adds one line to any charged month.
+Amounts are whole minor units (cents, pence) of the main `currency`. Optional `platformFee` `{ amount, label }` adds one line to any charged month.
+
+## Currencies
+
+`currency` is the main currency: every amount in the file is written in it, and AI costs,
+`fromCost` and `newAccountSpendLimit` work in it. `currencies` lists the others
+owners may pay in, each with a `rate` (one main unit in that currency) and the `countries`
+(ISO 3166) whose owners start in it. Any price, pack or `platformFee` may set a hand-picked
+amount per currency in `amounts`; anything else converts at the rate and rounds to a whole
+minor unit, so a $12 server is £9.60 at 0.8 and ¥1,800 at 150.
+
+```json
+{
+	"currency": "usd",
+	"currencies": {
+		"gbp": { "rate": 0.8, "countries": ["GB", "IM", "JE", "GG"] },
+		"eur": { "rate": 0.92, "countries": ["IE", "FR", "DE"] }
+	},
+	"prices": {
+		"server.small": { "per": "month", "amount": 1200, "amounts": { "gbp": 900 }, "label": "db3 Server (2 GB)" }
+	},
+	"credits": {
+		"ai": { "label": "AI credits", "packs": { "ai-10": { "amount": 1000, "amounts": { "gbp": 800 }, "credits": 1000 } } }
+	}
+}
+```
+
+Each owner pays in one currency. Pick it when the owner is created, for example from the
+visitor's country, and let them change it until they first pay:
+
+```ts
+await app().billing.setCurrency({ ownerId: org.id, currency: app().billing.currencyForCountry(request.headers['cf-ipcountry']) });
+
+const { currency, currencyLocked } = await app().billing.summary(org.id);
+const serverPrice = amountIn(app().billing.config, app().billing.config.prices['server.small'], currency); // 900 pence
+```
+
+The currency locks when the first charge or checkout reaches the provider, because a Stripe
+customer pays in one currency; `setCurrency` then throws `BillingCurrencyLockedError`.
+Complimentary accounts never lock. `summary`, `previewInvoice`, invoices and `checkSpend`
+answer in the owner's currency. Give `checkSpend` a price key (`{ price, replaces }`) so it counts
+the owner's own price; a plain number is a main-currency amount converted at the rate. Credits have no currency: a pack costs its amount in the owner's currency and
+grants the same credits everywhere.
 
 `previewInvoice(ownerId)` is this month so far; `invoices(ownerId)` lists charges.
 
@@ -51,7 +93,7 @@ const application = new App({ billing: { provider: stripeBillingProvider() } });
 if (!await app().billing.hasBilling(org.id)) return { checkoutUrl: await app().billing.packCheckoutUrl({ ownerId: org.id, bucket: 'ai', pack: 'ai-10', name: org.name, email, returnUrl }) };
 
 // Before creating a server: card, standing and spend limit.
-const check = await app().billing.checkSpend(org.id, app().billing.config.prices['server.small'].amount);
+const check = await app().billing.checkSpend(org.id, { price: 'server.small' }); // a resize adds replaces: 'server.tiny'
 if (!check.allowed) return { setupUrl: await app().billing.cardSetupUrl({ ownerId: org.id, name: org.name, email, returnUrl }) };
 
 await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 'server.small' });
