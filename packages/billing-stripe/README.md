@@ -16,6 +16,8 @@ uses the owner's currency (see `currencies` in the billing README); Stripe keeps
 to one currency, which is why the framework locks it at the first payment.
 
 - Cards are saved with Checkout in setup mode and set as the customer's default card.
+- `planCheckoutUrl` is the same Checkout for a plan's first month, with `db3_plan` in its
+  metadata, so the paid event names the plan.
 - `packCheckoutUrl` is Checkout in payment mode: it buys one credit pack, saves the card
   as the default for later invoices, and accepts promotion codes. A coupon with
   `db3_credits` in its metadata adds that many credits on top of the pack. Stripe

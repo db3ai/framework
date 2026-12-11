@@ -23,6 +23,7 @@ export const billingConfigJson = {
 		},
 	},
 	plans: {
-		pro: { label: 'Pro', price: 'plan.pro', credits: { ai: 2000 } },
+		pro: { label: 'Pro', price: 'plan.pro', credits: { ai: 2000 }, upfront: true },
+		team: { label: 'Team', price: 'plan.pro', credits: { ai: 2000 } },
 	},
 };

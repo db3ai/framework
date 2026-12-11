@@ -57,6 +57,12 @@ export interface BillingPlan {
 	readonly price: string;
 	/** Monthly use-or-lose credits per bucket, given as the owner's allowance. */
 	readonly credits: Readonly<Record<string, number>>;
+	/**
+	 * `true` when the first month is paid up front in a hosted checkout (`planCheckoutUrl`), where
+	 * promotion codes work. Off by default: the plan starts with `setPlan` and its first month is on
+	 * the monthly invoice like everything else.
+	 */
+	readonly upfront: boolean;
 }
 
 /**

@@ -14,6 +14,12 @@ Pure, App and Create use one lockstep version and one release entry.
 	provider (`BillingCurrencyLockedError`). `usageInvoiceLines(config, currency, period, spans, uses)`
 	takes the currency (breaking). `checkSpend(ownerId, { price, replaces })` counts a price key in the
 	owner's currency; a number is still a main-currency amount. New `billing_accounts` columns `currency` and `currency_locked_at`.
+- App billing: a plan marked `"upfront": true` in `db3/billing.json` (off by default) has its
+	first month paid up front: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes it in one hosted checkout that saves the card and accepts promotion codes (a 100% code
+	takes no card). When paid, the plan starts with its credits at once and its price billed from
+	a month later. `billing.onPlanStarted(listener)` runs code when that happens; a listener that
+	throws fails the webhook so it is sent again. `setPlan` takes `billFrom`. `BillingProvider`
+	gains `planCheckoutUrl`, and `checkout.paid`'s purchase is a pack or `{ plan }`.
 - App billing: `billing.packCheckoutUrl({ ownerId, bucket, pack, ... })` asks a new owner to pay
 	up front: one hosted checkout buys a credit pack and saves the card, with promotion codes.
 	The provider reports it as `checkout.paid`; the pack is recorded and granted then, and a

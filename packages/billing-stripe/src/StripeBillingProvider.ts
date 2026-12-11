@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { BillingWebhookSignatureError, type BillingCard, type BillingCheckoutPurchase, type BillingChargeResult, type BillingInvoiceLine, type BillingProvider, type BillingProviderEvent, type BillingRiskContext } from '@db3.ai/app/billing';
+import { BillingWebhookSignatureError, type BillingCard, type BillingCheckoutPurchase, type BillingPackPurchase, type BillingPlanPurchase, type BillingChargeResult, type BillingInvoiceLine, type BillingProvider, type BillingProviderEvent, type BillingRiskContext } from '@db3.ai/app/billing';
 
 /** The parts of the Stripe client this provider uses; a real `Stripe` instance satisfies it. */
 export type StripeBillingClient = Pick<Stripe, 'customers' | 'checkout' | 'billingPortal' | 'invoices' | 'invoiceItems' | 'invoicePayments' | 'paymentMethods' | 'setupIntents' | 'charges' | 'coupons' | 'webhooks'>;
@@ -63,7 +63,20 @@ export class StripeBillingProvider implements BillingProvider {
 		return { url: session.url };
 	}
 
-	async packCheckoutUrl(input: { customerId: string; currency: string; amount: number; description: string; purchase: BillingCheckoutPurchase; returnUrl: string; idempotencyKey: string; risk: BillingRiskContext }) {
+	async packCheckoutUrl(input: { customerId: string; currency: string; amount: number; description: string; purchase: BillingPackPurchase; returnUrl: string; idempotencyKey: string; risk: BillingRiskContext }) {
+		return this.#checkout(input, {
+			db3_bucket: input.purchase.bucket,
+			db3_credits: String(input.purchase.credits),
+			...(input.purchase.wallet ? { db3_wallet: input.purchase.wallet } : {}),
+		});
+	}
+
+	async planCheckoutUrl(input: { customerId: string; currency: string; amount: number; description: string; purchase: BillingPlanPurchase; returnUrl: string; idempotencyKey: string; risk: BillingRiskContext }) {
+		return this.#checkout(input, { db3_plan: input.purchase.plan });
+	}
+
+	/** One payment-mode Checkout that saves the card and takes promotion codes; `metadata` says what it buys. */
+	async #checkout(input: { customerId: string; currency: string; amount: number; description: string; returnUrl: string; idempotencyKey: string; risk: BillingRiskContext }, metadata: Record<string, string>) {
 		const session = await this.#stripe.checkout.sessions.create({
 			mode: 'payment',
 			customer: input.customerId,
@@ -74,11 +87,7 @@ export class StripeBillingProvider implements BillingProvider {
 			payment_intent_data: { setup_future_usage: 'off_session' },
 			// Every db3 charge is an invoice, so refunds and disputes find it the same way.
 			invoice_creation: { enabled: true, invoice_data: { description: input.description, metadata: riskMetadata(input.risk) } },
-			metadata: {
-				db3_bucket: input.purchase.bucket,
-				db3_credits: String(input.purchase.credits),
-				...(input.purchase.wallet ? { db3_wallet: input.purchase.wallet } : {}),
-			},
+			metadata,
 			success_url: input.returnUrl,
 			cancel_url: input.returnUrl,
 		}, { idempotencyKey: input.idempotencyKey });
@@ -112,7 +121,7 @@ export class StripeBillingProvider implements BillingProvider {
 		switch (event.type) {
 			case 'checkout.session.completed': {
 				const session = event.data.object;
-				if (session.mode === 'payment' && session.metadata?.db3_credits) return { ...base, ...await this.#packPaid(session) } as BillingProviderEvent;
+				if (session.mode === 'payment' && (session.metadata?.db3_credits || session.metadata?.db3_plan)) return { ...base, ...await this.#packPaid(session) } as BillingProviderEvent;
 				if (session.mode !== 'setup' || !session.setup_intent || !session.customer) break;
 				const intent = await this.#stripe.setupIntents.retrieve(id(session.setup_intent));
 				if (!intent.payment_method) break;
@@ -188,13 +197,13 @@ export class StripeBillingProvider implements BillingProvider {
 		}
 	}
 
-	/** A paid pack checkout: the card becomes the default, and a coupon's `db3_credits` metadata adds credits. */
+	/** A paid pack or plan checkout: the card becomes the default, and a coupon's `db3_credits` metadata adds credits. */
 	async #packPaid(completed: Stripe.Checkout.Session) {
 		const session = await this.#stripe.checkout.sessions.retrieve(completed.id, { expand: ['payment_intent', 'discounts.coupon', 'discounts.promotion_code'] });
 		const metadata = session.metadata ?? {};
 		if (!session.customer || session.payment_status === 'unpaid' || !session.invoice) return { customerId: '', type: 'ignored' as const, providerType: 'checkout.session.completed' };
 		const customerId = id(session.customer);
-		const purchase = { bucket: metadata.db3_bucket ?? '', wallet: metadata.db3_wallet ?? null, credits: Number(metadata.db3_credits) };
+		const purchase: BillingCheckoutPurchase = metadata.db3_plan ? { plan: metadata.db3_plan } : { bucket: metadata.db3_bucket ?? '', wallet: metadata.db3_wallet ?? null, credits: Number(metadata.db3_credits) };
 		let card: BillingCard | null = null;
 		const intent = session.payment_intent && typeof session.payment_intent !== 'string' ? session.payment_intent : null;
 		if (intent?.payment_method) {

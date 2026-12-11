@@ -100,6 +100,20 @@ export interface BillingService {
 	 * provider reports it paid, so an abandoned checkout leaves nothing behind.
 	 */
 	packCheckoutUrl(input: { ownerId: string; wallet?: string; bucket: string; pack: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
+	/**
+	 * For a plan with `"upfront": true` in db3/billing.json (others throw): a hosted checkout that
+	 * pays the plan's first month up front and saves the card, with promotion
+	 * codes allowed (a 100% code starts the plan with no card). When the provider reports it paid,
+	 * the plan starts: its credits at once, its monthly price billed from a month later, so the
+	 * month paid up front is never invoiced again. Listeners from `onPlanStarted` then run.
+	 */
+	planCheckoutUrl(input: { ownerId: string; plan: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
+	/**
+	 * Calls `listener` each time a plan starts from a paid plan checkout, such as to set up what the
+	 * plan includes. A listener that throws fails the webhook, so the provider sends it again; make
+	 * it safe to run twice. Returns a function that removes the listener.
+	 */
+	onPlanStarted(listener: (event: { ownerId: string; plan: string }) => Promise<void> | void): () => void;
 	portalUrl(input: { ownerId: string; returnUrl: string }): Promise<string>;
 
 	/**
@@ -133,11 +147,12 @@ export interface BillingService {
 	recordUse(input: { ownerId: string; key: string; price: string; quantity?: number; at?: Date }): Promise<void>;
 
 	/**
-	 * Puts the owner on a plan, or none (`null`). The plan's price runs as usage from now, so a
-	 * mid-month change is billed for the hours each plan ran, on the one monthly invoice; its credits
-	 * become the owner's monthly allowance. A new allowance amount applies from the next month.
+	 * Puts the owner on a plan, or none (`null`). The plan's price runs as usage from now (or from
+	 * `billFrom`, when time up to then is already paid), so a mid-month change is billed for the
+	 * hours each plan ran, on the one monthly invoice; its credits become the owner's monthly
+	 * allowance at once. A new allowance amount applies from the next month.
 	 */
-	setPlan(input: { ownerId: string; plan: string | null }): Promise<void>;
+	setPlan(input: { ownerId: string; plan: string | null; billFrom?: Date }): Promise<void>;
 
 	/** Prepaid credits: wallets, monthly allowances, packs, holds and spends. */
 	readonly credits: CreditsService;

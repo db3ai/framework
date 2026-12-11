@@ -28,11 +28,19 @@ export interface BillingChargeResult {
 }
 
 /** What a pack checkout buys; the provider stores it with the checkout and returns it when paid. */
-export interface BillingCheckoutPurchase {
+export interface BillingPackPurchase {
 	readonly bucket: string;
 	readonly wallet: string | null;
 	readonly credits: number;
 }
+
+/** What a plan checkout buys: the plan's first month, paid up front. */
+export interface BillingPlanPurchase {
+	readonly plan: string;
+}
+
+/** What a checkout bought: a credit pack, or a plan's first month. */
+export type BillingCheckoutPurchase = BillingPackPurchase | BillingPlanPurchase;
 
 /**
  * Provider events the billing service acts on, already verified and mapped from
@@ -42,7 +50,7 @@ export type BillingProviderEvent = { readonly eventId: string; readonly customer
 	| { readonly type: 'card.saved'; readonly card: BillingCard }
 	| { readonly type: 'card.removed' }
 	| {
-		/** A pack checkout was paid: the card it used is saved, then the pack's credits arrive. */
+		/** A pack or plan checkout was paid: the card it used is saved, then the credits arrive or the plan starts. */
 		readonly type: 'checkout.paid';
 		readonly checkoutId: string;
 		/** The provider charge (invoice) refunds and disputes later name. */
@@ -81,7 +89,22 @@ export interface BillingProvider {
 		currency: string;
 		amount: number;
 		description: string;
-		purchase: BillingCheckoutPurchase;
+		purchase: BillingPackPurchase;
+		returnUrl: string;
+		idempotencyKey: string;
+		risk: BillingRiskContext;
+	}): Promise<{ url: string }>;
+	/**
+	 * Hosted page that charges a plan's first month once, saves the card for the monthly invoice
+	 * and accepts promotion codes (a 100% code takes no card). The result arrives as a
+	 * `checkout.paid` event whose purchase names the plan.
+	 */
+	planCheckoutUrl(input: {
+		customerId: string;
+		currency: string;
+		amount: number;
+		description: string;
+		purchase: BillingPlanPurchase;
 		returnUrl: string;
 		idempotencyKey: string;
 		risk: BillingRiskContext;
