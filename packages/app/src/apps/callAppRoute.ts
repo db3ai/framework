@@ -1,8 +1,9 @@
 import type { ZodType } from 'zod';
-import type { AppRoute, AppRouteContext } from './contracts';
+import type { AppRoute, AppRouteContext, AppRouteUpload } from './contracts';
 import { Readable } from 'node:stream';
 import { AppRouteError } from './AppRouteError';
 import { MediaUploadError } from '../media/upload/MediaUploadError';
+import { mediaUploadTypeName } from '../media/upload/mediaUploadTypes';
 import { MediaFile } from '../media/MediaFile';
 import { MediaItem } from '../media/MediaItem';
 import { MEDIA_ITEM_TYPE } from '../media/constants';
@@ -75,12 +76,23 @@ async function storeRouteUpload<TService>(route: AppRoute<TService>, context: Ap
 	try {
 		const library = await upload.library({ service: context.service, actor: context.actor, params: context.params, query: context.query });
 		if (!fileName) throw new AppRouteError(400, 'Send the file name in x-file-name.');
-		return (await app().media.storeUpload({ library, stream, name: fileName, types: upload.types, maxBytes: upload.maxBytes, folderPath: upload.folderPath, source: 'upload' })).file;
+		return (await app().media.storeUpload({ library, stream, name: fileName, types: upload.types, maxBytes: routeUploadMaxBytes(upload, fileName), folderPath: upload.folderPath, source: 'upload' })).file;
 	} catch (error) {
 		stream.destroy();
 		if (error instanceof MediaUploadError) throw new AppRouteError(400, error.message);
 		throw error;
 	}
+}
+
+/**
+ * Largest file an upload route takes with this name: the size for its kind, or the route's own.
+ *
+ * @param upload - The route's upload settings.
+ * @param name - File name as sent; its extension decides the kind.
+ */
+export function routeUploadMaxBytes(upload: AppRouteUpload<any>, name: string): number {
+	const type = mediaUploadTypeName(name, upload.types);
+	return (type && upload.maxBytesByType?.[type]) ?? upload.maxBytes;
 }
 
 /** The chat and run that wrote a version, when an agent did (see `file_write`). */

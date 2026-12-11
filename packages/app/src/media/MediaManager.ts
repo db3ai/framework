@@ -1,4 +1,6 @@
 import type { Readable } from 'node:stream';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { mimeTypeFromPath } from '../storage/mimeTypeFromPath';
 import { normalizeStoragePath } from '../storage/path';
@@ -11,7 +13,7 @@ import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
 import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
 import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
-import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError } from './upload';
+import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError, ResumableUploads } from './upload';
 
 type MediaFileWriter = (
 	disk: StorageDisk,
@@ -39,6 +41,8 @@ const RECONSTRUCTIBLE_IMAGE_MIME_TYPES = new Set([
 export class MediaManager {
 	readonly #imageProcessor: ImageProcessor;
 	readonly #imageVariants: ImageVariantRenderer;
+	readonly #uploads: MediaOptions['uploads'];
+	#resumableUploads?: ResumableUploads;
 
 	/**
 	 * Creates a media manager backed by the application storage service.
@@ -54,6 +58,17 @@ export class MediaManager {
 	) {
 		this.#imageProcessor = imageProcessor;
 		this.#imageVariants = new ImageVariantRenderer(storage, options.images, imageProcessor);
+		this.#uploads = options.uploads;
+	}
+
+	/**
+	 * Unfinished uploads that arrive in parts. Upload routes use it to take large files over
+	 * several requests that can resume after a dropped connection; finished files still go
+	 * through {@link storeUpload}. Configured by `media.uploads`.
+	 */
+	get resumableUploads(): ResumableUploads {
+		this.#resumableUploads ??= new ResumableUploads(this.#uploads?.directory ?? join(tmpdir(), 'db3-uploads'), this.#uploads?.lifetimeMs);
+		return this.#resumableUploads;
 	}
 
 	/**

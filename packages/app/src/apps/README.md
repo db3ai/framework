@@ -466,6 +466,70 @@ stored. `handle` runs after with the stored file as `file`. Upload routes are
 documented in OpenAPI with a binary body and are never offered as AI tools. Other
 routes refuse an `application/octet-stream` body.
 
+`maxBytesByType` sets a different limit for some kinds, such as videos:
+
+```ts
+import { VIDEO_UPLOAD_TYPES } from '@db3.ai/app/media';
+
+upload: {
+	types: [...IMAGE_UPLOAD_TYPES, ...VIDEO_UPLOAD_TYPES],
+	maxBytes: 20 * 1024 * 1024,
+	maxBytesByType: { mp4: 1024 ** 3, mov: 1024 ** 3, webm: 1024 ** 3 },
+	library: async ({ service, actor, params }) => service.teamLibrary(actor.id, params.team!),
+},
+```
+
+`VIDEO_UPLOAD_TYPES` is MP4 (`.mp4`, `.m4v`), QuickTime (`.mov`, what iPhones
+record) and WebM. Videos are checked by their first bytes and stored as they
+are; nothing decodes them.
+
+#### Large files: resumable uploads
+
+One request is fine for a screenshot, but a phone video can be gigabytes: proxies
+cap a request (Cloudflare at 100 MB) and a dropped connection would start it all
+again. Every upload route therefore also takes a file in parts, with the
+[tus 1.0](https://tus.io/protocols/resumable-upload) core protocol, so any tus
+client works too. In the browser use `uploadFile()`:
+
+```ts
+import { uploadFile } from '@db3.ai/app/media/upload-client';
+
+const stored = await uploadFile<{ id: string }>(`/api/apps/notes/teams/${team}/files`, file, {
+	onProgress: (sent, total) => progress.value = sent / total,
+	signal: controller.signal,
+});
+```
+
+It sends 8 MiB parts (`partBytes` changes that), each a slice of the file so the
+browser never reads the whole file into memory. After a dropped connection or a
+server error it waits, asks how much arrived and sends the rest (`retries`, 5 by
+default). It answers what `handle` returned, as one request would.
+
+What happens on the wire, every request with `Tus-Resumable: 1.0.0`:
+
+| Request | Answer |
+| --- | --- |
+| `POST <route>` with `Upload-Length` and `x-file-name` | `201`, `Location: <route>/<upload id>` |
+| `PATCH <route>/<id>` with `Upload-Offset`, body `application/offset+octet-stream` | `204` and the new `Upload-Offset`; the last part answers the route's status and `handle`'s result |
+| `HEAD <route>/<id>` | `Upload-Offset` and `Upload-Length` |
+| `DELETE <route>/<id>` | `204`, the upload is cancelled |
+
+Each request signs the caller in again. Starting an upload checks the name's
+kind, the size against `maxBytes` and asks `library`, so a caller who may not
+upload is refused before any bytes are sent. Only the person who started an
+upload can continue it, and only on the same route and parameters. The first
+bytes are checked as soon as they arrive, so a renamed file is refused at once.
+The last part stores the file through `app.media.storeUpload` with the same
+checks as a single request. Its answer is kept, so a client that lost it can send
+the last part again.
+
+Parts are written to disk as they arrive, never held in memory, in
+`media.uploads.directory` (default `db3-uploads` in the system's temporary
+directory). Every web process of the app must reach that directory, so point it
+at a shared volume when you run more than one. Unfinished uploads expire after
+`media.uploads.lifetimeMs` (one day) and are removed when someone starts a new
+one; a person can have 16 unfinished at once.
+
 ### Download routes: one way files go out
 
 A route with `download` sends one file from media. Its path names the file as
@@ -494,6 +558,24 @@ reach your pages and cookies; every other type cannot run anything. Only your
 app's own pages may show a file in a frame. The bytes
 are streamed from storage, never held in memory. Download routes are never
 offered as AI tools.
+
+#### Short-lived links
+
+A program that cannot sign in, such as a coding sandbox fetching an attached
+video or a provider reading a file by URL, can be given a link to one file:
+
+```ts
+import { appRouteLink } from '@db3.ai/app/apps';
+
+const url = new URL(appRouteLink({ appId: 'notes', path: `/teams/${team}/files/${file}`, actor: userId }), origin);
+// https://example.com/api/apps/notes/teams/…/files/…?link=…
+```
+
+The link works for that exact path only, for 15 minutes (`expiresInMs`, at most
+an hour). It acts as `actor`, so `library` still runs: someone who loses access
+stops their links working too. It is signed with a key derived from the app's
+security key. Anyone holding it can fetch the file until it expires, so hand it
+only to the program that needs it, never to a model or a page.
 
 To record who changed what, wrap the routes before the app returns them: the
 wrapper sees every HTTP and MCP call, with the actor the main app passed.

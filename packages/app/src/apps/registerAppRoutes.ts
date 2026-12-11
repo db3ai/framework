@@ -4,15 +4,19 @@ import { AppRouteError } from './AppRouteError';
 import { callAppRoute } from './callAppRoute';
 import { AppRouteFile } from './AppRouteFile';
 import { hideRequestBody } from '../logging/registerHttpExchangeMonitor';
+import { appRouteLinkActor } from './appRouteLink';
+import { answerResumableUpload, isResumableUploadRequest, UPLOAD_PART_TYPE } from './resumableUploadRequests';
 
 /**
  * Mounts dynamic app routes behind mandatory host authorization; newly installed apps become
  * reachable immediately. Bodies sent as `application/octet-stream` are left unread for upload
- * routes, which stream them into media only after sign-in and the route's access check.
+ * routes, which stream them into media only after sign-in and the route's access check. Upload
+ * routes also take files in resumable parts (tus 1.0; see `resumableUploadRequests`).
  */
 export function registerAppRoutes(server: FastifyInstance, apps: Apps<any>, authorize: (request: FastifyRequest, appId: string) => Promise<{ id: string }>): void {
 	server.register(async scoped => {
 		scoped.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
+		scoped.addContentTypeParser(UPLOAD_PART_TYPE, (_request, payload, done) => done(null, payload));
 		for (const url of ['/api/apps/:appId', '/api/apps/:appId/*']) routes(scoped, url, apps, authorize);
 	});
 }
@@ -20,7 +24,7 @@ export function registerAppRoutes(server: FastifyInstance, apps: Apps<any>, auth
 /** One mount of the app router. */
 function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize: (request: FastifyRequest, appId: string) => Promise<{ id: string }>): void {
 	server.route({
-		method: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'], url,
+		method: ['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE'], url, exposeHeadRoute: false,
 		/** Drains in-flight requests before lifecycle changes and passes only a verified actor to app code. */
 		handler: async (request, reply) => {
 			try {
@@ -28,12 +32,16 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 					const { appId, '*': suffix = '' } = request.params as Record<string, string>;
 					const service = apps.get(appId);
 					if (service === undefined) return reply.code(404).send({ message: 'App is unavailable.' });
-					const candidates = apps.routes().filter(item => item.appId === appId && item.route.method === request.method).sort((a, b) => (a.route.path.match(/:/g)?.length ?? 0) - (b.route.path.match(/:/g)?.length ?? 0));
+					if (isResumableUploadRequest(request) && await answerResumableUpload(request, reply, apps, appId, suffix, authorize, matchPath)) return reply;
+					const candidates = apps.routes().filter(item => item.appId === appId && item.route.method === (request.method === 'HEAD' ? 'GET' : request.method)).sort((a, b) => (a.route.path.match(/:/g)?.length ?? 0) - (b.route.path.match(/:/g)?.length ?? 0));
 					for (const { route } of candidates) {
 						const params = matchPath(route.path, `/${suffix}`);
 						if (!params) continue;
 						if (route.secretInput) hideRequestBody(request);
-						const actor = await authorize(request, appId);
+						// A download route can also be fetched with a short-lived signed link (see appRouteLink).
+						const link = (request.query as Record<string, unknown>).link;
+						const linked = route.download && typeof link === 'string' ? appRouteLinkActor(link, appId, `/${suffix}`) : null;
+						const actor = linked ? { id: linked, via: 'link' } : await authorize(request, appId);
 						if (!actor?.id) throw new AppRouteError(401, 'Please sign in.');
 						if (!await apps.plugins.allows(appId, params)) return reply.code(404).send({ message: 'App is unavailable.' });
 						const result = await callAppRoute(route, { service, actor, body: request.body, params, query: request.query as Record<string, unknown> }, fileName(request));

@@ -8,7 +8,10 @@ import { Readable } from 'node:stream';
 import { App } from '@db3.ai/app/server';
 import { defineSubApp, AppRouteError } from '@db3.ai/app/apps';
 import { registerAppRoutes } from '@db3.ai/app/apps/fastify';
-import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES, MediaFile, MediaItem, MediaLibrary } from '@db3.ai/app/media';
+import { DOCUMENT_UPLOAD_TYPES, IMAGE_UPLOAD_TYPES, VIDEO_UPLOAD_TYPES, MediaFile, MediaItem, MediaLibrary } from '@db3.ai/app/media';
+import { appRouteLink } from '@db3.ai/app/apps';
+import { uploadFile } from '@db3.ai/app/media/upload-client';
+import { Security } from '@db3.ai/app/security';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 let database: GeneratedTestDatabase;
@@ -24,8 +27,9 @@ const files = defineSubApp({
 		{
 			method: 'POST', path: '/boxes/:box/files', status: 201,
 			upload: {
-				types: [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES],
+				types: [...IMAGE_UPLOAD_TYPES, ...DOCUMENT_UPLOAD_TYPES, ...VIDEO_UPLOAD_TYPES],
 				maxBytes: 1024 * 1024,
+				maxBytesByType: { mov: 4 * 1024 * 1024 },
 				folderPath: '/Uploads',
 				async library({ actor, params }) {
 					if (actor.id !== 'owner') throw new AppRouteError(403, 'Not your box.');
@@ -55,7 +59,7 @@ function send(name: string, body: Buffer | string, actor = 'owner', url = '/api/
 beforeEach(async () => {
 	database = await createGeneratedTestDatabase('app_uploads');
 	root = await mkdtemp(join(tmpdir(), 'db3-uploads-'));
-	application = new App({ db: database.db, apps: { files }, storage: { default: 'local', disks: { local: { driver: 'local', root } } } });
+	application = new App({ db: database.db, apps: { files }, storage: { default: 'local', disks: { local: { driver: 'local', root } } }, config: { security: { key: Security.generateKey() }, media: { uploads: { directory: join(root, 'parts') } } } });
 	await application.db.install(MediaLibrary, MediaFile, MediaItem);
 	await application.apps.install('files');
 	await application.apps.boot();
@@ -92,7 +96,7 @@ describe('upload routes', () => {
 
 	it('refuses before storing anything when the caller, kind, bytes or size are wrong', async () => {
 		expect((await send('Quote.pdf', '%PDF-1.7', 'stranger')).json()).toEqual({ message: 'Not your box.' });
-		expect((await send('tool.exe', 'MZ')).json()).toEqual({ message: 'Attach a PNG, JPEG, WebP, GIF, PDF, Word, Word 97, Excel, Excel 97, CSV, TSV, Markdown, text file.' });
+		expect((await send('tool.exe', 'MZ')).json()).toEqual({ message: 'Attach a PNG, JPEG, WebP, GIF, PDF, Word, Word 97, Excel, Excel 97, CSV, TSV, Markdown, text, MP4, QuickTime, WebM file.' });
 		expect((await send('Quote.pdf', 'not a pdf')).json()).toEqual({ message: 'Quote.pdf is not a PDF file.' });
 		expect((await send('photo.png', '%PDF-1.7')).json()).toEqual({ message: 'photo.png is not a PNG file.' });
 		expect((await send('big.pdf', Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(1024 * 1024)]))).json()).toEqual({ message: 'big.pdf is larger than 1 MB.' });
@@ -102,11 +106,100 @@ describe('upload routes', () => {
 		expect(await readdir(root, { recursive: true }).then(entries => entries.filter(entry => entry.includes('.')))).toEqual([]);
 	});
 
+	it('takes each kind up to its own size', async () => {
+		const mov = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from('ftypqt  '), Buffer.alloc(2 * 1024 * 1024)]);
+		const response = await send('Clip.MOV', mov);
+		expect(response.statusCode).toBe(201);
+		expect(response.json()).toMatchObject({ mimeType: 'video/quicktime', size: mov.length });
+		expect((await send('clip.mp4', mov)).json()).toEqual({ message: 'clip.mp4 is larger than 1 MB.' });
+		expect((await send('clip.webm', 'not a webm')).json()).toEqual({ message: 'clip.webm is not a WebM file.' });
+	});
+
 	it('keeps JSON routes on JSON', async () => {
 		const refused = await server.inject({ method: 'POST', url: '/api/apps/files/notes', headers: { authorization: 'owner', 'content-type': 'application/octet-stream' }, payload: 'raw' });
 		expect(refused.json()).toEqual({ message: 'Send JSON.' });
 		expect((await server.inject({ method: 'POST', url: '/api/apps/files/notes', headers: { authorization: 'owner' }, payload: { text: 'hi' } })).json()).toEqual({ text: 'hi' });
 		expect((await server.inject({ method: 'POST', url: '/api/apps/files/boxes/one/files', headers: { authorization: 'owner' }, payload: { text: 'hi' } })).json()).toEqual({ message: 'Send the file as application/octet-stream.' });
+	});
+});
+
+describe('resumable uploads', () => {
+	const url = '/api/apps/files/boxes/one/files';
+	const tus = { 'tus-resumable': '1.0.0' };
+	/** Starts an upload of `length` bytes. */
+	const start = (name: string, length: number, actor = 'owner') => server.inject({ method: 'POST', url, headers: { ...tus, authorization: actor, 'upload-length': String(length), 'x-file-name': encodeURIComponent(name) } });
+	/** Sends one part. */
+	const part = (location: string, offset: number, bytes: Buffer, actor = 'owner') => server.inject({ method: 'PATCH', url: location, headers: { ...tus, authorization: actor, 'content-type': 'application/offset+octet-stream', 'upload-offset': String(offset) }, payload: bytes });
+	/** How much of an upload arrived. */
+	const head = (location: string, actor = 'owner') => server.inject({ method: 'HEAD', url: location, headers: { ...tus, authorization: actor } });
+	const video = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from('ftypqt  '), Buffer.alloc(3000, 7)]);
+
+	it('takes a file in parts, resumes where it stands and answers what the route answers', async () => {
+		const started = await start('Holiday.mov', video.length);
+		expect(started.statusCode).toBe(201);
+		expect(started.headers['tus-resumable']).toBe('1.0.0');
+		const location = String(started.headers.location);
+		expect(location).toMatch(/^\/api\/apps\/files\/boxes\/one\/files\/[0-9a-f]{32}$/);
+		const first = await part(location, 0, video.subarray(0, 1000));
+		expect(first.statusCode).toBe(204);
+		expect(first.headers['upload-offset']).toBe('1000');
+		// A part sent from the wrong place is refused; the client asks where the upload stands.
+		expect((await part(location, 0, video.subarray(0, 1000))).statusCode).toBe(409);
+		expect((await head(location)).headers['upload-offset']).toBe('1000');
+		expect((await head(location, 'stranger')).statusCode).toBe(404);
+		expect((await part(location, 1000, video.subarray(1000, 2000), 'stranger')).statusCode).toBe(404);
+		expect((await part(location, 1000, video.subarray(1000, 2000))).headers['upload-offset']).toBe('2000');
+		const last = await part(location, 2000, video.subarray(2000));
+		expect(last.statusCode).toBe(201);
+		expect(last.json()).toMatchObject({ name: 'Holiday.mov', mimeType: 'video/quicktime', size: video.length });
+		expect((await application.media.readFile(last.json().id)).equals(video)).toBe(true);
+		// The answer is kept, so a client that lost it can send the last part again.
+		const again = await part(location, video.length, Buffer.alloc(0));
+		expect(again.json()).toEqual(last.json());
+		expect(await MediaFile.query().count()).toBe(1);
+	});
+
+	it('refuses the wrong caller, kind, size or bytes before the rest is sent', async () => {
+		expect((await start('Holiday.mov', 10, 'stranger')).json()).toEqual({ message: 'Not your box.' });
+		expect((await start('tool.exe', 10)).statusCode).toBe(400);
+		expect((await start('clip.mp4', 2 * 1024 * 1024)).json()).toEqual({ message: 'clip.mp4 is larger than 1 MB.' });
+		const renamed = String((await start('clip.mp4', 3000)).headers.location);
+		expect((await part(renamed, 0, Buffer.from('%PDF-1.7 this is not a video'))).json()).toEqual({ message: 'clip.mp4 is not a MP4 file.' });
+		expect((await head(renamed)).statusCode).toBe(404);
+		const long = String((await start('clip.mp4', 100)).headers.location);
+		expect((await part(long, 0, Buffer.concat([video.subarray(0, 12), Buffer.alloc(200)]))).json()).toEqual({ message: 'clip.mp4 is longer than the size it was started with.' });
+		expect(await MediaFile.query().count()).toBe(0);
+	});
+
+	it('uploads from the browser client in parts, carrying on after a dropped part', async () => {
+		const address = await server.listen({ port: 0, host: '127.0.0.1' });
+		const big = Buffer.concat([video, Buffer.alloc(300 * 1024, 3)]);
+		let dropped = false;
+		const progress: number[] = [];
+		/** The page's fetch, signed in, losing the second part once. */
+		const flaky = async (input: string, init?: RequestInit) => {
+			if (init?.method === 'PATCH' && init.headers && (init.headers as Record<string, string>)['Upload-Offset'] !== '0' && !dropped) { dropped = true; throw new TypeError('Failed to fetch'); }
+			return fetch(new URL(input, address), { ...init, headers: { ...init?.headers as Record<string, string>, authorization: 'owner' } });
+		};
+		const stored = await uploadFile<{ id: string; size: number }>(url, new File([big], 'Holiday.mov'), { partBytes: 100 * 1024, fetch: flaky, onProgress: sent => progress.push(sent), retries: 3 });
+		expect(dropped).toBe(true);
+		expect(stored.size).toBe(big.length);
+		expect(progress.at(-1)).toBe(big.length);
+		expect((await application.media.readFile(stored.id)).equals(big)).toBe(true);
+	}, 20_000);
+
+	it('cancels an upload', async () => {
+		const location = String((await start('Holiday.mov', video.length)).headers.location);
+		await part(location, 0, video.subarray(0, 500));
+		expect((await server.inject({ method: 'DELETE', url: location, headers: { ...tus, authorization: 'owner' } })).statusCode).toBe(204);
+		expect((await head(location)).statusCode).toBe(404);
+		expect(await readdir(join(root, 'parts'))).toEqual([]);
+	});
+
+	it('leaves the route\'s own paths alone without the tus header', async () => {
+		const location = String((await start('Holiday.mov', video.length)).headers.location);
+		const plain = await server.inject({ method: 'PATCH', url: location, headers: { authorization: 'owner', 'content-type': 'application/offset+octet-stream' }, payload: video });
+		expect(plain.statusCode).toBe(404);
 	});
 });
 
@@ -130,6 +223,24 @@ describe('download routes', () => {
 		expect(pinned.headers['cache-control']).toContain('immutable');
 		expect(pinned.headers['content-disposition']).toBe("attachment; filename*=UTF-8''proto.html");
 		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id, conversation: 'C1', run: 'R1' }, { id: first.file.id, conversation: null, run: null }] });
+	});
+
+	it('sends a file to a short-lived signed link without signing in, only for that path', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
+		const stored = await application.media.storeVisibleFile({ library, name: 'clip.txt', contents: Buffer.from('frames'), mimeType: 'text/plain' });
+		const link = appRouteLink({ appId: 'files', path: `/boxes/one/files/${stored.item.id}`, actor: 'owner' });
+		expect(link).toMatch(/^\/api\/apps\/files\/boxes\/one\/files\/[0-9A-Z]{26}\?link=/);
+		const fetched = await server.inject({ method: 'GET', url: link });
+		expect(fetched.statusCode).toBe(200);
+		expect(fetched.body).toBe('frames');
+		// The same token for another path, a changed token or an actor without access is refused.
+		const token = link.split('?link=')[1]!;
+		expect((await server.inject({ method: 'GET', url: `/api/apps/files/boxes/two/files/${stored.item.id}?link=${token}` })).statusCode).not.toBe(200);
+		expect((await server.inject({ method: 'GET', url: `${link}x` })).statusCode).not.toBe(200);
+		const stranger = appRouteLink({ appId: 'files', path: `/boxes/one/files/${stored.item.id}`, actor: 'stranger' });
+		expect((await server.inject({ method: 'GET', url: stranger })).json()).toEqual({ message: 'Not your box.' });
+		const expired = appRouteLink({ appId: 'files', path: `/boxes/one/files/${stored.item.id}`, actor: 'owner', expiresInMs: -1 });
+		expect((await server.inject({ method: 'GET', url: expired })).statusCode).not.toBe(200);
 	});
 
 	it('finds files only in the library the route allows', async () => {
