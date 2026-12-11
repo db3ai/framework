@@ -203,3 +203,52 @@ Starter supplies visual exploration, navigation and single-process administrator
 installation controls. Apps own migrations and down functions; uninstall retains
 data. Visual definition editing, live replacement of loaded code and per-tenant
 installation remain future work.
+
+## TypeScript, Rust And Go Runtimes
+
+Develop three native implementations of the db3 application framework in
+`db3ai/framework`, with one versioned `contracts/` directory for shared behaviour,
+formats and test fixtures. Keep application APIs idiomatic in each language.
+Use the TypeScript implementation and its tests to establish the initial
+contracts, then use reviewed rules and expected outcomes to resolve differences.
+Each runtime runs the same shared fixtures through its public APIs and keeps
+its implementation tests with the owning service.
+
+The detailed plan, including how changes stay in sync and the shared
+documentation site, is in [framework editions](../plans/framework-editions.md).
+
+### Delivery milestones
+
+**Capture the Rust baseline.** Review and commit the existing port, record the
+TypeScript revision used for comparison, and use the existing Rust porting map
+and tests to identify working services and compatibility gaps. Preserve the
+Rust field definitions, record lifecycle and native service design as the port
+moves into the shared repository.
+
+**Prove the first contract in TypeScript and Rust.** Use a small application
+with field-composed user records and a disposable MariaDB database. Share cases
+for email normalisation, password hashing and omission from public JSON, and
+an avatar field that stores an image ULID and produces a URL. Reuse the Rust
+port's existing Node password and encryption fixtures. Have each runtime create
+a user the other can read and authenticate. Include old stored values and
+failures such as invalid input and a rejected write.
+
+**Build the same application in Go.** Implement the application host, HTTP
+adapter and field lifecycle needed for the same example, then pass the shared
+record and HTTP cases using Go's native APIs. Extend the common contract by
+service through executable examples, including a flow file exported by the
+Flow Designer and a versioned job that exercises retries and completion.
+
+### Compatibility and releases
+
+Update the contract and fixtures in the same pull request as a shared behaviour
+change. CI runs the affected fixtures for every runtime that claims support.
+Publish a capability table with verified contract revisions for each runtime.
+Runtime packages can release independently as capabilities become ready.
+
+Version portable formats such as flow files and job payloads and test their
+supported upgrade paths with saved fixtures. Give each shared database schema
+one migration owner. Verify schema upgrades and cross-runtime reads and writes
+with disposable MariaDB databases before claiming data portability. Where
+workers share a queue, exercise mixed-language dispatch, lease expiry, retry
+and completion against the same backend before claiming interoperability.
