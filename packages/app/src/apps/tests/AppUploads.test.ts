@@ -188,6 +188,16 @@ describe('resumable uploads', () => {
 		expect((await application.media.readFile(stored.id)).equals(big)).toBe(true);
 	}, 20_000);
 
+	it('answers 409 while another request holds the upload, such as one still storing the last part', async () => {
+		const location = String((await start('Holiday.mov', video.length)).headers.location);
+		const release = await application.media.resumableUploads.claim(location.split('/').at(-1)!);
+		const busy = await part(location, 0, video);
+		expect(busy.statusCode).toBe(409);
+		await release();
+		expect((await part(location, 0, video)).statusCode).toBe(201);
+		expect(await MediaFile.query().count()).toBe(1);
+	});
+
 	it('cancels an upload', async () => {
 		const location = String((await start('Holiday.mov', video.length)).headers.location);
 		await part(location, 0, video.subarray(0, 500));

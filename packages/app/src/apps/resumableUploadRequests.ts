@@ -94,14 +94,29 @@ export async function answerResumableUpload(
 			return true;
 		}
 		const type = MEDIA_UPLOAD_TYPES[mediaUploadTypeName(found.upload.name, upload.types)!];
-		const now = await uploads.append(found.upload, offset, request.body as Readable, type);
-		if (now < found.upload.length) {
-			reply.code(204).header('Upload-Offset', String(now)).send();
+		// One request at a time per upload, across processes, until its part is written and, for
+		// the last part, the file stored and the answer saved.
+		const release = await uploads.claim(found.upload.id).catch(error => { drain(request); throw error; });
+		try {
+			// Read again under the claim: another request may have finished it meanwhile.
+			const current = await uploads.find(found.upload.id, actor.id, scope);
+			if (!current) { drain(request); throw new AppRouteError(404, 'This upload has expired or was cancelled. Start it again.'); }
+			if (current.upload.result !== undefined) {
+				drain(request);
+				reply.code(200).header('Upload-Offset', String(current.upload.length)).send(current.upload.result);
+				return true;
+			}
+			const now = await uploads.append(current.upload, offset, request.body as Readable, type);
+			if (now < current.upload.length) {
+				reply.code(204).header('Upload-Offset', String(now)).send();
+				return true;
+			}
+			const result = await finish(target, current.upload, service, actor, query);
+			reply.code(target.route.status ?? 200).header('Upload-Offset', String(now)).send(result);
 			return true;
+		} finally {
+			await release();
 		}
-		const result = await finish(target, found.upload, service, actor, query);
-		reply.code(target.route.status ?? 200).header('Upload-Offset', String(now)).send(result);
-		return true;
 	} catch (error) {
 		if (error instanceof ResumableUploadConflict) throw new AppRouteError(409, error.message);
 		if (error instanceof MediaUploadError) throw new AppRouteError(400, error.message);

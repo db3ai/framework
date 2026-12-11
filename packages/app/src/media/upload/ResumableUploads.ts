@@ -11,6 +11,9 @@ import { matchesUploadSignature, UPLOAD_SIGNATURE_BYTES, type MediaUploadType } 
 /** How long an unfinished upload is kept by default: one day. */
 export const RESUMABLE_UPLOAD_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
+/** A claim older than this is left by a process that died: one hour, longer than storing any finished file takes. */
+export const STALE_CLAIM_MS = 60 * 60 * 1000;
+
 /** Most unfinished uploads one person can have open at once. */
 export const MAX_OPEN_UPLOADS_PER_OWNER = 16;
 
@@ -43,9 +46,6 @@ export interface ResumableUpload {
  * the normal upload checks.
  */
 export class ResumableUploads {
-	/** Uploads with a part being written in this process; a second part at once is refused. */
-	readonly #writing = new Set<string>();
-
 	/**
 	 * @param directory - Where unfinished uploads are kept.
 	 * @param lifetimeMs - How long an unfinished upload is kept.
@@ -86,8 +86,36 @@ export class ResumableUploads {
 	}
 
 	/**
-	 * Adds one part to the end of an upload. The part must start where the upload stands; it
-	 * may be cut short by a dropped connection, and what arrived is kept.
+	 * Claims an upload for one request, across every process sharing the directory, by creating
+	 * `<id>.lock` exclusively. Hold it from reading the offset until the part is written and,
+	 * for the last part, until the finished file is stored and its answer saved, so a retry
+	 * can neither append the same bytes twice nor store the file twice. A claim older than
+	 * {@link STALE_CLAIM_MS} is from a process that died and is taken over.
+	 *
+	 * @param id - The upload's id.
+	 * @returns Releases the claim.
+	 * @throws ResumableUploadConflict when another request holds it.
+	 */
+	async claim(id: string): Promise<() => Promise<void>> {
+		const path = this.#path(id, 'lock');
+		for (let attempt = 0; attempt < 2; attempt++) {
+			try {
+				const file = await open(path, 'wx');
+				await file.close();
+				return () => rm(path, { force: true });
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+				const since = await stat(path).then(file => Date.now() - file.mtimeMs, () => 0);
+				if (since < STALE_CLAIM_MS) break;
+				await rm(path, { force: true });
+			}
+		}
+		throw new ResumableUploadConflict('Another part of this upload is still being handled. Try again shortly.');
+	}
+
+	/**
+	 * Adds one part to the end of an upload, while holding its {@link claim}. The part must start
+	 * where the upload stands; it may be cut short by a dropped connection, and what arrived is kept.
 	 *
 	 * @param upload - The upload, from {@link find}.
 	 * @param offset - Where the client says the part starts.
@@ -96,24 +124,18 @@ export class ResumableUploads {
 	 * @returns How many bytes of the upload have arrived now.
 	 */
 	async append(upload: ResumableUpload, offset: number, part: Readable, type: MediaUploadType): Promise<number> {
-		if (this.#writing.has(upload.id)) { part.destroy(); throw new ResumableUploadConflict('Another part of this upload is still arriving.'); }
-		this.#writing.add(upload.id);
 		const path = this.#path(upload.id, 'part');
-		try {
-			const before = (await stat(path)).size;
-			if (offset !== before) { part.destroy(); throw new ResumableUploadConflict(`This upload is at byte ${before}, not ${offset}.`); }
-			const room = upload.length - before;
-			const tooLong = await writePart(part, path, room);
-			if (tooLong) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is longer than the size it was started with.`); }
-			const after = (await stat(path)).size;
-			if (before < UPLOAD_SIGNATURE_BYTES && (after >= UPLOAD_SIGNATURE_BYTES || after === upload.length)) {
-				const head = await this.#head(path);
-				if (!matchesUploadSignature(type, head)) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is not a ${type.label} file.`); }
-			}
-			return after;
-		} finally {
-			this.#writing.delete(upload.id);
+		const before = (await stat(path)).size;
+		if (offset !== before) { part.resume(); throw new ResumableUploadConflict(`This upload is at byte ${before}, not ${offset}.`); }
+		const room = upload.length - before;
+		const tooLong = await writePart(part, path, room);
+		if (tooLong) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is longer than the size it was started with.`); }
+		const after = (await stat(path)).size;
+		if (before < UPLOAD_SIGNATURE_BYTES && (after >= UPLOAD_SIGNATURE_BYTES || after === upload.length)) {
+			const head = await this.#head(path);
+			if (!matchesUploadSignature(type, head)) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is not a ${type.label} file.`); }
 		}
+		return after;
 	}
 
 	/** The whole file of a finished upload, read from disk as it is streamed on. */
@@ -165,7 +187,7 @@ export class ResumableUploads {
 	}
 
 	/** Path of one of an upload's two files. */
-	#path(id: string, kind: 'part' | 'json'): string {
+	#path(id: string, kind: 'part' | 'json' | 'lock'): string {
 		return join(this.directory, `${id}.${kind}`);
 	}
 }
@@ -179,13 +201,17 @@ export class ResumableUploads {
  */
 async function writePart(part: Readable, path: string, room: number): Promise<boolean> {
 	const file = createWriteStream(path, { flags: 'a' });
+	// Listened from the start, so a failing disk (such as a full volume) is reported, never uncaught.
+	let failed: Error | null = null;
+	file.on('error', error => { failed ??= error; });
 	let received = 0;
 	try {
 		for await (const value of part) {
+			if (failed) break;
 			const chunk = Buffer.from(value as Uint8Array);
 			received += chunk.length;
 			if (received > room) continue;
-			if (!file.write(chunk)) await once(file, 'drain');
+			if (!file.write(chunk)) await once(file, 'drain').catch(() => {});
 		}
 	} catch {
 		// The connection dropped: keep what arrived so the client can resume.
@@ -193,6 +219,7 @@ async function writePart(part: Readable, path: string, room: number): Promise<bo
 		file.end();
 		await finished(file).catch(() => {});
 	}
+	if (failed) { part.resume(); throw new Error('The upload could not be written to disk.', { cause: failed }); }
 	return received > room;
 }
 
