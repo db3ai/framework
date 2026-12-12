@@ -15,6 +15,8 @@ import { SubApp } from './SubApp';
 import { AppRouteError } from './AppRouteError';
 import { SubAppInstallation } from './SubAppInstallation';
 import { PluginActivation } from './PluginActivation';
+import { AppRouteApproval } from './AppRouteApproval';
+import { RouteApprovals } from './RouteApprovals';
 import { Plugins } from './Plugins';
 import { validateAppDefinitions } from './validateAppDefinitions';
 import { normalizeAppNavigation } from './normalizeAppNavigation';
@@ -37,6 +39,9 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	readonly #services = new Map<string, unknown>();
 	readonly #schedules = new Map<string, ScheduledTaskDefinition[]>();
 	readonly #cleanup: Array<() => void | Promise<void>> = [];
+	readonly #guards = new Set<apps.AppRouteGuard>();
+	/** Route calls a guard sent to a person; see RouteApprovals. */
+	readonly approvals = new RouteApprovals(this);
 	#records = new Map<string, SubAppInstallation>();
 	#booted = false;
 	#booting?: Promise<void>;
@@ -210,6 +215,20 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	}
 
 	/** Returns explicit route contributions for transport adapters, including currently disabled apps. */
+	/**
+	 * Adds a rule every app route call passes before it runs, from HTTP, resumable uploads and AI
+	 * tools alike, so people and agents meet one set of rules. Returns a function that removes it.
+	 */
+	guard(rule: apps.AppRouteGuard): () => void {
+		this.#guards.add(rule);
+		return () => { this.#guards.delete(rule); };
+	}
+
+	/** Runs every guard for one call; a guard refuses by throwing `AppRouteError`. */
+	async checkRoute(call: apps.AppRouteCall): Promise<void> {
+		for (const rule of this.#guards) await rule(call);
+	}
+
 	routes(): { appId: string; route: apps.AppRoute<any> }[] {
 		return this.#order.flatMap(appId => (this.#definitions[appId].routes ?? []).map(route => ({ appId, route })));
 	}
@@ -450,7 +469,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 			const [acquired] = await db.raw('SELECT GET_LOCK(?, 10) AS acquired', [lock]).connection(connection);
 			if (Number(acquired[0].acquired) !== 1) throw new Error('Another app installation operation holds the maintenance lock.');
 			return await ActiveRecord.withDb(db, async () => {
-				await this.#host.db.install(SubAppInstallation, PluginActivation);
+				await this.#host.db.install(SubAppInstallation, PluginActivation, AppRouteApproval);
 				await this.#readRecords();
 				return operation();
 			});

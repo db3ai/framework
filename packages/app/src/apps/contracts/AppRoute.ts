@@ -16,8 +16,10 @@ export interface AppRouteContext<TService> {
 	params: Readonly<Record<string, string>>;
 	/** The query string; parsed by `input.query` when the route declares it. */
 	query: Readonly<Record<string, unknown>>;
-	/** The stored file, on a route that declares `upload`. */
+	/** The stored file, on a route that declares `upload` with a `library`. */
 	file?: MediaFile;
+	/** The file's name as sent, on an upload route without a `library`, whose `body` is the file's bytes as a stream. */
+	fileName?: string;
 }
 
 /**
@@ -25,7 +27,9 @@ export interface AppRouteContext<TService> {
  * `content-type: application/octet-stream` and its name, URI-encoded, in `x-file-name`. The
  * router signs the caller in, asks `library` where the file goes (refuse there to deny access),
  * then streams the body into framework media through `app.media.storeUpload`, which checks the
- * kind, the first bytes and the size. `handle` runs after with the stored file as `file`.
+ * kind, the first bytes and the size. `handle` runs after with the stored file as `file`. A route
+ * that keeps files elsewhere, such as in a bucket, names `accept` instead of `library` and
+ * receives the bytes in `handle` (see `accept`).
  *
  * Every upload route also takes a file in parts that can resume after a dropped connection,
  * with the [tus 1.0](https://tus.io/protocols/resumable-upload) core protocol: `POST` with
@@ -35,14 +39,24 @@ export interface AppRouteContext<TService> {
  * `handle` returns.
  */
 export interface AppRouteUpload<TService = unknown> {
-	/** Kinds of file accepted, such as `[...IMAGE_UPLOAD_TYPES, 'pdf']`. */
-	types: readonly MediaUploadTypeName[];
+	/**
+	 * Kinds of file accepted, such as `[...IMAGE_UPLOAD_TYPES, 'pdf']`, checked by name and first
+	 * bytes; `'any'` takes every file, for a route that keeps files it never opens, such as storage.
+	 */
+	types: readonly MediaUploadTypeName[] | 'any';
 	/** Largest file accepted, in bytes. */
 	maxBytes: number;
 	/** Largest file of some kinds, when it differs from `maxBytes`, such as `{ mov: 2 * 1024 ** 3 }`. */
 	maxBytesByType?: Partial<Record<MediaUploadTypeName, number>>;
 	/** Media library the file is stored in. Runs before the body is read; throw AppRouteError to refuse. */
-	library(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
+	library?(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<MediaLibrary>;
+	/**
+	 * For a route that keeps the file itself instead of in media (no `library`): runs before any
+	 * bytes arrive; throw AppRouteError to refuse. `handle` then gets the whole file as a stream in
+	 * `body`, its name in `fileName`, and must read it to the end. A resumable upload's parts wait on
+	 * disk until the last one arrives, so `handle` runs once, for the whole file.
+	 */
+	accept?(context: Omit<AppRouteContext<TService>, 'file' | 'body'>): Promise<void>;
 	/** Browser folder in the library; defaults to the root. */
 	folderPath?: string;
 }

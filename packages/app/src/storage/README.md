@@ -253,6 +253,40 @@ for large uploads, exports, and future remote disks such as S3. The framework
 wrapper passes stream objects through to the driver and does not buffer them
 before writing or reading.
 
+### Read part of a file
+
+`readStream(path, { start, end })` reads only those bytes (both included), such
+as the part of a video a browser seeks to. Local disks read from that place in
+the file and S3 disks ask the bucket for just that range, so a seek near the end
+of a large video costs no more than one near the start:
+
+```ts
+const firstKilobyte = await app.storage.disk('media').readStream('videos/hero.mp4', { start: 0, end: 1023 });
+```
+
+## Serve files to visitors (videos that seek)
+
+`serveStorage` publishes a disk, or one folder of it, at an address. Use it for
+files every visitor may see that don't belong in git, such as a website's
+videos. A `Range` request is answered with `206` and only those bytes, which
+browsers need to play and seek a video (Safari asks for every video this way):
+
+```ts
+import { serveStorage } from '@db3.ai/app/storage/fastify';
+
+serveStorage(server, app.storage, { path: '/media', disk: 'media', folder: 'public' });
+// <video src="/media/videos/hero.mp4"> plays the disk's public/videos/hero.mp4
+```
+
+Files are sent with their type from the name, `accept-ranges: bytes` and
+`cache-control: public, max-age=3600` (`maxAgeSeconds` changes it). They are sent
+as data, never as the app's pages: an uploaded HTML or SVG file can't run on the
+app's origin. Paths can't leave the folder. On db3 Cloud the disk can be db3
+Storage (a bucket), so a large video never sits on the server's disk.
+
+Files that only some people may see go through a [download route](../apps/README.md#download-routes-one-way-files-go-out)
+instead, which also answers `Range` requests.
+
 ## S3-Compatible Disks
 
 Use `driver: 's3'` for AWS S3 and services that support the S3 protocol:

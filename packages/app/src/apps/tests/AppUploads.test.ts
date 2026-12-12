@@ -47,9 +47,30 @@ const files = defineSubApp({
 				},
 			},
 		},
+		{
+			method: 'POST', path: '/boxes/:box/raw', status: 201,
+			upload: {
+				types: 'any',
+				maxBytes: 4096,
+				async accept({ actor, fileName }) {
+					if (actor.id !== 'owner') throw new AppRouteError(403, 'Not your box.');
+					if (fileName === 'refused.bin') throw new AppRouteError(400, 'Not that one.');
+				},
+			},
+			async handle({ body, fileName, params }) {
+				const parts: Buffer[] = [];
+				for await (const chunk of body as AsyncIterable<Buffer>) parts.push(chunk);
+				const bytes = Buffer.concat(parts);
+				kept.push({ box: params.box!, name: fileName!, bytes });
+				return { name: fileName, size: bytes.length };
+			},
+		},
 		{ method: 'POST', path: '/notes', handle: ({ body }) => body },
 	],
 });
+
+/** What the raw route kept itself. */
+let kept: { box: string; name: string; bytes: Buffer }[] = [];
 
 /** Sends a file the way the browser does. */
 function send(name: string, body: Buffer | string, actor = 'owner', url = '/api/apps/files/boxes/one/files') {
@@ -57,6 +78,7 @@ function send(name: string, body: Buffer | string, actor = 'owner', url = '/api/
 }
 
 beforeEach(async () => {
+	kept = [];
 	database = await createGeneratedTestDatabase('app_uploads');
 	root = await mkdtemp(join(tmpdir(), 'db3-uploads-'));
 	application = new App({ db: database.db, apps: { files }, storage: { default: 'local', disks: { local: { driver: 'local', root } } }, config: { security: { key: Security.generateKey() }, media: { uploads: { directory: join(root, 'parts') } } } });
@@ -213,6 +235,34 @@ describe('resumable uploads', () => {
 	});
 });
 
+describe('upload routes that keep files themselves', () => {
+	const url = '/api/apps/files/boxes/one/raw';
+	const tus = { 'tus-resumable': '1.0.0' };
+	const bytes = Buffer.from(Array.from({ length: 3000 }, (_, index) => index % 251));
+
+	it('hands any kind of file to the route as one stream, in one request or in parts', async () => {
+		const single = await send('backup.tar.zst', bytes, 'owner', url);
+		expect(single.statusCode).toBe(201);
+		expect(single.json()).toEqual({ name: 'backup.tar.zst', size: 3000 });
+		const started = await server.inject({ method: 'POST', url, headers: { ...tus, authorization: 'owner', 'upload-length': '3000', 'x-file-name': encodeURIComponent('Clip one.bin') } });
+		const location = String(started.headers.location);
+		expect((await server.inject({ method: 'PATCH', url: location, headers: { ...tus, authorization: 'owner', 'content-type': 'application/offset+octet-stream', 'upload-offset': '0' }, payload: bytes.subarray(0, 1000) })).statusCode).toBe(204);
+		expect(kept).toHaveLength(1);
+		const last = await server.inject({ method: 'PATCH', url: location, headers: { ...tus, authorization: 'owner', 'content-type': 'application/offset+octet-stream', 'upload-offset': '1000' }, payload: bytes.subarray(1000) });
+		expect(last.json()).toEqual({ name: 'Clip one.bin', size: 3000 });
+		expect(kept.map(file => [file.name, file.bytes.equals(bytes)])).toEqual([['backup.tar.zst', true], ['Clip one.bin', true]]);
+	});
+
+	it('lets the route refuse before any bytes, and stops a file past the size', async () => {
+		expect((await send('a.bin', bytes, 'stranger', url)).json()).toEqual({ message: 'Not your box.' });
+		expect((await send('refused.bin', bytes, 'owner', url)).json()).toEqual({ message: 'Not that one.' });
+		expect((await server.inject({ method: 'POST', url, headers: { ...tus, authorization: 'owner', 'upload-length': '3000', 'x-file-name': 'refused.bin' } })).json()).toEqual({ message: 'Not that one.' });
+		expect((await server.inject({ method: 'POST', url, headers: { ...tus, authorization: 'owner', 'upload-length': '5000', 'x-file-name': 'big.bin' } })).statusCode).toBe(400);
+		expect((await send('big.bin', Buffer.alloc(5000), 'owner', url)).statusCode).toBe(400);
+		expect(kept).toEqual([]);
+	});
+});
+
 describe('download routes', () => {
 	/** Reads a file the way a viewer does. */
 	const get = (url: string, actor = 'owner') => server.inject({ method: 'GET', url: `/api/apps/files/boxes/${url}`, headers: { authorization: actor } });
@@ -233,6 +283,16 @@ describe('download routes', () => {
 		expect(pinned.headers['cache-control']).toContain('immutable');
 		expect(pinned.headers['content-disposition']).toBe("attachment; filename*=UTF-8''proto.html");
 		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id, conversation: 'C1', run: 'R1' }, { id: first.file.id, conversation: null, run: null }] });
+	});
+
+	it('sends part of a file for a Range request, so a video seeks', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
+		const stored = await application.media.storeVisibleFile({ library, name: 'clip.mp4', contents: Buffer.from('0123456789'), mimeType: 'video/mp4' });
+		const part = await server.inject({ method: 'GET', url: `/api/apps/files/boxes/one/files/${stored.item.id}`, headers: { authorization: 'owner', range: 'bytes=2-5' } });
+		expect(part.statusCode).toBe(206);
+		expect(part.body).toBe('2345');
+		expect(part.headers).toMatchObject({ 'content-range': 'bytes 2-5/10', 'content-length': '4', 'accept-ranges': 'bytes', 'content-type': 'video/mp4' });
+		expect((await server.inject({ method: 'GET', url: `/api/apps/files/boxes/one/files/${stored.item.id}`, headers: { authorization: 'owner', range: 'bytes=20-' } })).statusCode).toBe(416);
 	});
 
 	it('sends a file to a short-lived signed link without signing in, only for that path', async () => {

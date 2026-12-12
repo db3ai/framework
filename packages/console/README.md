@@ -181,3 +181,19 @@ is, rows, selection, preview, uploads and changes) without the UI.
 `StorageScreen` is the console's Storage tab: the app's own disks through
 `consoleStorageFiles(source, disk)`. db3 Cloud passes its own `StorageFiles`
 for a hosted app's disks.
+
+A source that takes bigger files than the console's 50 MB says so with
+`maxBytes`, and can report bytes sent through `upload`'s third argument, for
+example by sending in parts with `uploadFile()` to a resumable upload route:
+
+```ts
+import { uploadFile } from '@db3.ai/app/media/upload-client';
+
+const files: StorageFiles = {
+	...consoleStorageFiles(source, 'media'),
+	maxBytes: 5 * 1024 ** 3,
+	upload: (path, file, onProgress) => uploadFile(`/api/apps/media/files?path=${encodeURIComponent(path)}`, file, { onProgress }),
+};
+```
+
+The browser's progress bar then counts bytes across every dropped file.

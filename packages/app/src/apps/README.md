@@ -428,6 +428,76 @@ protected tools() {
 }
 ```
 
+### Guards: one set of rules for every caller
+
+A host can add a rule that every route call passes before it runs, whoever makes it:
+a browser, a CLI key, an MCP client, an app's own agent (`appAgentTools`) or a
+resumable upload. Put a rule that depends on who is calling here, such as "an AI
+agent may only change its own project", instead of in each route or in a separate
+API for agents. The guard sees the route (with its `risk`), the actor the sign-in
+returned and the path parameters; throw `AppRouteError` to refuse, and its message
+reaches the caller as any refusal does.
+
+```ts
+import { AppRouteError } from '@db3.ai/app/apps';
+
+// Keys made for an AI carry { agent: true, team } on their actor (set by your sign-in).
+application.apps.guard(({ route, actor, params }) => {
+	if (!actor.agent) return;
+	if (actor.team && params.team && params.team !== actor.team) throw new AppRouteError(403, 'This key works only in its own team.');
+	if (route.risk === 'risky' || route.risk === 'destructive') throw new AppRouteError(403, 'A person does this: ask them to.');
+});
+```
+
+`guard()` returns a function that removes the rule. Rules run in the order they were
+added, after sign-in and plugin activation and before the input check.
+
+### Approvals: calls that wait for a person
+
+A guard can also say "not without a person" by throwing `AppRouteNeedsApproval`
+with the scope whose people may decide (an organization, a team). The call is
+not refused: the router keeps it, as it was made, and answers `202` with the
+approval; an AI tool gets its id and is told to wait. A person approves or
+declines it, and approving runs the same call **as that person**, through every
+guard and input check, as if they had made it:
+
+```ts
+import { AppRouteNeedsApproval } from '@db3.ai/app/apps';
+
+app.apps.guard(({ route, actor, params }) => {
+	if (actor.agent && route.risk === 'risky') throw new AppRouteNeedsApproval('Restarting needs a person.', params.team!);
+});
+
+// The host's own routes or pages, with its own permission checks:
+await app.apps.approvals.list(team);                       // waiting calls, newest first
+await app.apps.approvals.decide(team, id, actor, true);    // runs it as actor; false declines
+app.apps.approvals.onRequested(approval => showCard(approval)); // where the AI is working
+app.apps.approvals.onDecided(approval => tellTheAi(approval));
+```
+
+Guards also see the call's JSON `body`, so a rule can ask only when the call
+would cost money. To let the person pick something else first, such as a
+cheaper size, pass the choices; the caller's value starts picked, and the person
+may change it only to an offered option:
+
+```ts
+app.apps.guard(({ route, actor, params, body }) => {
+	if (actor.agent && route.path.endsWith('/servers')) throw new AppRouteNeedsApproval('A server costs money every month.', params.team!, [
+		{ field: 'size', label: 'Server size', options: [
+			{ value: 'small', label: '1 CPU, 2 GB', detail: '$12 a month' },
+			{ value: 'medium', label: '2 CPU, 4 GB', detail: '$24 a month' },
+		] },
+	]);
+});
+
+await app.apps.approvals.decide(team, id, actor, true, { size: 'small' }); // runs with the person's pick
+```
+
+The answer (or refusal) is kept on the approval, and each is decided once, even
+when two people press at the same time. Calls that carry a file or a secret
+(`upload`, `download`, `secretInput` routes) can't wait, so they are refused with
+the guard's message instead.
+
 ### Upload routes: one way files come in
 
 A route with `upload` takes one file instead of JSON. Every upload in a db3 app
@@ -530,6 +600,32 @@ at a shared volume when you run more than one. Unfinished uploads expire after
 `media.uploads.lifetimeMs` (one day) and are removed when someone starts a new
 one; a person can have 16 unfinished at once.
 
+#### Routes that keep files themselves
+
+Some files don't belong in media: a backup going to a bucket, a file for an
+app's own storage disk. Give such a route `types: 'any'` (or a list of kinds) and
+`accept` instead of `library`. It works the same way, in one request or
+resumable, but `handle` gets the file as a stream in `body`, with its name as
+`fileName`, and keeps it wherever it likes:
+
+```ts
+{
+	method: 'POST', path: '/teams/:team/exports', status: 201,
+	upload: {
+		types: 'any',
+		maxBytes: 5 * 1024 ** 3,
+		accept: async ({ service, actor, params, fileName }) => service.mayExport(actor.id, params.team!, fileName!),
+	},
+	handle: async ({ service, params, body, fileName }) => service.saveExport(params.team!, fileName!, body as Readable),
+}
+```
+
+`accept` runs before any bytes are read (and again when the last resumable part
+arrives); throw `AppRouteError` to refuse. `handle` must read `body` to the end;
+past `maxBytes` the stream fails with a 400. A resumable upload's parts wait on
+disk and reach `handle` as one stream once the last part arrives. With
+`types: 'any'` nothing checks the first bytes.
+
 ### Download routes: one way files go out
 
 A route with `download` sends one file from media. Its path names the file as
@@ -546,7 +642,8 @@ The router signs the caller in and calls `library`; throw `AppRouteError` there
 to refuse. The id is looked up only in that library: a file item's id sends its
 latest version, a version's own id sends that version (cached as immutable).
 `?about` answers `{ id, name, mimeType, size, version, versions }` as JSON, and
-`?download` asks the browser to save the file. Versions come newest first as
+`?download` asks the browser to save the file. A `Range` request gets `206` and
+only those bytes, read from that place in storage, so videos play and seek. Versions come newest first as
 `{ id, createdAt, conversation, run }`: the chat and run that wrote a version
 when an agent did, null otherwise.
 

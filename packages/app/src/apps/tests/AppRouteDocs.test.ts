@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { App } from '@db3.ai/app/server';
-import { defineSubApp, AppRouteError, appOpenApi, appReference, appTools, type SubAppDefinition } from '@db3.ai/app/apps';
+import { defineSubApp, AppRouteError, AppRouteNeedsApproval, appOpenApi, appReference, appTools, type SubAppDefinition } from '@db3.ai/app/apps';
 import { registerAppMcp, registerAppRoutes } from '@db3.ai/app/apps/fastify';
 import { appAgentTools } from '@db3.ai/app/ai';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
@@ -147,5 +147,96 @@ describe('agent tools', () => {
 		const invoke = (name: string, args: object) => (tools.find(tool => tool.name === name) as unknown as { invoke(context: unknown, input: string): Promise<string> }).invoke({}, JSON.stringify(args));
 		expect(JSON.parse(await invoke('notes', { team: 'other', query: { limit: '2' } }))).toMatchObject({ team: 't7', limit: 2 });
 		expect(await invoke('delete_notes', { note: 'missing' })).toBe('No such note.');
+	});
+});
+
+describe('route guards', () => {
+	it('check every call before it runs, over HTTP and as an AI tool, and refuse with their reason', async () => {
+		const calls: string[] = [];
+		const remove = application.apps.guard(({ appId, route, actor, params }) => {
+			calls.push(`${appId} ${route.method} ${route.path} ${String(actor.via)} ${params.team}`);
+			if (actor.via === 'agent' && route.risk !== 'read') throw new AppRouteError(403, 'An agent may only read here.');
+		});
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: 'ana', via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			expect((await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', payload: { text: 'Bake' } })).statusCode).toBe(201);
+			const refused = await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Bake' } });
+			expect(refused.statusCode).toBe(403);
+			expect(refused.json().message).toBe('An agent may only read here.');
+			const tools = appAgentTools(application.apps, appTools(application.apps.routes(), { risks: ['read', 'change'] }), { actor: { id: 'ana', via: 'agent' } });
+			const invoke = (name: string, args: object) => (tools.find(tool => tool.name === name) as unknown as { invoke(context: unknown, input: string): Promise<string> }).invoke({}, JSON.stringify(args));
+			expect(await invoke('post_teams_notes', { team: 't2', body: { text: 'Bake' } })).toBe('An agent may only read here.');
+			expect(JSON.parse(await invoke('teams_notes', { team: 't2' }))).toMatchObject({ team: 't2' });
+			expect(calls).toEqual(['notes POST /teams/:team/notes browser t1', 'notes POST /teams/:team/notes agent t1', 'notes POST /teams/:team/notes agent t2', 'notes GET /teams/:team/notes agent t2']);
+			remove();
+			expect(await invoke('post_teams_notes', { team: 't2', body: { text: 'Bake' } })).toContain('"by"');
+		} finally { await server.close(); }
+	});
+});
+
+describe('route approvals', () => {
+	it('keep a call a guard sends to a person, then run it as the person who approves it', async () => {
+		const decided: string[] = [];
+		const requested: string[] = [];
+		application.apps.approvals.onDecided(approval => { decided.push(`${approval.id} ${approval.state}`); });
+		application.apps.approvals.onRequested(approval => { requested.push(`${approval.request} ${approval.state}`); });
+		application.apps.guard(({ route, actor, params }) => {
+			if (actor.via === 'agent' && route.risk !== 'read' && params.team === 'live') throw new AppRouteNeedsApproval('Changing the live team needs a person.', `team:${params.team}`);
+		});
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: String(request.headers['x-who'] ?? 'ana'), via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			const asked = await server.inject({ method: 'POST', url: '/api/apps/notes/teams/live/notes', headers: { 'x-via': 'agent', 'x-who': 'bot' }, payload: { text: 'Launch' } });
+			expect(asked.statusCode).toBe(202);
+			expect(asked.json()).toMatchObject({ code: 'needs_approval', approval: { request: 'POST /teams/live/notes', summary: 'Adds a note.', why: 'Changing the live team needs a person.', scope: 'team:live', requestedBy: 'bot', requester: { via: 'agent' }, body: { text: 'Launch' }, state: 'pending' } });
+			// An AI tool gets the approval to tell the person about, and nothing runs yet.
+			const tools = appAgentTools(application.apps, appTools(application.apps.routes(), { risks: ['read', 'change'] }), { actor: { id: 'bot', via: 'agent' } });
+			const invoke = (name: string, args: object) => (tools.find(tool => tool.name === name) as unknown as { invoke(context: unknown, input: string): Promise<string> }).invoke({}, JSON.stringify(args));
+			expect(await invoke('post_teams_notes', { team: 'live', body: { text: 'Again' } })).toMatch(/^Changing the live team needs a person\. Nothing has changed yet: the call waits for a person to approve it \(approval [0-9A-Z]{26}\)/);
+			expect((await application.apps.approvals.list('team:live')).map(item => item.body)).toEqual([{ text: 'Again' }, { text: 'Launch' }]);
+			expect(await application.apps.approvals.list('team:other')).toEqual([]);
+			expect(requested).toEqual(['POST /teams/live/notes pending', 'POST /teams/live/notes pending']);
+
+			const id = asked.json().approval.id;
+			await expect(application.apps.approvals.find('team:other', id)).rejects.toThrow('Approval not found.');
+			const approved = await application.apps.approvals.decide('team:live', id, { id: 'ana', via: 'browser' }, true);
+			expect(approved).toMatchObject({ state: 'approved', decidedBy: 'ana', result: { by: { id: 'ana', via: 'browser' } } });
+			await expect(application.apps.approvals.decide('team:live', id, { id: 'ana' }, true)).rejects.toThrow('This was already approved.');
+			const other = (await application.apps.approvals.list('team:live'))[0]!;
+			expect((await application.apps.approvals.decide('team:live', other.id, { id: 'ana' }, false)).state).toBe('declined');
+			expect(decided).toEqual([`${id} approved`, `${other.id} declined`]);
+			// A person's call, or one on another team, runs at once.
+			expect((await server.inject({ method: 'POST', url: '/api/apps/notes/teams/live/notes', payload: { text: 'Now' } })).statusCode).toBe(201);
+		} finally { await server.close(); }
+	});
+
+	it('let the person pick another offered option, such as a size and its price, before it runs', async () => {
+		const sizes = [{ value: 'Small', label: 'Small', detail: '$5 a month' }, { value: 'Big', label: 'Big', detail: '$20 a month' }];
+		// Guards see the body, so a rule can ask only when a call would cost money.
+		application.apps.guard(({ actor, body }) => {
+			if (actor.via === 'agent' && (body as { text?: string })?.text !== 'Free') throw new AppRouteNeedsApproval('This costs money.', 'priced', [{ field: 'text', label: 'Size', options: sizes }]);
+		});
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: 'bot', via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			expect((await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Free' } })).statusCode).toBe(201);
+			const asked = (await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Small' } })).json().approval;
+			expect(asked).toMatchObject({ body: { text: 'Small' }, choices: [{ field: 'text', label: 'Size', options: sizes }] });
+			await expect(application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { text: 'Huge' })).rejects.toThrow('Choose one of the offered options for Size.');
+			await expect(application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { team: 't2' })).rejects.toThrow('"team" can\'t be changed here.');
+			const approved = await application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { text: 'Big' });
+			expect(approved).toMatchObject({ state: 'approved', body: { text: 'Big' }, result: { by: { id: 'ana' } } });
+		} finally { await server.close(); }
+	});
+
+	it('record a refusal when the approved call fails its checks', async () => {
+		application.apps.guard(({ actor }) => { if (actor.via === 'agent') throw new AppRouteNeedsApproval('Ask first.', 'all'); });
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: 'bot', via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			const id = (await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: '' } })).json().approval.id;
+			expect(await application.apps.approvals.decide('all', id, { id: 'ana' }, true)).toMatchObject({ state: 'failed', result: { message: expect.any(String) } });
+		} finally { await server.close(); }
 	});
 });

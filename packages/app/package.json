@@ -91,6 +91,7 @@
 		"./ssr/fastify": "./src/ssr/fastify/index.ts",
 		"./ssr/vite": "./src/ssr/vite/index.ts",
 		"./storage": "./src/storage/index.ts",
+		"./storage/fastify": "./src/storage/fastify.ts",
 		"./validation": "./src/validation/index.ts",
 		"./views": "./src/views/index.ts",
 		"./websocket": "./src/websocket/index.ts",

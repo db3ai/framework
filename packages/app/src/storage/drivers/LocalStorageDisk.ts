@@ -1,9 +1,12 @@
 import { FileStorage } from '@flystorage/file-storage';
 import { LocalStorageAdapter } from '@flystorage/local-fs';
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import type { Readable } from 'node:stream';
 
 import { resolveLocalStoragePath } from '../path';
-import type { LocalStorageDiskConfig } from '../types';
+import type { LocalStorageDiskConfig, StorageByteRange } from '../types';
 import { FlystorageDisk } from './FlystorageDisk';
 
 /**
@@ -41,5 +44,19 @@ export class LocalStorageDisk extends FlystorageDisk {
 	 */
 	path(path: string): string {
 		return resolveLocalStoragePath(this.root, path);
+	}
+
+	/**
+	 * Reads a file, or only `range` of it straight from that place in the file.
+	 *
+	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte, both included.
+	 * @returns Readable stream for the stored file.
+	 */
+	override async readStream(path: string, range?: StorageByteRange): Promise<Readable> {
+		if (!range) return super.readStream(path);
+		const file = this.path(path);
+		await access(file);
+		return createReadStream(file, range);
 	}
 }

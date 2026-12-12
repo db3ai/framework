@@ -148,20 +148,29 @@ export function useStorageBrowser({ disks, readOnly, canAdd, onAdd, onListed, on
 		});
 	}
 	
-	/** Uploads files one at a time into the folder they were dropped on, keeping dropped folders' structure. */
+	/** A size limit as people read it, such as 50 MB or 5 GB. */
+	function sizeText(bytes: number) {
+		return bytes >= 1024 ** 3 ? `${Math.round(bytes / 1024 ** 3)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+	}
+
+	/** Uploads files one at a time into the folder they were dropped on, keeping dropped folders' structure; progress counts bytes. */
 	async function upload(event: { files: Array<{ file: File; relativePath?: string; name?: string }>; target?: { path: string } | null; path?: string }) {
-		const large = event.files.filter(item => item.file.size > MAX_FILE_BYTES);
-		const accepted = event.files.filter(item => !large.includes(item));
-		const folder = split(event.target?.path ?? event.path ?? path.value).inner;
 		const source = files.value;
 		if (!source) return;
+		const limit = source.maxBytes ?? MAX_FILE_BYTES;
+		const large = event.files.filter(item => item.file.size > limit);
+		const accepted = event.files.filter(item => !large.includes(item));
+		const folder = split(event.target?.path ?? event.path ?? path.value).inner;
+		const total = accepted.reduce((sum, item) => sum + item.file.size, 0) || 1;
+		let done = 0;
 		progress.value = 0;
 		await change(async () => {
-			for (const [index, item] of accepted.entries()) {
-				await source.upload(joinPath(folder, item.relativePath || item.name || item.file.name), item.file);
-				progress.value = Math.round((index + 1) / accepted.length * 100);
+			for (const item of accepted) {
+				await source.upload(joinPath(folder, item.relativePath || item.name || item.file.name), item.file, sent => progress.value = Math.round((done + sent) / total * 100));
+				done += item.file.size;
+				progress.value = Math.round(done / total * 100);
 			}
-			if (large.length) throw new Error(`${large.map(item => item.file.name).join(', ')} ${large.length === 1 ? 'is' : 'are'} over 50 MB and ${large.length === 1 ? 'was' : 'were'} not uploaded.`);
+			if (large.length) throw new Error(`${large.map(item => item.file.name).join(', ')} ${large.length === 1 ? 'is' : 'are'} over ${sizeText(limit)} and ${large.length === 1 ? 'was' : 'were'} not uploaded.`);
 		});
 		progress.value = null;
 	}
