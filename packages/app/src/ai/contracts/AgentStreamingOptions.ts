@@ -1,6 +1,6 @@
 import type { AiConversation } from '../AiConversation';
 import type { DispatchOptions } from '@db3.ai/app/queue';
-import type { AgentConversationTimelineItem } from './AgentProtocol';
+import type { AgentConversationTimelineItem, AgentToolProgressUpdate } from './AgentProtocol';
 import type { AgentReadContext, AgentView } from './AgentConversationStream';
 import type { AgentAttentionOptions } from './AgentAttentionOptions';
 
@@ -19,6 +19,12 @@ export interface AgentStreamingOptions {
 	authorizeStop?(context: AgentReadContext, conversation: AiConversation): boolean | Promise<boolean>;
 	/** Application presentation policy for user-visible tool payloads. Missing policy hides tools. */
 	projectTool?(item: Extract<AgentConversationTimelineItem, { kind: 'tool' }>): Extract<AgentConversationTimelineItem, { kind: 'tool' }> | null;
+	/**
+	 * What ordinary views see of a running tool's live progress, such as a command's latest output.
+	 * Progress is never saved, so a reload shows the tool as `projectTool` returns it. Missing policy
+	 * hides progress from everyone but admins.
+	 */
+	projectToolProgress?(event: { id: string; toolName: string; progress: AgentToolProgressUpdate }): AgentToolProgressUpdate | null;
 }
 
 /** Queue options for one logical submission; reuse its key after an uncertain response. */

@@ -186,10 +186,13 @@ export class CodingCommands {
 
 	/** Starts one command, ended by the run's Stop as well as its own. */
 	private start(text: string, timeoutMs: number, watcher: Watcher | undefined): RunningCommand {
-		const command = new RunningCommand(++this.sequence, text, timeoutMs, this.workspace, watcher);
 		const signal = this.options.signal?.();
-		if (signal?.aborted) command.controller.abort();
-		else signal?.addEventListener('abort', () => { command.controller.abort(); }, { once: true });
+		// Stop between commands of one call starts none of the rest.
+		signal?.throwIfAborted();
+		const command = new RunningCommand(++this.sequence, text, timeoutMs, this.workspace, watcher);
+		const stop = () => { command.controller.abort(); };
+		signal?.addEventListener('abort', stop, { once: true });
+		void command.done.catch(() => undefined).finally(() => { signal?.removeEventListener('abort', stop); });
 		this.running.set(command.id, command);
 		return command;
 	}
@@ -198,7 +201,8 @@ export class CodingCommands {
 	private waitFor(command: RunningCommand, ms: number): Promise<CodingCommandResult | undefined> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const ended = command.done.catch((error: unknown): CodingCommandResult => ({ stdout: '', stderr: error instanceof Error ? error.message : String(error), exitCode: null, timedOut: false }));
-		return Promise.race([ended, new Promise<undefined>(resolve => { timer = setTimeout(() => { resolve(undefined); }, ms); })]).finally(() => clearTimeout(timer));
+		const later = new Promise<undefined>(resolve => { timer = setTimeout(() => { resolve(undefined); }, ms); });
+		return Promise.race([ended, later]).finally(() => { clearTimeout(timer); });
 	}
 
 	/** What the model is told about a command that is still running, so it can judge what to do. */

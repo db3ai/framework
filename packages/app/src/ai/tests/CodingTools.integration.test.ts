@@ -209,6 +209,14 @@ describe('Long commands', () => {
 		await expect(readFile(join(root, 'late'))).rejects.toThrow();
 	});
 
+	it('starts no command once the run is stopped', async () => {
+		const stopped = new AbortController();
+		stopped.abort();
+		const [shell] = codingTools(new LocalCodingWorkspace(root), { signal: () => stopped.signal });
+		await expect((shell as unknown as { shell: { run(action: unknown): Promise<unknown> } }).shell.run({ commands: [`touch ${join(root, 'ran')}`] })).rejects.toThrow();
+		await expect(readFile(join(root, 'ran'))).rejects.toThrow();
+	});
+
 	it('says when a command is no longer running', async () => {
 		fetch
 			.mockResolvedValueOnce(commandCall('call_gone', { id: 7, action: 'wait' }))

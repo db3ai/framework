@@ -340,7 +340,9 @@ agent calls once when the run ends.
 A workspace that calls `onOutput` streams output as it is printed. The model then
 sees it at each check-in, and people see the latest lines live as `tool.progress`
 of the `shell` call (`data.output` holds the last 4,000 characters, about every
-two seconds). A workspace that does not stream still works; output then arrives
+two seconds). Live progress is never saved, and ordinary views get it only
+through `ai.streaming.projectToolProgress`, which decides what people see (for
+example only `shell` output, shortened); without it only admins see progress. A workspace that does not stream still works; output then arrives
 when the command ends. `CODING_AGENT_INSTRUCTIONS` also asks the model to run
 only the tests for what it changed while iterating, the whole suite once before
 finishing, and to keep tests fast.
