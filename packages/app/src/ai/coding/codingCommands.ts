@@ -47,7 +47,7 @@ class RunningCommand {
 	readonly done: Promise<CodingCommandResult>;
 
 	constructor(readonly id: number, readonly command: string, readonly timeoutMs: number, workspace: CodingWorkspace, private readonly watcher: Watcher | undefined) {
-		this.done = workspace.run(command, { timeoutMs, signal: this.controller.signal, onOutput: chunk => this.receive(chunk.text) })
+		this.done = workspace.run(command, { timeoutMs, signal: this.controller.signal, onOutput: chunk => { this.receive(chunk.text); } })
 			.then(result => { this.result = result; return result; })
 			.finally(() => { clearTimeout(this.liveTimer); this.sendLive(); });
 	}
@@ -189,7 +189,7 @@ export class CodingCommands {
 		const command = new RunningCommand(++this.sequence, text, timeoutMs, this.workspace, watcher);
 		const signal = this.options.signal?.();
 		if (signal?.aborted) command.controller.abort();
-		else signal?.addEventListener('abort', () => command.controller.abort(), { once: true });
+		else signal?.addEventListener('abort', () => { command.controller.abort(); }, { once: true });
 		this.running.set(command.id, command);
 		return command;
 	}
@@ -198,7 +198,7 @@ export class CodingCommands {
 	private waitFor(command: RunningCommand, ms: number): Promise<CodingCommandResult | undefined> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const ended = command.done.catch((error: unknown): CodingCommandResult => ({ stdout: '', stderr: error instanceof Error ? error.message : String(error), exitCode: null, timedOut: false }));
-		return Promise.race([ended, new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), ms); })]).finally(() => clearTimeout(timer));
+		return Promise.race([ended, new Promise<undefined>(resolve => { timer = setTimeout(() => { resolve(undefined); }, ms); })]).finally(() => clearTimeout(timer));
 	}
 
 	/** What the model is told about a command that is still running, so it can judge what to do. */
