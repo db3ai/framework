@@ -43,6 +43,22 @@ describe('useStorageBrowser', () => {
 		scope.stop();
 	});
 
+	it('takes files up to the size the disk allows and counts progress in bytes', async () => {
+		const calls: string[] = [];
+		const seen: Array<number | null> = [];
+		const big = { name: 'hero.mov', size: 600 * 1024 * 1024 } as File;
+		const files: StorageFiles = { ...memoryFiles(calls), maxBytes: 1024 ** 3, upload: async (path, file, onProgress) => { onProgress?.(file.size / 2); seen.push(browser.progress.value); calls.push(`upload ${path}`); } };
+		const scope = effectScope();
+		const browser = scope.run(() => useStorageBrowser({ disks: ref([{ key: 'media', name: 'media', files }]), readOnly: ref(null), canAdd: ref(false) }))!;
+		browser.openDisk('media');
+		await settle();
+		await browser.upload({ files: [{ file: big }, { file: { name: 'huge.mov', size: 2 * 1024 ** 3 } as File }] });
+		expect(calls.filter(call => call.startsWith('upload'))).toEqual(['upload /hero.mov']);
+		expect(seen).toEqual([50]);
+		expect(browser.error.value).toBe('huge.mov is over 1 GB and was not uploaded.');
+		scope.stop();
+	});
+
 	it('selects a disk that cannot be opened instead of opening it, and turns the + Disk tile into a request', async () => {
 		let added = 0;
 		const disks = ref<StorageDisk[]>([{ key: 'media', name: 'media', files: null }]);

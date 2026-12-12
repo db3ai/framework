@@ -11,7 +11,13 @@ export type StorageChange = { action: 'mkdir'; path: string } | { action: 'move'
 export interface StorageFiles {
 	list(path: string): Promise<ConsoleStorageListing>;
 	change(change: StorageChange): Promise<unknown>;
-	upload(path: string, file: File): Promise<unknown>;
+	/**
+	 * Uploads a file to a path.
+	 * @param onProgress - Told how many bytes have arrived, for a source that sends in parts.
+	 */
+	upload(path: string, file: File, onProgress?: (sent: number) => void): Promise<unknown>;
+	/** Largest file this source takes; MAX_FILE_BYTES when left out. */
+	maxBytes?: number;
 	/**
 	 * Where the browser reads a file.
 	 * @param options - `version` changes the address when the file changes, so a cached copy is
