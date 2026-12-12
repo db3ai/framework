@@ -411,7 +411,10 @@ export class AgentConversations {
 		if (view === 'status') return null;
 		if (event.type === 'item.changed') { const item = this.#filterItem(event.item, view); return item ? { type: 'item.changed', item } : null; }
 		if (event.type === 'text.delta' || event.type === 'citation.added' || event.type === 'reasoning.summary.delta') return event;
-		return view === 'admin' && event.type === 'tool.progress' ? event : null;
+		if (event.type !== 'tool.progress') return null;
+		if (view === 'admin') return event;
+		const progress = this.options?.projectToolProgress?.(event);
+		return progress ? { ...event, progress } : null;
 	}
 }
 

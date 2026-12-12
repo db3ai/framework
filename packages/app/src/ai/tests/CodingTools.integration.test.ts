@@ -37,12 +37,12 @@ function requestInput(index: number): Record<string, unknown>[] {
 }
 
 /** Minimal application coding agent working in a temporary folder. */
-class FolderCodingAgent extends Agent<BaseAgentContext & { root: string }> {
+class FolderCodingAgent extends Agent<BaseAgentContext & { root: string; checkInMs?: number }> {
 	protected override readonly maxTurns = null;
 	/** Uses the shared coding instructions unchanged. */
 	protected instructions(): string { return CODING_AGENT_INSTRUCTIONS; }
 	/** Gives the model the native coding tools over a local folder. */
-	protected tools(): AgentTool[] { return codingTools(new LocalCodingWorkspace(this.context.root), { signal: () => this.runSignal }); }
+	protected tools(): AgentTool[] { return codingTools(new LocalCodingWorkspace(this.context.root), { signal: () => this.runSignal, checkInMs: this.context.checkInMs }); }
 }
 
 /** An agent with no shell that reads the built-in skills through skill_open. */
@@ -90,7 +90,7 @@ describe('Coding tools', () => {
 		expect(result.finalOutput).toBe('Updated the greeting.');
 		expect(await readFile(join(root, 'greeting.txt'), 'utf8')).toBe('hello world\n');
 		const first = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-		expect(first.tools.map((tool: { type: string; name?: string }) => tool.type === 'function' ? tool.name : tool.type)).toEqual(['shell', 'apply_patch', 'update_plan', 'view_image']);
+		expect(first.tools.map((tool: { type: string; name?: string }) => tool.type === 'function' ? tool.name : tool.type)).toEqual(['shell', 'running_command', 'apply_patch', 'update_plan', 'view_image']);
 		expect(requestInput(1)).toContainEqual(expect.objectContaining({ type: 'apply_patch_call_output', call_id: 'call_patch', status: 'completed' }));
 		const shellOutput = requestInput(2).find(item => item.type === 'shell_call_output') as { output: { stdout: string; outcome: { exit_code?: number } }[] };
 		expect(shellOutput.output.map(entry => [entry.stdout, entry.outcome.exit_code])).toEqual([['hello world\n', 0], ['', 3]]);
@@ -159,6 +159,75 @@ describe('Coding tools', () => {
 	});
 });
 
+describe('Long commands', () => {
+	/** A model turn that calls one tool. */
+	const shellCall = (id: string, command: string) => streamResponse([{ type: 'shell_call', id: `sh_${id}`, call_id: id, status: 'completed', action: { commands: [command, 'echo after'] } }]);
+	const commandCall = (id: string, args: Record<string, unknown>) => streamResponse([{ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'running_command', arguments: JSON.stringify({ seconds: null, ...args }), status: 'completed' }]);
+
+	it('hands a still-running command back with its output so far, then waits for it to end', async () => {
+		fetch
+			.mockResolvedValueOnce(shellCall('call_long', 'echo started; sleep 1.5; echo finished'))
+			.mockResolvedValueOnce(commandCall('call_wait', { id: 1, action: 'wait', seconds: 30 }))
+			.mockResolvedValueOnce(textStream('The tests finished.'));
+		const events: { type: string; progress?: { data?: { output?: string } } }[] = [];
+
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root, checkInMs: 500 }).stream('Run the tests.', async event => { events.push(event as never); });
+
+		const checkIn = (requestInput(1).find(item => item.type === 'shell_call_output') as { output: { stdout: string; stderr: string; outcome: { type: string } }[] }).output;
+		expect(checkIn).toHaveLength(1);
+		expect(checkIn[0]!.stdout).toBe('started\n');
+		expect(checkIn[0]!.stderr).toContain('Command 1 is still running');
+		expect(checkIn[0]!.stderr).toContain('The 1 command(s) after it in this call did not run.');
+		const waited = requestInput(2).find(item => item.type === 'function_call_output') as { output: string };
+		expect(waited.output).toMatch(/^Command 1 exited with code 0 after \d+ s\./);
+		expect(waited.output).toContain('finished');
+		expect(waited.output).not.toContain('started');
+		expect(events.some(event => event.type === 'tool.progress' && event.progress?.data?.output?.includes('started'))).toBe(true);
+	});
+
+	it('stops a command the model decides is not worth waiting for', async () => {
+		fetch
+			.mockResolvedValueOnce(shellCall('call_slow', `echo working; sleep 30; touch ${join(root, 'never')}`))
+			.mockResolvedValueOnce(commandCall('call_stop', { id: 1, action: 'stop' }))
+			.mockResolvedValueOnce(textStream('Stopped the slow suite.'));
+
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root, checkInMs: 300 }).run('Run the tests.');
+
+		const stopped = requestInput(2).find(item => item.type === 'function_call_output') as { output: string };
+		expect(stopped.output).toMatch(/^Stopped command 1 after \d+ s\./);
+		await expect(readFile(join(root, 'never'))).rejects.toThrow();
+	});
+
+	it('stops commands still running when the turn ends', async () => {
+		fetch
+			.mockResolvedValueOnce(shellCall('call_left', `sleep 1; touch ${join(root, 'late')}`))
+			.mockResolvedValueOnce(textStream('Done.'));
+
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root, checkInMs: 200 }).run('Start it.');
+		await new Promise(resolve => setTimeout(resolve, 1_500));
+
+		await expect(readFile(join(root, 'late'))).rejects.toThrow();
+	});
+
+	it('starts no command once the run is stopped', async () => {
+		const stopped = new AbortController();
+		stopped.abort();
+		const [shell] = codingTools(new LocalCodingWorkspace(root), { signal: () => stopped.signal });
+		await expect((shell as unknown as { shell: { run(action: unknown): Promise<unknown> } }).shell.run({ commands: [`touch ${join(root, 'ran')}`] })).rejects.toThrow();
+		await expect(readFile(join(root, 'ran'))).rejects.toThrow();
+	});
+
+	it('says when a command is no longer running', async () => {
+		fetch
+			.mockResolvedValueOnce(commandCall('call_gone', { id: 7, action: 'wait' }))
+			.mockResolvedValueOnce(textStream('Nothing to wait for.'));
+
+		await new FolderCodingAgent({ user: 'ada', scope: 'team-a', root }).run('Wait.');
+
+		expect((requestInput(1).find(item => item.type === 'function_call_output') as { output: string }).output).toContain('There is no running command 7');
+	});
+});
+
 describe('Workspace paths', () => {
 	it.each(['/etc/passwd', '../up.txt', 'a/../../b', 'C:/x', 'a//b', ''])('rejects %s', value => {
 		expect(() => workspacePath(value)).toThrow('relative path inside the workspace');
@@ -187,7 +256,15 @@ describe('Local coding workspace', () => {
 		const workspace = new LocalCodingWorkspace(root);
 		const [tool] = codingTools(workspace, { defaultTimeoutMs: 1_000 });
 		const result = await (tool as unknown as { shell: { run(action: unknown): Promise<{ output: { outcome: { type: string } }[] }> } }).shell.run({ commands: ['sleep 5', 'echo never'] });
+		await tool!.close?.();
 		expect(result.output.map(entry => entry.outcome.type)).toEqual(['timeout']);
+	});
+
+	it('streams output while the command runs, keeping a character split across chunks whole', async () => {
+		const chunks: string[] = [];
+		const result = await new LocalCodingWorkspace(root).run(`printf 'one\\n'; sleep 0.2; printf '\\303'; sleep 0.2; printf '\\251'; sleep 0.2; printf 'two\\n' >&2`, { timeoutMs: 5_000, onOutput: chunk => chunks.push(`${chunk.stream}:${chunk.text}`) });
+		expect(chunks).toEqual(['stdout:one\n', 'stdout:é', 'stderr:two\n']);
+		expect(result).toMatchObject({ stdout: 'one\né', stderr: 'two\n', exitCode: 0 });
 	});
 });
 
