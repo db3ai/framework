@@ -3,9 +3,9 @@ import { Readable } from 'node:stream';
 import type { Apps } from './Apps';
 import type { AppRoute } from './contracts';
 import { AppRouteError } from './AppRouteError';
-import { callAppRoute, routeUploadMaxBytes } from './callAppRoute';
+import { callAppRoute, checkUploadName, routeUploadMaxBytes } from './callAppRoute';
 import { app } from '../server/appContext';
-import { MEDIA_UPLOAD_TYPES, mediaUploadAccept, mediaUploadTypeName, ResumableUploadConflict, type ResumableUpload } from '../media/upload';
+import { MEDIA_UPLOAD_TYPES, mediaUploadTypeName, ResumableUploadConflict, type ResumableUpload } from '../media/upload';
 import { MediaUploadError } from '../media/upload/MediaUploadError';
 
 /** Protocol version the router speaks: tus 1.0.0, core plus creation and termination. */
@@ -64,10 +64,10 @@ export async function answerResumableUpload(
 		if (request.method === 'POST') {
 			const name = fileName(request);
 			if (!name) throw new AppRouteError(400, 'Send the file name in x-file-name or Upload-Metadata.');
-			const type = mediaUploadTypeName(name, upload.types);
-			if (!type) throw new AppRouteError(400, `Attach a ${[...new Set(upload.types.map(item => MEDIA_UPLOAD_TYPES[item].label))].join(', ')} file (${mediaUploadAccept(upload.types)}).`);
-			// Asked before any bytes arrive: a caller who may not use this library is refused here.
-			await upload.library({ service, actor, params: target.params, query });
+			checkUploadName(upload, name);
+			// Asked before any bytes arrive: a caller who may not use this library or route is refused here.
+			if (upload.library) await upload.library({ service, actor, params: target.params, query });
+			else await upload.accept?.({ service, actor, params: target.params, query, fileName: name });
 			const started = await uploads.create({ owner: actor.id, scope, name, length: Number(request.headers['upload-length']), maxBytes: routeUploadMaxBytes(upload, name) });
 			const [path, search = ''] = request.url.split('?');
 			reply.code(201).header('Location', `${path!.replace(/\/$/, '')}/${started.id}${search ? `?${search}` : ''}`).header('Upload-Offset', '0').send();
@@ -95,7 +95,8 @@ export async function answerResumableUpload(
 			reply.code(200).header('Upload-Offset', String(found.upload.length)).send(found.upload.result);
 			return true;
 		}
-		const type = MEDIA_UPLOAD_TYPES[mediaUploadTypeName(found.upload.name, upload.types)!];
+		// A route that takes any file has no first bytes to check.
+		const type = upload.types === 'any' ? null : MEDIA_UPLOAD_TYPES[mediaUploadTypeName(found.upload.name, upload.types)!];
 		// One request at a time per upload, across processes, until its part is written and, for
 		// the last part, the file stored and the answer saved.
 		const release = await uploads.claim(found.upload.id).catch(error => { drain(request); throw error; });

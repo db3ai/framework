@@ -120,10 +120,10 @@ export class ResumableUploads {
 	 * @param upload - The upload, from {@link find}.
 	 * @param offset - Where the client says the part starts.
 	 * @param part - The part's bytes as they arrive.
-	 * @param type - Kind the name claims, checked once the first bytes are in.
+	 * @param type - Kind the name claims, checked once the first bytes are in; null takes any file.
 	 * @returns How many bytes of the upload have arrived now.
 	 */
-	async append(upload: ResumableUpload, offset: number, part: Readable, type: MediaUploadType): Promise<number> {
+	async append(upload: ResumableUpload, offset: number, part: Readable, type: MediaUploadType | null): Promise<number> {
 		const path = this.#path(upload.id, 'part');
 		const before = (await stat(path)).size;
 		if (offset !== before) { part.resume(); throw new ResumableUploadConflict(`This upload is at byte ${before}, not ${offset}.`); }
@@ -131,7 +131,7 @@ export class ResumableUploads {
 		const tooLong = await writePart(part, path, room);
 		if (tooLong) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is longer than the size it was started with.`); }
 		const after = (await stat(path)).size;
-		if (before < UPLOAD_SIGNATURE_BYTES && (after >= UPLOAD_SIGNATURE_BYTES || after === upload.length)) {
+		if (type && before < UPLOAD_SIGNATURE_BYTES && (after >= UPLOAD_SIGNATURE_BYTES || after === upload.length)) {
 			const head = await this.#head(path);
 			if (!matchesUploadSignature(type, head)) { await this.remove(upload.id); throw new MediaUploadError(`${upload.name} is not a ${type.label} file.`); }
 		}

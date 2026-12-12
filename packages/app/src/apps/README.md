@@ -554,6 +554,32 @@ at a shared volume when you run more than one. Unfinished uploads expire after
 `media.uploads.lifetimeMs` (one day) and are removed when someone starts a new
 one; a person can have 16 unfinished at once.
 
+#### Routes that keep files themselves
+
+Some files don't belong in media: a backup going to a bucket, a file for an
+app's own storage disk. Give such a route `types: 'any'` (or a list of kinds) and
+`accept` instead of `library`. It works the same way, in one request or
+resumable, but `handle` gets the file as a stream in `body`, with its name as
+`fileName`, and keeps it wherever it likes:
+
+```ts
+{
+	method: 'POST', path: '/teams/:team/exports', status: 201,
+	upload: {
+		types: 'any',
+		maxBytes: 5 * 1024 ** 3,
+		accept: async ({ service, actor, params, fileName }) => service.mayExport(actor.id, params.team!, fileName!),
+	},
+	handle: async ({ service, params, body, fileName }) => service.saveExport(params.team!, fileName!, body as Readable),
+}
+```
+
+`accept` runs before any bytes are read (and again when the last resumable part
+arrives); throw `AppRouteError` to refuse. `handle` must read `body` to the end;
+past `maxBytes` the stream fails with a 400. A resumable upload's parts wait on
+disk and reach `handle` as one stream once the last part arrives. With
+`types: 'any'` nothing checks the first bytes.
+
 ### Download routes: one way files go out
 
 A route with `download` sends one file from media. Its path names the file as
