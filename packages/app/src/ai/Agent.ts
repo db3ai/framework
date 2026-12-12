@@ -1225,6 +1225,15 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @returns Completed run metadata.
 	 */
 	private async executePreparedRun(prepared: PreparedAgentRun, emit: agent.AgentEventSink): Promise<agent.AgentRunResult> {
+		try { return await this.executePreparedAttempts(prepared, emit); }
+		finally {
+			// Tools release what outlives a call, such as background commands, however the run ends.
+			await Promise.allSettled(prepared.invocation.tools.map(async tool => tool.close?.()));
+		}
+	}
+
+	/** Runs the prepared turn on each provider attempt until one completes. */
+	private async executePreparedAttempts(prepared: PreparedAgentRun, emit: agent.AgentEventSink): Promise<agent.AgentRunResult> {
 		const { state } = prepared;
 		const invocation = prepared.invocation;
 		const instructions = invocation.instructions;

@@ -247,6 +247,20 @@ describe('durable agent streaming', () => {
 		expect((await application.ai.conversations.load(reader, { conversationId: queued.conversationId, view: 'conversation' })).run?.status).toBe('cancelled');
 	});
 
+	it('shows live tool progress to ordinary views only as projectToolProgress allows', async () => {
+		const queued = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('First', { queue: 'progress' });
+		await application.ai.conversations.drain(); published.length = 0;
+		const service = new AgentConversations(application.ai, { enabled: true, projectToolProgress: event => event.toolName === 'shell' ? { ...event.progress, data: { output: String(event.progress.data?.output).slice(-4) } } : null });
+		const progress = (toolName: string, id: string) => ({ type: 'tool.progress' as const, id, toolName, progress: { id: `${id}:1`, message: 'Running', data: { output: 'line 1\nok 2', secret: 'kept from people' }, createdAt: '2026-12-12T00:00:00.000Z' } });
+		service.publish(queued.conversationId, queued.aiRequestId, 1, progress('shell', 'call_shell'));
+		service.publish(queued.conversationId, queued.aiRequestId, 1, progress('lookup', 'call_lookup'));
+		await service.drain();
+		const shown = (view: string) => published.filter(frame => frame.data.view === view).map(frame => frame.data.event);
+		expect(shown('conversation')).toEqual([{ ...progress('shell', 'call_shell'), progress: { ...progress('shell', 'call_shell').progress, data: { output: 'ok 2' } } }]);
+		expect(shown('admin')).toHaveLength(2);
+		expect(shown('status')).toEqual([]);
+	});
+
 	it('cancels a queued turn idempotently, rejects unauthorized controls, and fences old delivery after a new turn', async () => {
 		const first = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('First', { queue: 'stop-test' });
 		const input = { conversationId: first.conversationId };

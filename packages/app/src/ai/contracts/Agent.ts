@@ -104,7 +104,13 @@ export interface AgentRunContext {
 /**
  * Executable Agents SDK tool with the app's frontend metadata attached.
  */
-export type AgentTool = Tool<any> & AgentToolDefinition;
+export type AgentTool = Tool<any> & AgentToolDefinition & {
+	/**
+	 * Called once when the run that offered the tool ends, however it ends, so a tool can
+	 * release what it still holds, such as commands left running in the background.
+	 */
+	close?(): Promise<void> | void;
+};
 
 /**
  * Executable function tool with the app's frontend metadata attached.
