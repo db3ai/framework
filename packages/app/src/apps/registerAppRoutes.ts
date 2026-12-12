@@ -46,12 +46,12 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 						const actor = linked ? { id: linked, via: 'link' } : await authorize(request, appId);
 						if (!actor?.id) throw new AppRouteError(401, 'Please sign in.');
 						if (!await apps.plugins.allows(appId, params)) return reply.code(404).send({ message: 'App is unavailable.' });
-						const call = { appId, route, actor, params, query: request.query as Record<string, unknown> };
+						const call = { appId, route, actor, params, query: request.query as Record<string, unknown>, ...route.upload || route.download ? {} : { body: request.body } };
 						try { await apps.checkRoute(call); }
 						catch (error) {
 							// A call that needs a person waits as an approval instead of failing.
 							if (!(error instanceof AppRouteNeedsApproval)) throw error;
-							const approval = await apps.approvals.request({ ...call, body: request.body }, error);
+							const approval = await apps.approvals.request(call, error);
 							return reply.code(202).send({ message: `${error.message} It is waiting for a person to approve it.`, code: error.code, approval });
 						}
 						const result = await callAppRoute(route, { service, actor, body: request.body, params, query: request.query as Record<string, unknown> }, fileName(request));

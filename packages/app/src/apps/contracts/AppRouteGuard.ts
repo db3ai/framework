@@ -9,6 +9,8 @@ export interface AppRouteCall {
 	actor: { id: string; [key: string]: unknown };
 	params: Readonly<Record<string, string>>;
 	query: Readonly<Record<string, unknown>>;
+	/** The JSON body as sent, before input checks; absent for upload and download routes. */
+	body?: unknown;
 }
 
 /**

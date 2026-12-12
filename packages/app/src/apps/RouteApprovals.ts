@@ -1,5 +1,5 @@
 import { AppRouteApproval } from './AppRouteApproval';
-import { AppRouteError, type AppRouteNeedsApproval } from './AppRouteError';
+import { AppRouteError, type AppRouteApprovalChoice, type AppRouteNeedsApproval } from './AppRouteError';
 import { callAppRoute } from './callAppRoute';
 import type { Apps } from './Apps';
 import type { AppRouteCall } from './contracts';
@@ -17,12 +17,37 @@ export interface AppRouteApprovalData {
 	requestedBy: string;
 	requester: Record<string, unknown>;
 	body: unknown;
+	/** Body fields the person may change before approving; the body holds the current pick. */
+	choices: AppRouteApprovalChoice[];
 	state: 'pending' | 'deciding' | 'approved' | 'declined' | 'failed';
 	decidedBy: string | null;
 	decidedAt: string | null;
 	/** The route's answer once approved, or its refusal when it failed. */
 	result: unknown;
 	createdAt: string | null;
+}
+
+/**
+ * The kept body with the person's picks put in. Each must be one of the approval's choices and one
+ * of its options, so approving can't send anything the guard didn't offer.
+ */
+function withChoices(record: AppRouteApproval, changes: Record<string, unknown>): unknown {
+	const entries = Object.entries(changes ?? {});
+	if (!entries.length) return record.body;
+	const body = structuredClone(record.body ?? {}) as Record<string, unknown>;
+	for (const [field, value] of entries) {
+		const choice = (record.choices ?? []).find(item => item.field === field);
+		if (!choice) throw new AppRouteError(400, `"${field}" can't be changed here.`);
+		if (!choice.options.some(option => option.value === value)) throw new AppRouteError(400, `Choose one of the offered options for ${choice.label}.`);
+		const path = field.split('.');
+		let target = body;
+		for (const key of path.slice(0, -1)) {
+			if (typeof target[key] !== 'object' || target[key] === null) target[key] = {};
+			target = target[key] as Record<string, unknown>;
+		}
+		target[path.at(-1)!] = value;
+	}
+	return body;
 }
 
 /** Calls that can't wait: a file or a secret would have to be kept. */
@@ -50,12 +75,12 @@ export class RouteApprovals {
 	 * @param call - The call a guard refused, with its body.
 	 * @param refusal - The guard's refusal.
 	 */
-	async request(call: AppRouteCall & { body: unknown }, refusal: AppRouteNeedsApproval): Promise<AppRouteApprovalData> {
+	async request(call: AppRouteCall, refusal: AppRouteNeedsApproval): Promise<AppRouteApprovalData> {
 		if (!waits(call)) throw refusal;
 		const { id, ...requester } = call.actor;
 		const record = await AppRouteApproval.create({
 			appId: call.appId, method: call.route.method, path: call.route.path, params: { ...call.params }, query: { ...call.query }, body: call.body ?? null,
-			scope: refusal.scope, requestedBy: id, requester, why: refusal.message.slice(0, 500), state: 'pending',
+			scope: refusal.scope, requestedBy: id, requester, why: refusal.message.slice(0, 500), choices: refusal.choices.length ? refusal.choices : null, state: 'pending',
 		}).save();
 		const data = this.#data(record);
 		for (const listener of this.#requested) await listener(data);
@@ -80,9 +105,12 @@ export class RouteApprovals {
 	 * @param id - The approval.
 	 * @param actor - The person deciding, as the host's sign-in returns them.
 	 * @param approve - True to run the call, false to decline it.
+	 * @param changes - The person's picks for the approval's choices, by field, such as `{ size: 's-2vcpu-4gb' }`;
+	 * only offered fields and options are accepted, and the call runs with them.
 	 */
-	async decide(scope: string, id: string, actor: { id: string; [key: string]: unknown }, approve: boolean): Promise<AppRouteApprovalData> {
+	async decide(scope: string, id: string, actor: { id: string; [key: string]: unknown }, approve: boolean, changes: Record<string, unknown> = {}): Promise<AppRouteApprovalData> {
 		const record = await this.#record(scope, id);
+		const body = approve ? withChoices(record, changes) : record.body;
 		// Claimed with one conditional update, so two people deciding at once can't both run it.
 		const claimed = await AppRouteApproval.query().where({ id, state: 'pending' }).toKnex().update({ state: 'deciding', decided_by: actor.id, decided_at: new Date() });
 		if (!claimed) throw new AppRouteError(409, `This was already ${record.state === 'deciding' ? 'being decided' : record.state}.`);
@@ -95,9 +123,9 @@ export class RouteApprovals {
 				result = await this.#apps.run(async () => {
 					const service = this.#apps.get(record.appId);
 					if (service === undefined || !await this.#apps.plugins.allows(record.appId, record.params)) throw new AppRouteError(404, 'App is unavailable.');
-					const call = { appId: record.appId, route: entry.route, actor, params: record.params, query: record.query };
+					const call = { appId: record.appId, route: entry.route, actor, params: record.params, query: record.query, body };
 					await this.#apps.checkRoute(call);
-					return callAppRoute(entry.route, { service, actor, params: record.params, query: record.query, body: record.body ?? {} });
+					return callAppRoute(entry.route, { service, actor, params: record.params, query: record.query, body: body ?? {} });
 				}) ?? null;
 				state = 'approved';
 			} catch (error) {
@@ -107,7 +135,7 @@ export class RouteApprovals {
 			}
 		}
 		const decided = await AppRouteApproval.find(id);
-		decided!.assign({ state, result });
+		decided!.assign({ state, result, body });
 		await decided!.save();
 		const data = this.#data(decided!);
 		for (const listener of this.#decided) await listener(data);
@@ -144,7 +172,7 @@ export class RouteApprovals {
 		const time = (value: Date | null) => value ? new Date(value).toISOString() : null;
 		return {
 			id: record.id!, appId: record.appId, request: `${record.method} ${path}`, summary: route?.summary ?? null, why: record.why, scope: record.scope,
-			requestedBy: record.requestedBy, requester: record.requester, body: record.body ?? null, state: record.state as AppRouteApprovalData['state'],
+			requestedBy: record.requestedBy, requester: record.requester, body: record.body ?? null, choices: record.choices ?? [], state: record.state as AppRouteApprovalData['state'],
 			decidedBy: record.decidedBy ?? null, decidedAt: time(record.decidedAt), result: record.result ?? null, createdAt: time(record.createdAt),
 		};
 	}

@@ -475,6 +475,24 @@ app.apps.approvals.onRequested(approval => showCard(approval)); // where the AI 
 app.apps.approvals.onDecided(approval => tellTheAi(approval));
 ```
 
+Guards also see the call's JSON `body`, so a rule can ask only when the call
+would cost money. To let the person pick something else first, such as a
+cheaper size, pass the choices; the caller's value starts picked, and the person
+may change it only to an offered option:
+
+```ts
+app.apps.guard(({ route, actor, params, body }) => {
+	if (actor.agent && route.path.endsWith('/servers')) throw new AppRouteNeedsApproval('A server costs money every month.', params.team!, [
+		{ field: 'size', label: 'Server size', options: [
+			{ value: 'small', label: '1 CPU, 2 GB', detail: '$12 a month' },
+			{ value: 'medium', label: '2 CPU, 4 GB', detail: '$24 a month' },
+		] },
+	]);
+});
+
+await app.apps.approvals.decide(team, id, actor, true, { size: 'small' }); // runs with the person's pick
+```
+
 The answer (or refusal) is kept on the approval, and each is decided once, even
 when two people press at the same time. Calls that carry a file or a secret
 (`upload`, `download`, `secretInput` routes) can't wait, so they are refused with

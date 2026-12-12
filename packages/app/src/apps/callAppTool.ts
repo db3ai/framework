@@ -44,11 +44,11 @@ export async function callAppTool(apps: Apps, tool: AppTool, caller: AppToolCall
 			if (service === undefined || !await apps.plugins.allows(tool.appId, params)) throw new AppRouteError(404, 'App is unavailable.');
 			// A declared body schema sees the agent's value as it is, as it would over HTTP.
 			const body = tool.route.method === 'GET' ? {} : tool.route.input?.body ? input.body : object(input.body);
-			const call = { appId: tool.appId, route: tool.route, actor, params, query: object(input.query) };
+			const call = { appId: tool.appId, route: tool.route, actor, params, query: object(input.query), body };
 			try { await apps.checkRoute(call); }
 			catch (error) {
 				if (!(error instanceof AppRouteNeedsApproval)) throw error;
-				waiting = { approval: await apps.approvals.request({ ...call, body }, error), why: error.message };
+				waiting = { approval: await apps.approvals.request(call, error), why: error.message };
 				return null;
 			}
 			return callAppRoute(tool.route, { service, actor, params, query: object(input.query), body });

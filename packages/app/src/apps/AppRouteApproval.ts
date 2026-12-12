@@ -1,4 +1,5 @@
 import { ActiveRecord, type FieldBuilder } from '../db';
+import type { AppRouteApprovalChoice } from './AppRouteError';
 
 /**
  * One route call waiting for a person, kept until someone approves or declines it. It holds the
@@ -25,6 +26,8 @@ export class AppRouteApproval extends ActiveRecord {
 			requester: field.json<Record<string, unknown>>({ required: true }),
 			/** Why it needs a person, from the guard. */
 			why: field.string({ required: true, length: 500 }),
+			/** Body fields the person may change before approving (AppRouteApprovalChoice). */
+			choices: field.json<AppRouteApprovalChoice[]>(),
 			state: field.string({ required: true, length: 10, index: true }),
 			decidedBy: field.string({ column: 'decided_by', length: 120 }),
 			decidedAt: field.timestamp({ column: 'decided_at' }),
@@ -44,6 +47,7 @@ export class AppRouteApproval extends ActiveRecord {
 	declare requestedBy: string;
 	declare requester: Record<string, unknown>;
 	declare why: string;
+	declare choices: AppRouteApprovalChoice[] | null;
 	declare state: string;
 	declare decidedBy: string | null;
 	declare decidedAt: Date | null;

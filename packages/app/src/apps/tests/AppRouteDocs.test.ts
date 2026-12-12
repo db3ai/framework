@@ -211,6 +211,25 @@ describe('route approvals', () => {
 		} finally { await server.close(); }
 	});
 
+	it('let the person pick another offered option, such as a size and its price, before it runs', async () => {
+		const sizes = [{ value: 'Small', label: 'Small', detail: '$5 a month' }, { value: 'Big', label: 'Big', detail: '$20 a month' }];
+		// Guards see the body, so a rule can ask only when a call would cost money.
+		application.apps.guard(({ actor, body }) => {
+			if (actor.via === 'agent' && (body as { text?: string })?.text !== 'Free') throw new AppRouteNeedsApproval('This costs money.', 'priced', [{ field: 'text', label: 'Size', options: sizes }]);
+		});
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: 'bot', via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			expect((await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Free' } })).statusCode).toBe(201);
+			const asked = (await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Small' } })).json().approval;
+			expect(asked).toMatchObject({ body: { text: 'Small' }, choices: [{ field: 'text', label: 'Size', options: sizes }] });
+			await expect(application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { text: 'Huge' })).rejects.toThrow('Choose one of the offered options for Size.');
+			await expect(application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { team: 't2' })).rejects.toThrow('"team" can\'t be changed here.');
+			const approved = await application.apps.approvals.decide('priced', asked.id, { id: 'ana' }, true, { text: 'Big' });
+			expect(approved).toMatchObject({ state: 'approved', body: { text: 'Big' }, result: { by: { id: 'ana' } } });
+		} finally { await server.close(); }
+	});
+
 	it('record a refusal when the approved call fails its checks', async () => {
 		application.apps.guard(({ actor }) => { if (actor.via === 'agent') throw new AppRouteNeedsApproval('Ask first.', 'all'); });
 		const server = Fastify();
