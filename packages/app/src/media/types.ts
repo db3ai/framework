@@ -219,3 +219,30 @@ export interface MediaFolderInput {
 	/** Optional folder metadata applied only when a folder is created. */
 	meta?: Record<string, unknown> | null;
 }
+
+/**
+ * A picture taken out of a Word document by `app.media.documentImages()`, stored as a
+ * media file of its own, with where it sat.
+ */
+export interface MediaDocumentImage {
+	/** The picture, a media file in the document's library (`source` is `document-image`). */
+	file: MediaFile;
+
+	/** Its alternative text in the document, or empty. */
+	alt: string;
+
+	/** The document text just before it. */
+	before: string;
+
+	/** The document text just after it. */
+	after: string;
+}
+
+/** The pictures of a Word document. */
+export interface MediaDocumentImages {
+	/** Pictures in the order they appear in the document's body. */
+	images: MediaDocumentImage[];
+
+	/** Pictures left out, such as `image4.emf (a type the AI cannot read)`. */
+	skipped: string[];
+}
