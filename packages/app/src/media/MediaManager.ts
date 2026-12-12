@@ -247,7 +247,7 @@ export class MediaManager {
 		const saved = savedDocumentImages(file.meta);
 		if (saved) {
 			const files = new Map((await Promise.all(saved.images.map(image => MediaFile.find(image.id)))).flatMap(found => found?.id ? [[found.id, found] as const] : []));
-			return { images: saved.images.flatMap(({ id, ...place }) => files.has(id) ? [{ file: files.get(id)!, ...place }] : []), skipped: saved.skipped };
+			return { images: saved.images.flatMap(({ id, ...place }) => { const found = files.get(id); return found ? [{ file: found, ...place }] : []; }), skipped: saved.skipped };
 		}
 		const images: MediaDocumentImages['images'] = [];
 		const base = (file.name ?? 'document').replace(/\.docx$/i, '');
@@ -263,9 +263,14 @@ export class MediaManager {
 			});
 			images.push({ file: stored, alt: image.alt, before: image.before, after: image.after });
 		});
-		file.meta = { ...(file.meta as Record<string, unknown> | null), documentImages: { images: images.map(({ file: image, ...place }) => ({ id: image.id, ...place })), skipped } };
-		await file.save();
-		return { images, skipped };
+		// Publish only if no other request took the pictures out meanwhile: a conditional update, so
+		// two first reads of one document never both keep pictures the document would not delete.
+		const fresh = await this.#resolveFile(String(file.id));
+		const meta = { ...fresh.meta, documentImages: { images: images.map(({ file: image, ...place }) => ({ id: image.id, ...place })), skipped } };
+		const published = await MediaFile.query().where('id', String(file.id)).whereRaw('(meta_json IS NULL OR meta_json NOT LIKE ?)', ['%"documentImages"%']).toKnex().update({ meta_json: JSON.stringify(meta) });
+		if (published) return { images, skipped };
+		for (const image of images) await this.deleteFile(image.file);
+		return this.documentImages(String(file.id));
 	}
 
 	/**
@@ -301,7 +306,8 @@ export class MediaManager {
 		const diskName = requiredString(file.disk, 'Managed file disk is required.');
 		const path = requiredString(file.path, 'Managed file path is required.');
 
-		for (const image of savedDocumentImages(file.meta)?.images ?? []) {
+		// The row as saved: a copy loaded before documentImages() ran would not list the pictures.
+		for (const image of savedDocumentImages((await MediaFile.find(String(file.id)))?.meta)?.images ?? []) {
 			const picture = await MediaFile.find(image.id);
 			if (picture) await this.deleteFile(picture);
 		}

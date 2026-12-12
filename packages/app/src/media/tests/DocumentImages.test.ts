@@ -50,8 +50,16 @@ describe('pictures inside Word documents', () => {
 	it('deletes the pictures with the document', async () => {
 		const document = await storeDocument();
 		const { images } = await app.media.documentImages(document);
-		await app.media.deleteFile(document.id);
+		await app.media.deleteFile(document);
 		for (const image of images) expect(await MediaFile.find(image.file.id)).toBeNull();
+	});
+
+	it('keeps one set of pictures when two requests read a document first at once', async () => {
+		const document = await storeDocument();
+		const before = await MediaFile.where('source', 'document-image').count();
+		const [first, second] = await Promise.all([app.media.documentImages(document.id), app.media.documentImages(document.id)]);
+		expect(second.images.map(image => image.file.id)).toEqual(first.images.map(image => image.file.id));
+		expect(await MediaFile.where('source', 'document-image').count()).toBe(before + 2);
 	});
 
 	it('finds none in other files', async () => {
