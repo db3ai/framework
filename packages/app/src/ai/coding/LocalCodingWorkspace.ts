@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { CodingCommandResult, CodingWorkspace } from './CodingWorkspace';
+import { StringDecoder } from 'node:string_decoder';
+import type { CodingCommandResult, CodingCommandRunOptions, CodingWorkspace } from './CodingWorkspace';
 
 /** A folder on this machine. Commands run unsandboxed, so use it only for trusted work. */
 export class LocalCodingWorkspace implements CodingWorkspace {
@@ -11,8 +12,8 @@ export class LocalCodingWorkspace implements CodingWorkspace {
 	 */
 	constructor(readonly root: string, private readonly maxOutputBytes = 1_000_000) {}
 
-	/** Runs the command with `bash -lc` and kills its process group at the time limit. */
-	run(command: string, options: { timeoutMs: number; signal?: AbortSignal }): Promise<CodingCommandResult> {
+	/** Runs the command with `bash -lc`, streams its output, and kills its process group at the time limit. */
+	run(command: string, options: CodingCommandRunOptions): Promise<CodingCommandResult> {
 		return new Promise((resolve, reject) => {
 			const child = spawn('bash', ['-lc', command], { cwd: this.root, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 			const stdout: Buffer[] = [];
@@ -24,11 +25,16 @@ export class LocalCodingWorkspace implements CodingWorkspace {
 			const timer = setTimeout(() => { timedOut = true; kill(); }, options.timeoutMs);
 			options.signal?.addEventListener('abort', kill, { once: true });
 			/** Keeps output up to the byte limit. */
-			const collect = (stream: 'stdout' | 'stderr', target: Buffer[]) => (chunk: Buffer) => {
-				const room = this.maxOutputBytes - kept[stream];
-				if (room <= 0) return;
-				target.push(chunk.subarray(0, room));
-				kept = { ...kept, [stream]: kept[stream] + Math.min(room, chunk.length) };
+			const collect = (stream: 'stdout' | 'stderr', target: Buffer[]) => {
+				// Keeps a character split across two chunks whole.
+				const decoder = new StringDecoder('utf8');
+				return (chunk: Buffer) => {
+					if (options.onOutput) { const text = decoder.write(chunk); if (text) options.onOutput({ stream, text }); }
+					const room = this.maxOutputBytes - kept[stream];
+					if (room <= 0) return;
+					target.push(chunk.subarray(0, room));
+					kept = { ...kept, [stream]: kept[stream] + Math.min(room, chunk.length) };
+				};
 			};
 			child.stdout.on('data', collect('stdout', stdout));
 			child.stderr.on('data', collect('stderr', stderr));

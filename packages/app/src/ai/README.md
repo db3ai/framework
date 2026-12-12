@@ -307,7 +307,8 @@ for the provider contract.
 ## Coding agents
 
 `codingTools(workspace)` returns the native Responses `shell` and `apply_patch`
-tools plus Codex-style `update_plan` and `view_image`. `CODING_AGENT_INSTRUCTIONS` holds coding
+tools plus Codex-style `update_plan` and `view_image`, and `running_command` for
+long commands. `CODING_AGENT_INSTRUCTIONS` holds coding
 instructions adapted from Codex (Apache-2.0), including a short review checklist
 for visual work; append your workspace facts. A
 `CodingWorkspace` runs a command and reads, writes or deletes files; paths are
@@ -322,6 +323,47 @@ fit 2048px and sent as WebP in that turn only: the saved tool result is a JSON
 note with the path and size, so history and replays never carry image data. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
+
+### Long commands, such as test suites
+
+`shell` waits `checkInMs` (30 seconds by default) for each command. A command
+still running then comes back to the model with its output so far, how long it
+has run and how long it has been quiet, and keeps running. The model looks at that
+and decides with `running_command` to wait again (`action: "wait"`, up to
+`seconds`, returning as soon as the command ends) or to stop it (`action: "stop"`).
+So a slow test run is the model's judgement call, not a fixed cut-off, and a
+person's steering message reaches it at each check-in. `defaultTimeoutMs` (10
+minutes) and `maxTimeoutMs` (30 minutes) remain the hard limits. Commands still
+running when the turn ends are stopped: tools may define `close()`, which the
+agent calls once when the run ends.
+
+A workspace that calls `onOutput` streams output as it is printed. The model then
+sees it at each check-in, and people see the latest lines live as `tool.progress`
+of the `shell` call (`data.output` holds the last 4,000 characters, about every
+two seconds). A workspace that does not stream still works; output then arrives
+when the command ends. `CODING_AGENT_INSTRUCTIONS` also asks the model to run
+only the tests for what it changed while iterating, the whole suite once before
+finishing, and to keep tests fast.
+
+```ts
+import { codingTools, type CodingWorkspace } from '@db3.ai/app/ai';
+
+class ContainerWorkspace implements CodingWorkspace {
+	/** Streams each piece of output as the container prints it. */
+	async run(command: string, { timeoutMs, signal, onOutput }: Parameters<CodingWorkspace['run']>[1]) {
+		const process = this.container.exec(['bash', '-lc', command], { timeoutMs, signal });
+		process.stdout.on('data', chunk => onOutput?.({ stream: 'stdout', text: String(chunk) }));
+		process.stderr.on('data', chunk => onOutput?.({ stream: 'stderr', text: String(chunk) }));
+		return process.result();
+	}
+	// readFile, writeFile, deleteFile and readImage as before.
+}
+
+// In an agent: check in every 20 seconds and allow up to 15 minutes per command.
+protected tools(): AgentTool[] {
+	return codingTools(this.workspace, { signal: () => this.runSignal, checkInMs: 20_000, defaultTimeoutMs: 900_000 });
+}
+```
 
 `app().ai.conversations.steer({ conversationId, message, files?, idempotencyKey })`
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
