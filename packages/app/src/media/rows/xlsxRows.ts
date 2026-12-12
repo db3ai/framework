@@ -1,10 +1,6 @@
-import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import yauzl, { type Entry, type ZipFile } from 'yauzl';
+import { decodeXml as decode, officeRelationships, readOfficeZip, xmlAttribute as attribute } from '../officeZip';
 import type { MediaRows, MediaRowsInput } from './MediaRows';
 
 /**
@@ -16,18 +12,10 @@ import type { MediaRows, MediaRowsInput } from './MediaRows';
  * @param stream - The workbook's bytes.
  * @param input - Sheet and rows wanted.
  */
-export async function xlsxRows(stream: Readable, input: MediaRowsInput): Promise<MediaRows> {
-	const directory = await mkdtemp(join(tmpdir(), 'db3-rows-'));
-	const path = join(directory, 'workbook.xlsx');
-	let zip: ZipFile | undefined;
-	try {
-		await pipeline(stream, createWriteStream(path));
-		zip = await openZip(path);
-		const entries = await zipEntries(zip);
-		const part = (name: string) => entries.get(name) ?? null;
-		const workbook = await text(zip, part('xl/workbook.xml'));
-		const relations = await text(zip, part('xl/_rels/workbook.xml.rels'));
-		const targets = new Map([...relations.matchAll(/<Relationship\b([^>]*)\/?>/g)].map(match => [attribute(match[1]!, 'Id'), attribute(match[1]!, 'Target')]));
+export function xlsxRows(stream: Readable, input: MediaRowsInput): Promise<MediaRows> {
+	return readOfficeZip(stream, 'an Excel workbook', async zip => {
+		const workbook = await zip.text(zip.entry('xl/workbook.xml'));
+		const targets = officeRelationships(await zip.text(zip.entry('xl/_rels/workbook.xml.rels')));
 		const sheets = [...workbook.matchAll(/<sheet\b([^>]*)\/?>/g)].map(match => ({ name: decode(attribute(match[1]!, 'name')), target: targets.get(attribute(match[1]!, 'r:id')) ?? '' }));
 		if (!sheets.length) throw new Error('The workbook has no sheets.');
 		const sheet = input.sheet === undefined ? sheets[0]! : sheets.find(item => item.name === input.sheet);
@@ -37,7 +25,7 @@ export async function xlsxRows(stream: Readable, input: MediaRowsInput): Promise
 		const rows: Array<{ row: number; cells: Array<string | { shared: number }> }> = [];
 		let more = false;
 		let next = 1;
-		for await (const element of elements(await open(zip, part(sheetPath)), 'row')) {
+		for await (const element of elements(await zip.open(zip.entry(sheetPath)), 'row')) {
 			const number = Number(attribute(element.slice(0, element.indexOf('>')), 'r')) || next;
 			next = number + 1;
 			if (number < from) continue;
@@ -48,47 +36,14 @@ export async function xlsxRows(stream: Readable, input: MediaRowsInput): Promise
 		const shared = new Map<number, string>();
 		if (wanted.size) {
 			let index = 0;
-			for await (const element of elements(await open(zip, part('xl/sharedStrings.xml')), 'si')) {
+			for await (const element of elements(await zip.open(zip.entry('xl/sharedStrings.xml')), 'si')) {
 				if (wanted.has(index)) shared.set(index, texts(element));
 				if (shared.size === wanted.size) break;
 				index++;
 			}
 		}
 		return { sheets: sheets.map(item => item.name), sheet: sheet.name, rows: rows.map(row => ({ row: row.row, cells: row.cells.map(cell => typeof cell === 'string' ? cell : shared.get(cell.shared) ?? '') })), more };
-	} finally {
-		zip?.close();
-		await rm(directory, { recursive: true, force: true });
-	}
-}
-
-/** Opens a zip for reading entries by name. */
-function openZip(path: string): Promise<ZipFile> {
-	return new Promise((resolve, reject) => yauzl.open(path, { lazyEntries: true, autoClose: false }, (error, zip) => error ? reject(error) : resolve(zip!)));
-}
-
-/** Lists a zip's entries by name. */
-function zipEntries(zip: ZipFile): Promise<Map<string, Entry>> {
-	return new Promise((resolve, reject) => {
-		const entries = new Map<string, Entry>();
-		zip.on('entry', (entry: Entry) => { entries.set(entry.fileName, entry); zip.readEntry(); });
-		zip.once('end', () => resolve(entries));
-		zip.once('error', reject);
-		zip.readEntry();
 	});
-}
-
-/** Streams one entry's bytes. */
-function open(zip: ZipFile, entry: Entry | null): Promise<Readable> {
-	if (!entry) return Promise.reject(new Error('The file is not an Excel workbook.'));
-	return new Promise((resolve, reject) => zip.openReadStream(entry, (error, stream) => error ? reject(error) : resolve(stream!)));
-}
-
-/** Reads a small entry, such as the workbook's sheet list, as text. */
-async function text(zip: ZipFile, entry: Entry | null): Promise<string> {
-	let result = '';
-	const decoder = new TextDecoder('utf-8');
-	for await (const chunk of await open(zip, entry)) result += decoder.decode(chunk as Buffer, { stream: true });
-	return result + decoder.decode();
 }
 
 /** Where the elements read from a stream start. */
@@ -155,22 +110,4 @@ function columnIndex(reference: string): number | undefined {
 	let index = 0;
 	for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
 	return index - 1;
-}
-
-/** One attribute's raw value from a tag's attribute text. */
-function attribute(attributes: string, name: string): string {
-	for (const match of attributes.matchAll(/(?:^|\s)([\w:]+)="([^"]*)"/g)) if (match[1] === name) return match[2]!;
-	return '';
-}
-
-/** Turns XML character references back into text. */
-function decode(value: string): string {
-	return value.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, (_entity, name: string) => {
-		if (name === 'lt') return '<';
-		if (name === 'gt') return '>';
-		if (name === 'amp') return '&';
-		if (name === 'quot') return '"';
-		if (name === 'apos') return "'";
-		return String.fromCodePoint(name[1] === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
-	});
 }

@@ -197,6 +197,32 @@ the rows asked for and the shared strings only to pick out the ones they use.
 Excel dates come back as day numbers and formulas as their saved results. Old
 `.xls` workbooks are not read this way.
 
+## Pictures in Word documents
+
+`documentImages()` takes the pictures out of a stored Word `.docx`, in the order
+they appear in its body, each with its alt text and the text just before and
+after it:
+
+```ts
+const { images, skipped } = await app.media.documentImages(wordFile);
+// images: [{ file: MediaFile, alt: 'Old kitchen', before: '…the current kitchen:', after: 'Proposed layout below…' }, …]
+// skipped: ['image3.emf (a type the AI cannot read)']
+```
+
+Each picture becomes a media file of its own in the document's library
+(`source` `document-image`, `meta.document` the document's id), so it can be
+shown, attached to a folder or used anywhere a media id goes. They are taken out
+the first time and remembered in the document's `meta.documentImages`; later
+calls read them back, and deleting the document deletes them. The document is
+copied to a temporary file and each picture streamed from it to storage, so
+nothing is loaded whole.
+
+PNG, JPEG, GIF and WebP are taken, up to 20 per document and 20 MB each. Others,
+such as EMF charts, are named in `skipped`. Pictures in headers and footers,
+such as logos, are left out, and a picture used twice is taken once. Other file
+types have none. [importWordPictures.ts](./examples/importWordPictures.ts) puts a
+document's pictures into a media folder.
+
 ## Loading Files
 
 The file ULID is the durable reference. Folder paths can change without

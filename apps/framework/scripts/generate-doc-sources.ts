@@ -99,6 +99,7 @@ const serviceExamplePaths = {
 	runPasswordAuth: 'packages/app/src/auth/examples/runPasswordAuth.ts',
 	runStorage: 'packages/app/src/storage/examples/runStorage.ts',
 	runProjectMedia: 'packages/app/src/media/examples/runProjectMedia.ts',
+	importWordPictures: 'packages/app/src/media/examples/importWordPictures.ts',
 	writeDailySummaryJob: 'packages/app/src/scheduler/examples/WriteDailySummaryJob.ts',
 	registerDailySummary: 'packages/app/src/scheduler/examples/registerDailySummary.ts',
 	runDailySummary: 'packages/app/src/scheduler/examples/runDailySummary.ts',

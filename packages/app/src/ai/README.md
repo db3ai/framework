@@ -90,6 +90,11 @@ file; the agent does not. Other types are refused before the run starts.
   account, so later turns do not upload again. OpenAI reads PDFs as text and page
   images, Word as text, and the first 1,000 rows of each sheet with a summary.
   A run that sends a document uses only the OpenAI provider, which holds the file.
+- OpenAI reads Word documents as text only, so the pictures inside a `.docx` are
+  sent after it as images, through `app().media.documentImages()`. Each follows a
+  line with its media id, alt text and the text just before and after it, so the
+  model knows where it sat and can hand the id to a tool, such as one that copies
+  it into the app. Pictures it cannot read, such as EMF charts, are named instead.
 - When files are attached, the agent also gets `read_attached_rows`, which reads
   any rows of an attached CSV, TSV or `.xlsx` through `app().media.readRows()`,
   so it can look past the first 1,000. Set `attachedRowsPerRead` (200 by default)
