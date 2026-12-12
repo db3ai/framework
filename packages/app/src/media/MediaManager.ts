@@ -11,8 +11,9 @@ import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, ty
 import { MediaFile } from './MediaFile';
 import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
-import type { MediaAttachFileInput, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import type { MediaAttachFileInput, MediaDocumentImages, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
 import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
+import { wordImages } from './wordImages';
 import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError, ResumableUploads } from './upload';
 
 type MediaFileWriter = (
@@ -227,6 +228,52 @@ export class MediaManager {
 	}
 
 	/**
+	 * The pictures inside a Word document (.docx), each stored as a media file of its own in the
+	 * document's library, with its alternative text and the text around it. They are taken out the
+	 * first time, streamed from the document to storage, and remembered in the document's
+	 * `meta.documentImages`; deleting the document deletes them. Other files have none.
+	 *
+	 * @param fileOrId - Managed file row or ULID.
+	 * @returns The pictures in document order, and any left out.
+	 *
+	 * @example
+	 * const { images } = await app.media.documentImages(wordFile);
+	 * for (const image of images) console.log(image.file.id, image.alt, `after "${image.before}"`);
+	 */
+	async documentImages(fileOrId: MediaFile | string): Promise<MediaDocumentImages> {
+		// Read the row afresh: a copy loaded before the pictures were taken out would take them out again.
+		const file = await this.#resolveFile(typeof fileOrId === 'string' ? fileOrId : String(fileOrId.id));
+		if (file.mimeType !== MEDIA_UPLOAD_TYPES.docx.mimeType) return { images: [], skipped: [] };
+		const saved = savedDocumentImages(file.meta);
+		if (saved) {
+			const files = new Map((await Promise.all(saved.images.map(image => MediaFile.find(image.id)))).flatMap(found => found?.id ? [[found.id, found] as const] : []));
+			return { images: saved.images.flatMap(({ id, ...place }) => { const found = files.get(id); return found ? [{ file: found, ...place }] : []; }), skipped: saved.skipped };
+		}
+		const images: MediaDocumentImages['images'] = [];
+		const base = (file.name ?? 'document').replace(/\.docx$/i, '');
+		const skipped = await wordImages(await this.readFileStream(file), async (image, stream) => {
+			const stored = await this.storeFileStream({
+				library: String(file.library.id),
+				disk: file.disk,
+				stream,
+				name: `${base} ${images.length + 1}${image.name.slice(image.name.lastIndexOf('.'))}`,
+				mimeType: image.mimeType,
+				source: 'document-image',
+				meta: { document: file.id },
+			});
+			images.push({ file: stored, alt: image.alt, before: image.before, after: image.after });
+		});
+		// Publish only if no other request took the pictures out meanwhile: a conditional update, so
+		// two first reads of one document never both keep pictures the document would not delete.
+		const fresh = await this.#resolveFile(String(file.id));
+		const meta = { ...fresh.meta, documentImages: { images: images.map(({ file: image, ...place }) => ({ id: image.id, ...place })), skipped } };
+		const published = await MediaFile.query().where('id', String(file.id)).whereRaw('(meta_json IS NULL OR meta_json NOT LIKE ?)', ['%"documentImages"%']).toKnex().update({ meta_json: JSON.stringify(meta) });
+		if (published) return { images, skipped };
+		for (const image of images) await this.deleteFile(image.file);
+		return this.documentImages(String(file.id));
+	}
+
+	/**
 	 * Renders a responsive managed image into the configured disposable cache.
 	 *
 	 * @param fileOrId - Managed image row or ULID.
@@ -249,7 +296,8 @@ export class MediaManager {
 	 *
 	 * Browser item rows are removed through their database foreign key to the
 	 * managed file. Disposable responsive-image variants are cleared before the
-	 * durable source bytes and database record are removed.
+	 * durable source bytes and database record are removed. Pictures taken out of
+	 * a Word document by `documentImages()` are deleted with it.
 	 *
 	 * @param fileOrId - Managed file row or ULID to permanently delete.
 	 */
@@ -258,6 +306,11 @@ export class MediaManager {
 		const diskName = requiredString(file.disk, 'Managed file disk is required.');
 		const path = requiredString(file.path, 'Managed file path is required.');
 
+		// The row as saved: a copy loaded before documentImages() ran would not list the pictures.
+		for (const image of savedDocumentImages((await MediaFile.find(String(file.id)))?.meta)?.images ?? []) {
+			const picture = await MediaFile.find(image.id);
+			if (picture) await this.deleteFile(picture);
+		}
 		await this.#imageVariants.deleteCachedVariants(file);
 		await this.storage.disk(diskName).delete(path);
 		await file.delete();
@@ -1031,4 +1084,10 @@ function isRetriableTransactionConflict(error: unknown): boolean {
 		|| code === '40001'
 		|| sqlState === '40P01'
 		|| sqlState === '40001';
+}
+
+/** The pictures `documentImages()` saved on a Word document's metadata, or undefined. */
+function savedDocumentImages(meta: unknown): { images: Array<{ id: string; alt: string; before: string; after: string }>; skipped: string[] } | undefined {
+	const saved = (meta as { documentImages?: { images?: unknown; skipped?: unknown } } | null | undefined)?.documentImages;
+	return saved && Array.isArray(saved.images) && Array.isArray(saved.skipped) ? saved as never : undefined;
 }
