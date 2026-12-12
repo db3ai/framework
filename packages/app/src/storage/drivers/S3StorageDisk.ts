@@ -1,8 +1,10 @@
-import { S3Client, type S3ClientConfig } from '@aws-sdk/client-s3';
+import { GetObjectCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3';
+import type { Readable } from 'node:stream';
 import { AwsS3StorageAdapter } from '@flystorage/aws-s3';
 import { FileStorage } from '@flystorage/file-storage';
 
-import type { S3StorageDiskConfig } from '../types';
+import { normalizeStoragePath } from '../path';
+import type { S3StorageDiskConfig, StorageByteRange } from '../types';
 import { FlystorageDisk } from './FlystorageDisk';
 
 /**
@@ -12,6 +14,10 @@ import { FlystorageDisk } from './FlystorageDisk';
  * such as DigitalOcean Spaces, by using a custom endpoint.
  */
 export class S3StorageDisk extends FlystorageDisk {
+	readonly #client: S3Client;
+	readonly #bucket: string;
+	readonly #prefix: string;
+
 	/**
 	 * Creates an S3-compatible disk backed by Flystorage's AWS S3 adapter.
 	 *
@@ -32,6 +38,23 @@ export class S3StorageDisk extends FlystorageDisk {
 				region: config.region,
 			} as Record<string, unknown>,
 		})));
+		this.#client = client;
+		this.#bucket = bucket;
+		this.#prefix = trimSlashes(config.prefix) ?? '';
+	}
+
+	/**
+	 * Reads a file, or only `range` of it, which S3 sends without the rest.
+	 *
+	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte, both included.
+	 * @returns Readable stream for the stored file.
+	 */
+	override async readStream(path: string, range?: StorageByteRange): Promise<Readable> {
+		if (!range) return super.readStream(path);
+		const key = [this.#prefix, normalizeStoragePath(path)].filter(Boolean).join('/');
+		const object = await this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: key, Range: `bytes=${range.start}-${range.end}` }));
+		return object.Body as Readable;
 	}
 }
 

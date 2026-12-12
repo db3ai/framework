@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream';
 import { LocalStorageDisk } from './drivers/LocalStorageDisk';
 import { S3StorageDisk } from './drivers/S3StorageDisk';
 import type { StorageListing, StorageListOptions } from './contracts';
-import type { LocalStorageDiskConfig, S3StorageDiskConfig, StorageContents, StorageDisk, StorageDiskConfig, StorageDiskFactory, StorageOptions, StoragePutOptions } from './types';
+import type { LocalStorageDiskConfig, S3StorageDiskConfig, StorageByteRange, StorageContents, StorageDisk, StorageDiskConfig, StorageDiskFactory, StorageOptions, StoragePutOptions } from './types';
 
 /**
  * Storage manager for configured application disks.
@@ -226,13 +226,14 @@ export class Storage {
 	}
 
 	/**
-	 * Reads file contents as a stream from the default disk.
+	 * Reads file contents as a stream from the default disk, or only `range` of them.
 	 *
 	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte, both included.
 	 * @returns Readable stream for the stored file.
 	 */
-	readStream(path: string): Promise<Readable> {
-		return this.disk().readStream(path);
+	readStream(path: string, range?: StorageByteRange): Promise<Readable> {
+		return this.disk().readStream(path, range);
 	}
 
 	/**

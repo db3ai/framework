@@ -596,7 +596,8 @@ The router signs the caller in and calls `library`; throw `AppRouteError` there
 to refuse. The id is looked up only in that library: a file item's id sends its
 latest version, a version's own id sends that version (cached as immutable).
 `?about` answers `{ id, name, mimeType, size, version, versions }` as JSON, and
-`?download` asks the browser to save the file. Versions come newest first as
+`?download` asks the browser to save the file. A `Range` request gets `206` and
+only those bytes, read from that place in storage, so videos play and seek. Versions come newest first as
 `{ id, createdAt, conversation, run }`: the chat and run that wrote a version
 when an agent did, null otherwise.
 

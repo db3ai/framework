@@ -65,7 +65,13 @@ Check: is it level and in focus, what is the subject and where is it in the fram
 ## 6. Put the files in place
 
 - **Small enough for the code** (the page's videos together under about 25 MB): copy the MP4 and poster into the app's static files, such as `public/media/` (whatever folder this app serves as-is), with short lowercase names. Commit them with the page.
-- **Too big for the code, or the app already keeps media** (an uploads library, a CMS, a db3 media library): use that. In a db3 framework app, keep videos in the app's storage disk and serve them from the app, so they do not live in git; tell the person the file must be added to the live site's storage (for example through the app's media page), because what you save in your workspace does not reach the live site's storage.
+- **Too big for the code, or the app already keeps media** (an uploads library, a CMS, a db3 media library): use that. In a db3 framework app, keep videos on a storage disk and publish it with `serveStorage` from `@db3.ai/app/storage/fastify`, which answers range requests so the video seeks:
+
+  ```ts
+  serveStorage(server, app.storage, { path: '/media', disk: 'media', folder: 'public' });
+  ```
+
+  On db3 Cloud, give the environment db3 Storage named like the disk (Cloud's `post_environments_storage_db3` tool, or Add storage in Cloud), then upload the converted file to it: `db3 storage upload /tmp/video/hero.mp4 --app <app> --env <environment> --disk media --path /public/videos/hero.mp4` (resumable, up to 5 GB). Copy it into the development copy's disk too (`/workspace/storage/media/public/videos/hero.mp4` in db3 Studio) so the preview plays it. Each environment has its own storage: upload to every environment that serves the page.
 - Never commit the original `.mov`, and never commit files over 50 MB.
 
 ## 7. The HTML

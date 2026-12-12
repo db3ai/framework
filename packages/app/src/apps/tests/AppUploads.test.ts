@@ -285,6 +285,16 @@ describe('download routes', () => {
 		expect((await get(`one/files/${first.item.id}?about`)).json()).toMatchObject({ id: first.item.id, name: 'proto.html', mimeType: 'text/html', version: second.file.id, versions: [{ id: second.file.id, conversation: 'C1', run: 'R1' }, { id: first.file.id, conversation: null, run: null }] });
 	});
 
+	it('sends part of a file for a Range request, so a video seeks', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
+		const stored = await application.media.storeVisibleFile({ library, name: 'clip.mp4', contents: Buffer.from('0123456789'), mimeType: 'video/mp4' });
+		const part = await server.inject({ method: 'GET', url: `/api/apps/files/boxes/one/files/${stored.item.id}`, headers: { authorization: 'owner', range: 'bytes=2-5' } });
+		expect(part.statusCode).toBe(206);
+		expect(part.body).toBe('2345');
+		expect(part.headers).toMatchObject({ 'content-range': 'bytes 2-5/10', 'content-length': '4', 'accept-ranges': 'bytes', 'content-type': 'video/mp4' });
+		expect((await server.inject({ method: 'GET', url: `/api/apps/files/boxes/one/files/${stored.item.id}`, headers: { authorization: 'owner', range: 'bytes=20-' } })).statusCode).toBe(416);
+	});
+
 	it('sends a file to a short-lived signed link without signing in, only for that path', async () => {
 		const library = await application.media.libraryFor({ scopeType: 'test.box', scopeId: 'one' });
 		const stored = await application.media.storeVisibleFile({ library, name: 'clip.txt', contents: Buffer.from('frames'), mimeType: 'text/plain' });

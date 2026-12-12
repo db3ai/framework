@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { mimeTypeFromPath } from '../storage/mimeTypeFromPath';
 import { normalizeStoragePath } from '../storage/path';
-import type { Storage, StorageContents, StorageDisk, StorageVisibility } from '../storage';
+import type { Storage, StorageByteRange, StorageContents, StorageDisk, StorageVisibility } from '../storage';
 import { MEDIA_FILE_VISIBILITY, MEDIA_ITEM_TYPE, MEDIA_LIBRARY_DEFAULT_KEY } from './constants';
 import type { MediaOptions } from './contracts';
 import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, type ImageProcessor, type ImageVariant, type ImageVariantOptions } from './image';
@@ -196,17 +196,18 @@ export class MediaManager {
 	}
 
 	/**
-	 * Opens a managed file as a storage-backed readable stream.
+	 * Opens a managed file as a storage-backed readable stream, or only `range` of it.
 	 *
 	 * @param fileOrId - Managed file row or ULID.
+	 * @param range - First and last byte, both included, such as the part of a video a browser seeks to.
 	 * @returns Stream containing the stored file bytes.
 	 */
-	async readFileStream(fileOrId: MediaFile | string): Promise<Readable> {
+	async readFileStream(fileOrId: MediaFile | string, range?: StorageByteRange): Promise<Readable> {
 		const file = await this.#resolveFile(fileOrId);
 		const diskName = requiredString(file.disk, 'Managed file disk is required.');
 		const path = requiredString(file.path, 'Managed file path is required.');
 
-		return this.storage.disk(diskName).readStream(path);
+		return this.storage.disk(diskName).readStream(path, range);
 	}
 
 	/**

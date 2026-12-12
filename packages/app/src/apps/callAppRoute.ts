@@ -66,7 +66,7 @@ async function sendRouteFile<TService>(route: AppRoute<TService>, context: AppRo
 		const versions = owner ? await app().media.versions(owner) : [file];
 		return { id: owner?.id ?? file.id, name: file.name, mimeType: file.mimeType, size: Number(file.size), version: file.id, versions: versions.map(version => ({ id: version.id, createdAt: version.get('createdAt'), ...writer(version.meta) })) };
 	}
-	return new AppRouteFile(file, await app().media.readFileStream(file), !item, 'download' in context.query);
+	return new AppRouteFile(file, range => app().media.readFileStream(file, range), !item, 'download' in context.query);
 }
 
 /** Stores the file an upload route receives, once the route has chosen its library. */

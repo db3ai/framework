@@ -3,6 +3,7 @@ import type { Apps } from './Apps';
 import { AppRouteError } from './AppRouteError';
 import { callAppRoute } from './callAppRoute';
 import { AppRouteFile } from './AppRouteFile';
+import { sendFile } from '../storage/sendFile';
 import { hideRequestBody } from '../logging/registerHttpExchangeMonitor';
 import { appRouteLinkActor } from './appRouteLink';
 import { answerResumableUpload, isResumableUploadRequest, UPLOAD_PART_TYPE } from './resumableUploadRequests';
@@ -46,7 +47,7 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 						if (!await apps.plugins.allows(appId, params)) return reply.code(404).send({ message: 'App is unavailable.' });
 						await apps.checkRoute({ appId, route, actor, params, query: request.query as Record<string, unknown> });
 						const result = await callAppRoute(route, { service, actor, body: request.body, params, query: request.query as Record<string, unknown> }, fileName(request));
-						if (result instanceof AppRouteFile) return reply.code(200).headers(result.headers()).send(result.stream);
+						if (result instanceof AppRouteFile) return sendFile(reply, request.headers.range, { size: result.size, headers: result.headers(), open: result.open });
 						return reply.code(route.status ?? 200).send(result);
 					}
 					return reply.code(404).send({ message: 'App route not found.' });
