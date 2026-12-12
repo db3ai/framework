@@ -44,6 +44,7 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 						const actor = linked ? { id: linked, via: 'link' } : await authorize(request, appId);
 						if (!actor?.id) throw new AppRouteError(401, 'Please sign in.');
 						if (!await apps.plugins.allows(appId, params)) return reply.code(404).send({ message: 'App is unavailable.' });
+						await apps.checkRoute({ appId, route, actor, params, query: request.query as Record<string, unknown> });
 						const result = await callAppRoute(route, { service, actor, body: request.body, params, query: request.query as Record<string, unknown> }, fileName(request));
 						if (result instanceof AppRouteFile) return reply.code(200).headers(result.headers()).send(result.stream);
 						return reply.code(route.status ?? 200).send(result);

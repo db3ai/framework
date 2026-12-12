@@ -37,6 +37,7 @@ export async function callAppTool(apps: Apps, tool: AppTool, caller: AppToolCall
 		const result = await apps.run(async () => {
 			const service = apps.get(tool.appId);
 			if (service === undefined || !await apps.plugins.allows(tool.appId, params)) throw new AppRouteError(404, 'App is unavailable.');
+			await apps.checkRoute({ appId: tool.appId, route: tool.route, actor, params, query: object(input.query) });
 			// A declared body schema sees the agent's value as it is, as it would over HTTP.
 			return callAppRoute(tool.route, { service, actor, params, query: object(input.query), body: tool.route.method === 'GET' ? {} : tool.route.input?.body ? input.body : object(input.body) });
 		});

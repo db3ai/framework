@@ -37,6 +37,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	readonly #services = new Map<string, unknown>();
 	readonly #schedules = new Map<string, ScheduledTaskDefinition[]>();
 	readonly #cleanup: Array<() => void | Promise<void>> = [];
+	readonly #guards = new Set<apps.AppRouteGuard>();
 	#records = new Map<string, SubAppInstallation>();
 	#booted = false;
 	#booting?: Promise<void>;
@@ -210,6 +211,20 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	}
 
 	/** Returns explicit route contributions for transport adapters, including currently disabled apps. */
+	/**
+	 * Adds a rule every app route call passes before it runs, from HTTP, resumable uploads and AI
+	 * tools alike, so people and agents meet one set of rules. Returns a function that removes it.
+	 */
+	guard(rule: apps.AppRouteGuard): () => void {
+		this.#guards.add(rule);
+		return () => { this.#guards.delete(rule); };
+	}
+
+	/** Runs every guard for one call; a guard refuses by throwing `AppRouteError`. */
+	async checkRoute(call: apps.AppRouteCall): Promise<void> {
+		for (const rule of this.#guards) await rule(call);
+	}
+
 	routes(): { appId: string; route: apps.AppRoute<any> }[] {
 		return this.#order.flatMap(appId => (this.#definitions[appId].routes ?? []).map(route => ({ appId, route })));
 	}

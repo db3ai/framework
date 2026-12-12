@@ -428,6 +428,30 @@ protected tools() {
 }
 ```
 
+### Guards: one set of rules for every caller
+
+A host can add a rule that every route call passes before it runs, whoever makes it:
+a browser, a CLI key, an MCP client, an app's own agent (`appAgentTools`) or a
+resumable upload. Put a rule that depends on who is calling here, such as "an AI
+agent may only change its own project", instead of in each route or in a separate
+API for agents. The guard sees the route (with its `risk`), the actor the sign-in
+returned and the path parameters; throw `AppRouteError` to refuse, and its message
+reaches the caller as any refusal does.
+
+```ts
+import { AppRouteError } from '@db3.ai/app/apps';
+
+// Keys made for an AI carry { agent: true, team } on their actor (set by your sign-in).
+application.apps.guard(({ route, actor, params }) => {
+	if (!actor.agent) return;
+	if (actor.team && params.team && params.team !== actor.team) throw new AppRouteError(403, 'This key works only in its own team.');
+	if (route.risk === 'risky' || route.risk === 'destructive') throw new AppRouteError(403, 'A person does this: ask them to.');
+});
+```
+
+`guard()` returns a function that removes the rule. Rules run in the order they were
+added, after sign-in and plugin activation and before the input check.
+
 ### Upload routes: one way files come in
 
 A route with `upload` takes one file instead of JSON. Every upload in a db3 app

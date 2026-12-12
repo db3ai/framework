@@ -149,3 +149,28 @@ describe('agent tools', () => {
 		expect(await invoke('delete_notes', { note: 'missing' })).toBe('No such note.');
 	});
 });
+
+describe('route guards', () => {
+	it('check every call before it runs, over HTTP and as an AI tool, and refuse with their reason', async () => {
+		const calls: string[] = [];
+		const remove = application.apps.guard(({ appId, route, actor, params }) => {
+			calls.push(`${appId} ${route.method} ${route.path} ${String(actor.via)} ${params.team}`);
+			if (actor.via === 'agent' && route.risk !== 'read') throw new AppRouteError(403, 'An agent may only read here.');
+		});
+		const server = Fastify();
+		registerAppRoutes(server, application.apps, async request => ({ id: 'ana', via: String(request.headers['x-via'] ?? 'browser') }));
+		try {
+			expect((await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', payload: { text: 'Bake' } })).statusCode).toBe(201);
+			const refused = await server.inject({ method: 'POST', url: '/api/apps/notes/teams/t1/notes', headers: { 'x-via': 'agent' }, payload: { text: 'Bake' } });
+			expect(refused.statusCode).toBe(403);
+			expect(refused.json().message).toBe('An agent may only read here.');
+			const tools = appAgentTools(application.apps, appTools(application.apps.routes(), { risks: ['read', 'change'] }), { actor: { id: 'ana', via: 'agent' } });
+			const invoke = (name: string, args: object) => (tools.find(tool => tool.name === name) as unknown as { invoke(context: unknown, input: string): Promise<string> }).invoke({}, JSON.stringify(args));
+			expect(await invoke('post_teams_notes', { team: 't2', body: { text: 'Bake' } })).toBe('An agent may only read here.');
+			expect(JSON.parse(await invoke('teams_notes', { team: 't2' }))).toMatchObject({ team: 't2' });
+			expect(calls).toEqual(['notes POST /teams/:team/notes browser t1', 'notes POST /teams/:team/notes agent t1', 'notes POST /teams/:team/notes agent t2', 'notes GET /teams/:team/notes agent t2']);
+			remove();
+			expect(await invoke('post_teams_notes', { team: 't2', body: { text: 'Bake' } })).toContain('"by"');
+		} finally { await server.close(); }
+	});
+});

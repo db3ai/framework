@@ -53,8 +53,10 @@ export async function answerResumableUpload(
 	const actor = await authorize(request, appId);
 	if (!actor?.id) throw new AppRouteError(401, 'Please sign in.');
 	if (!await apps.plugins.allows(appId, target.params)) { reply.code(404).send({ message: 'App is unavailable.' }); return true; }
-	const service = apps.get(appId);
 	const query = request.query as Record<string, unknown>;
+	// Every request of an upload passes the host's rules, as a one-request upload does.
+	await apps.checkRoute({ appId, route: target.route, actor, params: target.params, query });
+	const service = apps.get(appId);
 	const uploads = app().media.resumableUploads;
 	const scope = `${appId} ${target.route.path} ${JSON.stringify(target.params)}`;
 	const upload = target.route.upload!;
