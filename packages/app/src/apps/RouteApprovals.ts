@@ -33,11 +33,12 @@ const waits = (call: AppRouteCall) => !call.route.upload && !call.route.download
  * tool) keeps the call here instead of refusing it. A person who may make the call approves it, and
  * it runs as them, through every guard and input check, exactly as if they had made it; or they
  * decline it. Hosts list approvals by scope in their own pages and routes, and hear decisions
- * through `onDecided`, such as to tell the AI that asked.
+ * through `onRequested` and `onDecided`, such as to show a card where the AI asked and tell it the answer.
  */
 export class RouteApprovals {
 	readonly #apps: Apps;
-	readonly #listeners = new Set<(approval: AppRouteApprovalData) => void | Promise<void>>();
+	readonly #requested = new Set<(approval: AppRouteApprovalData) => void | Promise<void>>();
+	readonly #decided = new Set<(approval: AppRouteApprovalData) => void | Promise<void>>();
 
 	/** @param apps - The apps whose routes approvals run. */
 	constructor(apps: Apps) {
@@ -56,7 +57,9 @@ export class RouteApprovals {
 			appId: call.appId, method: call.route.method, path: call.route.path, params: { ...call.params }, query: { ...call.query }, body: call.body ?? null,
 			scope: refusal.scope, requestedBy: id, requester, why: refusal.message.slice(0, 500), state: 'pending',
 		}).save();
-		return this.#data(record);
+		const data = this.#data(record);
+		for (const listener of this.#requested) await listener(data);
+		return data;
 	}
 
 	/** Approvals in a scope, newest first, waiting ones only unless `state` says otherwise. */
@@ -107,7 +110,7 @@ export class RouteApprovals {
 		decided!.assign({ state, result });
 		await decided!.save();
 		const data = this.#data(decided!);
-		for (const listener of this.#listeners) await listener(data);
+		for (const listener of this.#decided) await listener(data);
 		return data;
 	}
 
@@ -116,8 +119,17 @@ export class RouteApprovals {
 	 * @param listener - Called with the decided approval.
 	 */
 	onDecided(listener: (approval: AppRouteApprovalData) => void | Promise<void>): () => void {
-		this.#listeners.add(listener);
-		return () => { this.#listeners.delete(listener); };
+		this.#decided.add(listener);
+		return () => { this.#decided.delete(listener); };
+	}
+
+	/**
+	 * Hears every new approval, such as to show it where the AI that asked is working; returns a remover.
+	 * @param listener - Called with the waiting approval.
+	 */
+	onRequested(listener: (approval: AppRouteApprovalData) => void | Promise<void>): () => void {
+		this.#requested.add(listener);
+		return () => { this.#requested.delete(listener); };
 	}
 
 	async #record(scope: string, id: string): Promise<AppRouteApproval> {

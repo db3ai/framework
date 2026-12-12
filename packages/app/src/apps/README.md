@@ -471,6 +471,7 @@ app.apps.guard(({ route, actor, params }) => {
 // The host's own routes or pages, with its own permission checks:
 await app.apps.approvals.list(team);                       // waiting calls, newest first
 await app.apps.approvals.decide(team, id, actor, true);    // runs it as actor; false declines
+app.apps.approvals.onRequested(approval => showCard(approval)); // where the AI is working
 app.apps.approvals.onDecided(approval => tellTheAi(approval));
 ```
 

@@ -178,7 +178,9 @@ describe('route guards', () => {
 describe('route approvals', () => {
 	it('keep a call a guard sends to a person, then run it as the person who approves it', async () => {
 		const decided: string[] = [];
+		const requested: string[] = [];
 		application.apps.approvals.onDecided(approval => { decided.push(`${approval.id} ${approval.state}`); });
+		application.apps.approvals.onRequested(approval => { requested.push(`${approval.request} ${approval.state}`); });
 		application.apps.guard(({ route, actor, params }) => {
 			if (actor.via === 'agent' && route.risk !== 'read' && params.team === 'live') throw new AppRouteNeedsApproval('Changing the live team needs a person.', `team:${params.team}`);
 		});
@@ -194,6 +196,7 @@ describe('route approvals', () => {
 			expect(await invoke('post_teams_notes', { team: 'live', body: { text: 'Again' } })).toMatch(/^Changing the live team needs a person\. Nothing has changed yet: the call waits for a person to approve it \(approval [0-9A-Z]{26}\)/);
 			expect((await application.apps.approvals.list('team:live')).map(item => item.body)).toEqual([{ text: 'Again' }, { text: 'Launch' }]);
 			expect(await application.apps.approvals.list('team:other')).toEqual([]);
+			expect(requested).toEqual(['POST /teams/live/notes pending', 'POST /teams/live/notes pending']);
 
 			const id = asked.json().approval.id;
 			await expect(application.apps.approvals.find('team:other', id)).rejects.toThrow('Approval not found.');
