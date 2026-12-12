@@ -3,6 +3,7 @@ import type { Apps } from './Apps';
 import { AppRouteError } from './AppRouteError';
 import { callAppRoute } from './callAppRoute';
 import { AppRouteFile } from './AppRouteFile';
+import { AppRouteNeedsApproval } from './AppRouteError';
 import { sendFile } from '../storage/sendFile';
 import { hideRequestBody } from '../logging/registerHttpExchangeMonitor';
 import { appRouteLinkActor } from './appRouteLink';
@@ -45,7 +46,14 @@ function routes(server: FastifyInstance, url: string, apps: Apps<any>, authorize
 						const actor = linked ? { id: linked, via: 'link' } : await authorize(request, appId);
 						if (!actor?.id) throw new AppRouteError(401, 'Please sign in.');
 						if (!await apps.plugins.allows(appId, params)) return reply.code(404).send({ message: 'App is unavailable.' });
-						await apps.checkRoute({ appId, route, actor, params, query: request.query as Record<string, unknown> });
+						const call = { appId, route, actor, params, query: request.query as Record<string, unknown> };
+						try { await apps.checkRoute(call); }
+						catch (error) {
+							// A call that needs a person waits as an approval instead of failing.
+							if (!(error instanceof AppRouteNeedsApproval)) throw error;
+							const approval = await apps.approvals.request({ ...call, body: request.body }, error);
+							return reply.code(202).send({ message: `${error.message} It is waiting for a person to approve it.`, code: error.code, approval });
+						}
 						const result = await callAppRoute(route, { service, actor, body: request.body, params, query: request.query as Record<string, unknown> }, fileName(request));
 						if (result instanceof AppRouteFile) return sendFile(reply, request.headers.range, { size: result.size, headers: result.headers(), open: result.open });
 						return reply.code(route.status ?? 200).send(result);

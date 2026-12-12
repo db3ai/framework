@@ -1,7 +1,9 @@
 export * from './contracts';
 export { defineSubApp } from './defineSubApp';
 export { Apps } from './Apps';
-export { AppRouteError } from './AppRouteError';
+export { AppRouteError, AppRouteNeedsApproval } from './AppRouteError';
+export { AppRouteApproval } from './AppRouteApproval';
+export { RouteApprovals, type AppRouteApprovalData } from './RouteApprovals';
 export { AppRouteFile } from './AppRouteFile';
 export { SubApp } from './SubApp';
 export { Plugins, PluginChanged, type PluginActivationRequest, type PluginScopeParent } from './Plugins';

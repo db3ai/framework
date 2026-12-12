@@ -452,6 +452,33 @@ application.apps.guard(({ route, actor, params }) => {
 `guard()` returns a function that removes the rule. Rules run in the order they were
 added, after sign-in and plugin activation and before the input check.
 
+### Approvals: calls that wait for a person
+
+A guard can also say "not without a person" by throwing `AppRouteNeedsApproval`
+with the scope whose people may decide (an organization, a team). The call is
+not refused: the router keeps it, as it was made, and answers `202` with the
+approval; an AI tool gets its id and is told to wait. A person approves or
+declines it, and approving runs the same call **as that person**, through every
+guard and input check, as if they had made it:
+
+```ts
+import { AppRouteNeedsApproval } from '@db3.ai/app/apps';
+
+app.apps.guard(({ route, actor, params }) => {
+	if (actor.agent && route.risk === 'risky') throw new AppRouteNeedsApproval('Restarting needs a person.', params.team!);
+});
+
+// The host's own routes or pages, with its own permission checks:
+await app.apps.approvals.list(team);                       // waiting calls, newest first
+await app.apps.approvals.decide(team, id, actor, true);    // runs it as actor; false declines
+app.apps.approvals.onDecided(approval => tellTheAi(approval));
+```
+
+The answer (or refusal) is kept on the approval, and each is decided once, even
+when two people press at the same time. Calls that carry a file or a secret
+(`upload`, `download`, `secretInput` routes) can't wait, so they are refused with
+the guard's message instead.
+
 ### Upload routes: one way files come in
 
 A route with `upload` takes one file instead of JSON. Every upload in a db3 app

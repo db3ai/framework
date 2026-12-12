@@ -15,6 +15,8 @@ import { SubApp } from './SubApp';
 import { AppRouteError } from './AppRouteError';
 import { SubAppInstallation } from './SubAppInstallation';
 import { PluginActivation } from './PluginActivation';
+import { AppRouteApproval } from './AppRouteApproval';
+import { RouteApprovals } from './RouteApprovals';
 import { Plugins } from './Plugins';
 import { validateAppDefinitions } from './validateAppDefinitions';
 import { normalizeAppNavigation } from './normalizeAppNavigation';
@@ -38,6 +40,8 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	readonly #schedules = new Map<string, ScheduledTaskDefinition[]>();
 	readonly #cleanup: Array<() => void | Promise<void>> = [];
 	readonly #guards = new Set<apps.AppRouteGuard>();
+	/** Route calls a guard sent to a person; see RouteApprovals. */
+	readonly approvals = new RouteApprovals(this);
 	#records = new Map<string, SubAppInstallation>();
 	#booted = false;
 	#booting?: Promise<void>;
@@ -465,7 +469,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 			const [acquired] = await db.raw('SELECT GET_LOCK(?, 10) AS acquired', [lock]).connection(connection);
 			if (Number(acquired[0].acquired) !== 1) throw new Error('Another app installation operation holds the maintenance lock.');
 			return await ActiveRecord.withDb(db, async () => {
-				await this.#host.db.install(SubAppInstallation, PluginActivation);
+				await this.#host.db.install(SubAppInstallation, PluginActivation, AppRouteApproval);
 				await this.#readRecords();
 				return operation();
 			});
