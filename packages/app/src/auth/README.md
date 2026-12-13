@@ -480,6 +480,82 @@ five minutes) to the client, then call `completeTwoFactor(challenge, code, optio
 A code works once; a recovery code is used up. `disableTwoFactor` and
 `regenerateRecoveryCodes` take a current code. Rate-limit the code route.
 
+## Passkeys
+
+A passkey signs in with Face ID, Touch ID, Windows Hello, a device PIN or a phone, with no
+password and no authenticator code. The private key stays in the person's password manager
+(iCloud Keychain, Google Password Manager, 1Password and others), which copies it to their
+other devices, so a new phone already has it. Only the public key is stored, in `AuthPasskey`
+(table `auth_passkeys`). People can add several. Passkeys can't be phished, because each one
+only works on the site it was made for.
+
+Turn them on with the site's name and its own address. A passkey is bound to that domain, so
+it doesn't work on another one. Add `AuthPasskey` to the model registry and the app `security`
+key, which seals each prompt.
+
+```ts
+const app = new App({ config: { auth: { passkeys: { name: 'My app', origin: 'https://my.app' } } } });
+```
+
+Adding a passkey to a signed-in account takes two requests. Ask for a recent sign-in first,
+because a passkey is a new way into the account:
+
+```ts
+// POST /account/passkeys/options
+return app.auth.passkeys.registrationOptions(user); // { options, state }
+// POST /account/passkeys  { state, response, name? }
+return app.auth.passkeys.register(user, request.body); // { id, name, synced, createdAt, lastUsedAt }
+```
+
+Signing in also takes two requests, and needs no email, because the browser lists the passkeys
+it has for the site:
+
+```ts
+// POST /login/passkey/options
+return app.auth.passkeys.signInOptions(); // { options, state }
+// POST /login/passkey  { state, response }
+const issued = await app.auth.issueTokenForPasskey(request.body, { userAgent, ipAddress });
+```
+
+A passkey counts as both factors, because the device already checked who is holding it. So
+`issueTokenForPasskey` never throws `TwoFactorRequiredError`, even with two-factor sign-in on.
+It throws `PasskeyError` (with words you can show) for an unknown passkey, an expired prompt, a
+prompt answered twice or an answer for another site. Each prompt's `state` is sealed with the
+app key and works once within five minutes, so nothing is stored between the two requests.
+Rate-limit the sign-in routes like password sign-in.
+
+`passkeys.list(user)`, `passkeys.rename(user, id, name)` and `passkeys.remove(user, id)` manage
+an account's passkeys and only touch the account's own. A new passkey is named after its
+password manager when it's a well-known one ("iCloud Keychain"), otherwise "Passkey".
+`synced` says whether it reaches the person's other devices. `mergeUsers` moves passkeys to the
+account that remains.
+
+In the browser, `@db3.ai/account` runs both flows and renders the settings row:
+
+```ts
+import { addPasskey, signInWithPasskey, PasskeysSettings } from '@db3.ai/account';
+
+await addPasskey(() => api('/account/passkeys/options', {}), body => api('/account/passkeys', body));
+const signedIn = await signInWithPasskey(() => api('/login/passkey/options', {}), body => api('/login/passkey', body));
+// null when the person closed the prompt
+```
+
+`<PasskeysSettings :passkeys="passkeys" @add="add" @rename="rename" @remove="remove" />` lists
+them with Synced or This device only, when each was added and last used, and Rename and Remove.
+
+Test passkey routes without a browser with `TestPasskey` from `@db3.ai/app/auth/test/passkey`,
+a software passkey with a real key:
+
+```ts
+import { TestPasskey } from '@db3.ai/app/auth/test/passkey';
+
+const device = new TestPasskey('https://my.app');
+const added = await app.auth.passkeys.registrationOptions(user);
+await app.auth.passkeys.register(user, { state: added.state, response: device.create(added.options) });
+const prompt = await app.auth.passkeys.signInOptions();
+const issued = await app.auth.issueTokenForPasskey({ state: prompt.state, response: device.get(prompt.options) });
+```
+
 ## Security Responsibilities
 
 The auth package validates credentials and tokens, but the application still

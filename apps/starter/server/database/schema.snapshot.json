@@ -1253,6 +1253,113 @@
 			]
 		},
 		{
+			"name": "auth_passkeys",
+			"comment": null,
+			"columns": [
+				{
+					"name": "counter",
+					"type": "bigint unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Signature counter the authenticator reported last; synced passkeys keep 0."
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credential_id",
+					"type": "varchar(512)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": "WebAuthn credential id, base64url."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "last_challenge_at",
+					"type": "bigint unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Issue time (ms) of the last sign-in challenge it answered; older ones are refused."
+				},
+				{
+					"name": "last_used_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "name",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "public_key",
+					"type": "longtext",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "COSE public key, base64url."
+				},
+				{
+					"name": "synced",
+					"type": "tinyint(1)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Backed up by its password manager, so it is on the person's other devices too."
+				},
+				{
+					"name": "transports",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "How the browser reaches the authenticator (internal, hybrid, usb...)."
+				},
+				{
+					"name": "user_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "auth_passkeys_user_id_index",
+					"columns": [
+						{
+							"name": "user_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
 			"name": "auth_password_login_attempts",
 			"comment": null,
 			"columns": [
