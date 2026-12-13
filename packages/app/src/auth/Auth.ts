@@ -8,6 +8,8 @@ import { AuthToken, type AuthTokenUsage, type CreateAuthTokenOptions } from './A
 import { describeUserAgent } from './describeUserAgent';
 import { PasswordResetToken } from './PasswordResetToken';
 import { AuthTwoFactor } from './AuthTwoFactor';
+import { AuthPasskey } from './AuthPasskey';
+import { PasskeyError, Passkeys, type AuthenticationResponseJSON, type PasskeySettings } from './Passkeys';
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchTotp, totpUri } from './totp';
 import { app } from '../server/appContext';
 import { defaultPasswordHash, type PasswordHash } from './passwordHash';
@@ -259,6 +261,17 @@ export interface AuthOptions<TIdentity extends UserIdentity = UserIdentity> {
 	twoFactorModel?: typeof AuthTwoFactor;
 
 	/**
+	 * Passkey model.
+	 */
+	passkeyModel?: typeof AuthPasskey;
+
+	/**
+	 * Where passkeys belong (site name and origin). Defaults to app config `auth.passkeys`;
+	 * passkeys stay off without it.
+	 */
+	passkeys?: PasskeySettings;
+
+	/**
 	 * Default password reset token lifetime in milliseconds.
 	 */
 	passwordResetTokenLifetimeMs?: number;
@@ -393,6 +406,9 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	private readonly TokenModel: typeof AuthToken;
 	private readonly PasswordResetTokenModel: typeof PasswordResetToken;
 	private readonly TwoFactorModel: typeof AuthTwoFactor;
+	private readonly PasskeyModel: typeof AuthPasskey;
+	/** Passkey sign-in: add, list, rename and remove an account's passkeys. See {@link Passkeys}. */
+	readonly passkeys: Passkeys;
 	private readonly providerRegistry: Record<string, auth.AuthProviderDriver<unknown, TIdentity>>;
 	private readonly passwordHash: PasswordHash;
 	private readonly tokenLifetimeMs: number | null;
@@ -412,6 +428,12 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		this.TokenModel = options.tokenModel ?? AuthToken;
 		this.PasswordResetTokenModel = options.passwordResetTokenModel ?? PasswordResetToken;
 		this.TwoFactorModel = options.twoFactorModel ?? AuthTwoFactor;
+		this.PasskeyModel = options.passkeyModel ?? AuthPasskey;
+		this.passkeys = new Passkeys({
+			knex: () => this.db.knex,
+			model: this.PasskeyModel,
+			settings: () => options.passkeys ?? options.config?.get<PasskeySettings>('auth.passkeys'),
+		});
 		this.passwordHash = options.passwordHash ?? defaultPasswordHash;
 		this.providerRegistry = resolveAuthProviders<TIdentity>(
 			options.providers ?? options.config?.get<auth.AuthProviderRegistry<TIdentity>>('auth.providers') ?? {
@@ -749,6 +771,8 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			await this.TokenModel.query(transaction).where('userId', fromId).forceDelete();
 			await this.PasswordResetTokenModel.query(transaction).where('userId', fromId).forceDelete();
 			await this.TwoFactorModel.query(transaction).where('userId', fromId).delete();
+			// Passkeys prove the same person, so they keep signing in to the account that remains.
+			await this.PasskeyModel.query(transaction).where('userId', fromId).patch({ userId: intoId });
 			await this.IdentityModel.query(transaction).where(this.IdentityModel.primaryKey, fromId).forceDelete();
 		});
 		this.#forgetRevokedUser(fromId);
@@ -1039,6 +1063,22 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		const user = await this.IdentityModel.query(this.db.knex).where(this.IdentityModel.primaryKey, sealed.userId).first() as TIdentity | null;
 		if (!user) throw new TwoFactorCodeError('This sign-in has expired. Sign in again.');
 		if (row) await this.useSecondFactor(row, code);
+		return this.createToken(user, options);
+	}
+
+	/**
+	 * Signs in with a passkey and starts a session. A passkey already checked who is holding
+	 * the device (Face ID, fingerprint or device PIN), so it counts as both factors: no
+	 * authenticator code is asked for, even when two-factor sign-in is on.
+	 *
+	 * @param input - The sealed `state` from `passkeys.signInOptions()` and the browser's answer.
+	 * @param options - Token creation options, as for password sign-in.
+	 * @throws PasskeyError when the passkey is unknown, expired, used twice or wrong.
+	 */
+	async issueTokenForPasskey(input: { state: string; response: AuthenticationResponseJSON }, options: AuthTokenOptions = {}): Promise<IssuedAuthToken<TIdentity>> {
+		const userId = await this.passkeys.verifySignIn(input);
+		const user = await this.IdentityModel.query(this.db.knex).where(this.IdentityModel.primaryKey, userId).first() as TIdentity | null;
+		if (!user) throw new PasskeyError();
 		return this.createToken(user, options);
 	}
 
