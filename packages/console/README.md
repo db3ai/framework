@@ -1,7 +1,7 @@
 # @db3.ai/console
 
 Browser screens and pieces shared by db3 apps: the console screens (Database,
-Storage, Flows, Agents), `AiPrompt`, and views.
+Storage, Flows, Agents), `AiPrompt` (the Markdown AI prompt box), and views.
 
 ## Views: open what an AI links
 
