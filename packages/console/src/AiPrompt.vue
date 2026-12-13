@@ -6,7 +6,11 @@ import type { AiPromptModels } from './aiPrompt';
 
 /**
  * The one box every db3 AI conversation is typed into: getdom's AI input with db3's rules.
- * Enter adds a line, Shift+Enter or the round button sends, and the box grows with its text.
+ * Enter adds a line, Shift+Enter or the round button sends, and the box grows
+ * with its text. People format as they type, with getdom's Markdown composer: `- ` starts a
+ * bullet, `1. ` a numbered list, `[ ] ` a tick box, `> ` a quote, and `**bold**` and `` `code` ``
+ * show as they will read. The bound text is Markdown, ready for the model and for
+ * `MarkdownView` to show the sent message.
  * Pass `models` to show the model and speed picker; leave it out for a fixed agent.
  * Bind `v-model:files` to let people attach files: drop them on the box, paste a screenshot,
  * or pick them. Images show as thumbnails and other files as a named chip, each with a × to
@@ -47,7 +51,7 @@ const draft = computed<AiInputDraft>({
 </script>
 
 <template>
-	<DomAiInput v-model="draft" :models="options" :auto-features="{ speeds: models && speedsOf(models.default) }" :resolved-model-label="models?.default" :aria-label="ariaLabel" :placeholder="placeholder" :rows="rows" :max-rows="12" :submit-on-enter="false" :disabled="disabled" :submit-disabled="!canSend" :files="Boolean(files)" :accept="accept" :submitting="busy" @submit="emit('submit')">
+	<DomAiInput v-model="draft" :models="options" :auto-features="{ speeds: models && speedsOf(models.default) }" :resolved-model-label="models?.default" :aria-label="ariaLabel" :placeholder="placeholder" :rows="rows" :max-rows="12" :submit-on-enter="false" markdown :disabled="disabled" :submit-disabled="!canSend" :files="Boolean(files)" :accept="accept" :submitting="busy" @submit="emit('submit')">
 		<template v-if="$slots.tools" #tools><slot name="tools" /></template>
 		<template v-if="$slots.actions" #actions><slot name="actions" /></template>
 	</DomAiInput>

@@ -5,8 +5,8 @@ import { serviceExampleSources as examples } from '../generated/service-examples
 /** Guide to the shared browser pieces in @db3.ai/console: file previews, the storage browser and AI views. */
 export const consoleArticle: DocArticle = {
 	id: 'console', area: 'services', group: 'Files', label: 'Files in the browser', title: 'Show files in the browser',
-	summary: 'Preview any file, add viewers for your own file types, browse storage disks and open what an AI links, with the same Vue pieces every db3 app uses.',
-	packageName: '@db3.ai/console', sourcePath: 'packages/console/README.md', examplePaths: ['packages/console/src/examples/FilePage.vue', 'packages/console/src/examples/registerAppViewers.ts', 'packages/console/src/examples/AppConfigViewer.vue', 'packages/console/src/examples/StoragePage.vue', 'packages/console/src/examples/ChatViews.vue'],
+	summary: 'Preview any file, add viewers for your own file types, browse storage disks, ask AI and open what an AI links, with the same Vue pieces every db3 app uses.',
+	packageName: '@db3.ai/console', sourcePath: 'packages/console/README.md', examplePaths: ['packages/console/src/examples/FilePage.vue', 'packages/console/src/examples/registerAppViewers.ts', 'packages/console/src/examples/AppConfigViewer.vue', 'packages/console/src/examples/StoragePage.vue', 'packages/console/src/examples/PromptBox.vue', 'packages/console/src/examples/ChatViews.vue'],
 	testPath: 'packages/console/src/tests/viewsClient.test.ts',
 	additionalTestPaths: ['packages/console/src/tests/storageBrowser.test.ts'],
 	sections: [
@@ -17,6 +17,7 @@ export const consoleArticle: DocArticle = {
 		{ id: 'diagrams', title: 'Diagrams fit, zoom and pan', paragraphs: ['Mermaid and SVG diagrams open fitted to the panel and refit when it resizes, until someone zooms or pans. People zoom with the header’s −, % and + buttons, a pinch, Ctrl/⌘ with the wheel, a double-click or the `+`, `-` and `0` keys, and pan by dragging or scrolling. The SVG is drawn in a frame with no scripts that takes no pointer events, so an SVG’s own scripts never run.'] },
 		{ id: 'storage', title: 'Browse storage disks', paragraphs: ['`StorageBrowser` shows disks as drives, then the files inside one, with uploads, new folders, renames, moves, deletes, Download and opening a file in `FilePreview`. Each disk is `{ key, name, files }`, where `files` is a `StorageFiles` you write against your own routes: `list(path)`, `change(change)`, `upload(path, file)` and `url(path, { version, download })`.', 'A disk whose `files` is null shows but can’t be opened; selecting it fills the `inspector` slot so you can say why. Other slots are `drive`, `toolbar` and `empty`. `readOnly` gives the reason files can’t be changed, `canAdd` shows a “+ Disk” tile that emits `add`. Throw from a `StorageFiles` method when your route refuses, so the browser shows the error. `useStorageBrowser` holds the same state without the UI.'], codeSampleId: 'storage' },
 		{ id: 'views', title: 'Open what an AI links', paragraphs: ['An agent links what it made in a normal sentence, such as `[the plan](view:file/01J…)`. `MarkdownView` renders the reply as plain Vue nodes (no HTML, no scripts, no remote images) and turns `view:` links into buttons that emit `open-view`. `ViewPanel` shows the open view with one header row, and a `ViewKind` (`{ kind, icon, label, component }`) says how each kind is drawn.', '`fileViewKind({ url })` shows files from your download route with versions, Download and Open in new tab. When an agent wrote a version, it carries the chat and run that wrote it: `describeVersion(version)` adds words to the version picker and `shown(file, version)` is told whenever the version on screen changes, so your app can open that chat.'], codeSampleId: 'views', links: [{ label: 'Let an agent show what it made', articleId: 'ai-views' }] },
+		{ id: 'prompt', title: 'Ask AI in one box', paragraphs: ['`AiPrompt` is the box every db3 AI chat is typed into. Enter adds a line, Shift+Enter sends. People format as they type: `- ` bullet, `[ ] ` tick box, `> ` quote. `v-model` is Markdown, so show sent messages with `MarkdownView`.'], codeSampleId: 'prompt' },
 		{ id: 'testing', title: 'Test it', paragraphs: ['The console tests run with Vitest from the framework root: `npm test --workspace @db3.ai/console`. They cover view links, version labels, viewer matching, the zoom maths and the storage browser’s workflows without a browser. The samples on this page are files in `packages/console/src/examples/`, type-checked with the package by `npm run check --workspace @db3.ai/console`.'] },
 	],
 	codeSamples: [
@@ -25,7 +26,8 @@ export const consoleArticle: DocArticle = {
 		{ id: 'viewer-component', title: 'AppConfigViewer.vue', language: 'vue', code: examples.consoleAppConfigViewer },
 		{ id: 'storage', title: 'StoragePage.vue', language: 'vue', code: examples.consoleStoragePage },
 		{ id: 'views', title: 'ChatViews.vue', language: 'vue', code: examples.consoleChatViews },
+		{ id: 'prompt', title: 'PromptBox.vue', language: 'vue', code: examples.consolePromptBox },
 	],
 	relatedIds: ['media', 'storage', 'ai-views'],
-	keywords: ['file preview viewer word excel pdf docx xlsx registerFileViewer sandbox storage browser upload download diagram mermaid zoom view link markdown console vue'],
+	keywords: ['ai prompt markdown file preview viewer word excel pdf docx xlsx registerFileViewer sandbox storage browser upload download diagram mermaid zoom view link markdown console vue'],
 };

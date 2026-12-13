@@ -5,6 +5,9 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- Console: `AiPrompt` formats Markdown as people type, using getdom's Markdown composer:
+	bullets, numbered lists, `[ ] ` tick boxes, `> ` quotes, bold and code. Its `v-model` is
+	Markdown. Show sent messages with `MarkdownView` so they read as typed.
 - App billing: a plan marked `"upfront": true` in `db3/billing.json` (off by default) has its
 	first month paid up front: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes it in one hosted checkout that saves the card and accepts promotion codes (a 100% code
 	takes no card). When paid, the plan starts with its credits at once and its price billed from

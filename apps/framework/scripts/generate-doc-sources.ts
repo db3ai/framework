@@ -106,6 +106,7 @@ const serviceExamplePaths = {
 	consoleFilePage: 'packages/console/src/examples/FilePage.vue',
 	consoleStoragePage: 'packages/console/src/examples/StoragePage.vue',
 	consoleChatViews: 'packages/console/src/examples/ChatViews.vue',
+	consolePromptBox: 'packages/console/src/examples/PromptBox.vue',
 	consoleRegisterViewers: 'packages/console/src/examples/registerAppViewers.ts',
 	consoleAppConfigViewer: 'packages/console/src/examples/AppConfigViewer.vue',
 } as const;
