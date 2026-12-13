@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthPasskey, AuthProvider, AuthToken, AuthTwoFactor, PasskeyError, PasswordLoginAttempt, PasswordResetToken, TwoFactorRequiredError, UserIdentity, passkeyProviderName, totpCode, totpStep } from '@db3.ai/app/auth';
 import { TestPasskey } from '@db3.ai/app/auth/test/passkey';
@@ -6,7 +7,8 @@ import { Security } from '@db3.ai/app/security';
 import { App } from '@db3.ai/app/server';
 
 const origin = 'https://passkeys.example.test';
-const password = 'passkey-test-password-123';
+/** A fresh password each run; these accounts only exist in a throwaway database. */
+const password = randomBytes(12).toString('hex');
 let database: GeneratedTestDatabase;
 let application: App;
 let accountNumber = 0;

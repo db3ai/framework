@@ -3,7 +3,7 @@ import { isoBase64URL, isoCBOR } from '@simplewebauthn/server/helpers';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 /** iCloud Keychain's AAGUID, so new test passkeys get a realistic default name. */
-const ICLOUD_KEYCHAIN = 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd';
+const ICLOUD_AAGUID = 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd';
 
 /**
  * A software passkey for tests: it answers the same prompts a phone or password manager would,
@@ -35,9 +35,9 @@ export class TestPasskey {
 	create(options: PublicKeyCredentialCreationOptionsJSON): RegistrationResponseJSON {
 		this.userHandle = options.user.id;
 		const jwk = this.publicKey.export({ format: 'jwk' });
-		const coseKey = new Map<number, number | Uint8Array>([[1, 2], [3, -7], [-1, 1], [-2, isoBase64URL.toBuffer(jwk.x!)], [-3, isoBase64URL.toBuffer(jwk.y!)]]);
+		const coseKey = new Map<number, number | Uint8Array>([[1, 2], [3, -7], [-1, 1], [-2, isoBase64URL.toBuffer(String(jwk.x))], [-3, isoBase64URL.toBuffer(String(jwk.y))]]);
 		const id = isoBase64URL.toBuffer(this.credentialId);
-		const aaguid = Buffer.from((this.options.aaguid ?? ICLOUD_KEYCHAIN).replace(/-/g, ''), 'hex');
+		const aaguid = Buffer.from((this.options.aaguid ?? ICLOUD_AAGUID).replace(/-/g, ''), 'hex');
 		const length = Buffer.alloc(2); length.writeUInt16BE(id.length);
 		const authData = Buffer.concat([this.authData(options.rp.id ?? new URL(this.origin).hostname, 0x40), aaguid, length, id, Buffer.from(isoCBOR.encode(coseKey))]);
 		const attestationObject = isoCBOR.encode(new Map<string, unknown>([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]) as never);

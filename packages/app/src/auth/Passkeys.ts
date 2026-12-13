@@ -108,7 +108,7 @@ export class Passkeys {
 			userDisplayName: user.name || user.email || '',
 			attestationType: 'none',
 			// The same password manager can't add a second passkey for one account here.
-			excludeCredentials: existing.map(row => ({ id: row.credentialId!, transports: row.transports ?? undefined })),
+			excludeCredentials: existing.map(row => ({ id: String(row.credentialId), transports: row.transports ?? undefined })),
 			// Discoverable, so it signs in without typing an email; verified, so it counts as two factors.
 			authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
 		});
@@ -168,7 +168,8 @@ export class Passkeys {
 		const settings = this.requireSettings();
 		const sealed = open(input.state, SIGN_IN_CONTEXT);
 		const row = await this.context.model.query(this.context.knex()).where('credentialId', String(input.response?.id ?? '')).whereNull('removedAt').first() as AuthPasskey | null;
-		if (!row) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
+		if (!row?.userId || !row.credentialId || !row.publicKey) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
+		const { userId, credentialId, publicKey } = row;
 		// The account comes from the stored credential, not the passkey's user handle: after two
 		// accounts merge, the handle still names the merged one. The signature check proves the key.
 		const { verifyAuthenticationResponse } = await webauthn();
@@ -178,7 +179,7 @@ export class Passkeys {
 			expectedOrigin: settings.origin,
 			expectedRPID: rpId(settings),
 			requireUserVerification: true,
-			credential: { id: row.credentialId!, publicKey: (await base64url()).toBuffer(row.publicKey!), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
+			credential: { id: credentialId, publicKey: (await base64url()).toBuffer(publicKey), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
 		}).catch(() => ({ verified: false as const, authenticationInfo: undefined }));
 		if (!result.verified || !result.authenticationInfo) throw new PasskeyError();
 		// Only a newer prompt wins, so a copied answer can't be replayed, even racing the real one;
@@ -190,7 +191,7 @@ export class Passkeys {
 			.andWhere(query => row.counter === null ? query.whereNull('counter') : query.where('counter', row.counter))
 			.update({ last_challenge_at: sealed.issuedAt, counter: result.authenticationInfo.newCounter, synced: result.authenticationInfo.credentialBackedUp, last_used_at: new Date() });
 		if (!updated) throw new PasskeyError('This passkey prompt was already used. Try again.');
-		return row.userId!;
+		return userId;
 	}
 
 	/** The account's passkeys, newest first. */
@@ -245,8 +246,8 @@ function open(state: string, context: { additionalAuthenticatedData: string }): 
 
 function summary(row: AuthPasskey): PasskeySummary {
 	return {
-		id: row.id!,
-		name: row.name!,
+		id: String(row.id),
+		name: String(row.name),
 		synced: Boolean(row.synced),
 		createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
 		lastUsedAt: row.lastUsedAt ? new Date(row.lastUsedAt).toISOString() : null,
