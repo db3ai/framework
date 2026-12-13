@@ -114,6 +114,33 @@ describe('passkeys', () => {
 		await expect(signIn(device)).rejects.toThrow(/not added/);
 	});
 
+	it('never lets an old prompt add back a passkey that was removed', async () => {
+		const { user } = await account();
+		const device = new TestPasskey(origin);
+		const prompt = await application.auth.passkeys.registrationOptions(user);
+		const answer = device.create(prompt.options);
+		const added = await application.auth.passkeys.register(user, { state: prompt.state, response: answer });
+		await application.auth.passkeys.remove(user, added.id);
+		await expect(application.auth.passkeys.register(user, { state: prompt.state, response: answer })).rejects.toThrow(/was removed/);
+		expect(await application.auth.passkeys.list(user)).toEqual([]);
+		expect(await application.auth.passkeys.remove(user, added.id)).toBe(false);
+		// The same password manager can make a new one.
+		expect((await application.auth.passkeys.registrationOptions(user)).options.excludeCredentials).toEqual([]);
+	});
+
+	it('refuses a racing sign-in that would move a security key\'s counter back', async () => {
+		const { user } = await account();
+		const { device, added } = await addPasskey(user, { synced: false });
+		const older = await application.auth.passkeys.signInOptions();
+		const newer = await application.auth.passkeys.signInOptions();
+		const lowAnswer = device.get(older.options);
+		const highAnswer = device.get(newer.options);
+		await application.auth.issueTokenForPasskey({ state: newer.state, response: highAnswer });
+		// The older prompt is refused by time; with the counter checked too, neither order can lower it.
+		await expect(application.auth.issueTokenForPasskey({ state: older.state, response: lowAnswer })).rejects.toBeInstanceOf(PasskeyError);
+		expect((await application.db.knex('auth_passkeys').where('id', added.id).first()).counter).toBe(2);
+	});
+
 	it('moves passkeys to the account that remains when two accounts merge', async () => {
 		const from = await account();
 		const into = await account();

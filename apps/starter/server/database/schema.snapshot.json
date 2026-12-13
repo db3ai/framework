@@ -1321,6 +1321,14 @@
 					"comment": "COSE public key, base64url."
 				},
 				{
+					"name": "removed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Removed by the person; kept so an old prompt can't add it back."
+				},
+				{
 					"name": "synced",
 					"type": "tinyint(1)",
 					"nullable": true,

@@ -98,7 +98,7 @@ export class Passkeys {
 	async registrationOptions(user: { id: string | null; email?: string | null; name?: string | null }): Promise<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>> {
 		const settings = this.requireSettings();
 		const userId = requireId(user.id);
-		const existing = await this.context.model.query(this.context.knex()).where('userId', userId).all() as AuthPasskey[];
+		const existing = await this.context.model.query(this.context.knex()).where('userId', userId).whereNull('removedAt').all() as AuthPasskey[];
 		const { generateRegistrationOptions } = await webauthn();
 		const options = await generateRegistrationOptions({
 			rpName: settings.name,
@@ -134,7 +134,9 @@ export class Passkeys {
 		}).catch(() => ({ verified: false as const }));
 		if (!result.verified) throw new PasskeyError();
 		const { credential, credentialBackedUp, aaguid } = result.registrationInfo;
-		if (await this.context.model.query(this.context.knex()).where('credentialId', credential.id).first()) throw new PasskeyError('This passkey is already added.');
+		// A removed passkey keeps its row, so replaying the prompt that made it can't add it back.
+		const known = await this.context.model.query(this.context.knex()).where('credentialId', credential.id).first() as AuthPasskey | null;
+		if (known) throw new PasskeyError(known.removedAt ? 'This passkey was removed. Make a new one to add it again.' : 'This passkey is already added.');
 		const row = new this.context.model({
 			userId,
 			credentialId: credential.id,
@@ -165,7 +167,7 @@ export class Passkeys {
 	async verifySignIn(input: { state: string; response: AuthenticationResponseJSON }): Promise<string> {
 		const settings = this.requireSettings();
 		const sealed = open(input.state, SIGN_IN_CONTEXT);
-		const row = await this.context.model.query(this.context.knex()).where('credentialId', String(input.response?.id ?? '')).first() as AuthPasskey | null;
+		const row = await this.context.model.query(this.context.knex()).where('credentialId', String(input.response?.id ?? '')).whereNull('removedAt').first() as AuthPasskey | null;
 		if (!row) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
 		// The account comes from the stored credential, not the passkey's user handle: after two
 		// accounts merge, the handle still names the merged one. The signature check proves the key.
@@ -179,10 +181,13 @@ export class Passkeys {
 			credential: { id: row.credentialId!, publicKey: (await base64url()).toBuffer(row.publicKey!), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
 		}).catch(() => ({ verified: false as const, authenticationInfo: undefined }));
 		if (!result.verified || !result.authenticationInfo) throw new PasskeyError();
-		// Only a newer prompt wins, so a copied answer can't be replayed, even racing the real one.
+		// Only a newer prompt wins, so a copied answer can't be replayed, even racing the real one;
+		// and only from the counter it was checked against, so a racing sign-in can't move it back.
 		const updated = await this.context.knex()(this.context.model.table)
 			.where('id', row.id)
+			.whereNull('removed_at')
 			.andWhere(query => query.whereNull('last_challenge_at').orWhere('last_challenge_at', '<', sealed.issuedAt))
+			.andWhere(query => row.counter === null ? query.whereNull('counter') : query.where('counter', row.counter))
 			.update({ last_challenge_at: sealed.issuedAt, counter: result.authenticationInfo.newCounter, synced: result.authenticationInfo.credentialBackedUp, last_used_at: new Date() });
 		if (!updated) throw new PasskeyError('This passkey prompt was already used. Try again.');
 		return row.userId!;
@@ -190,7 +195,7 @@ export class Passkeys {
 
 	/** The account's passkeys, newest first. */
 	async list(user: { id: string | null }): Promise<PasskeySummary[]> {
-		const rows = await this.context.model.query(this.context.knex()).where('userId', requireId(user.id)).orderBy('createdAt', 'desc').all() as AuthPasskey[];
+		const rows = await this.context.model.query(this.context.knex()).where('userId', requireId(user.id)).whereNull('removedAt').orderBy('createdAt', 'desc').all() as AuthPasskey[];
 		return rows.map(summary);
 	}
 
@@ -198,15 +203,16 @@ export class Passkeys {
 	async rename(user: { id: string | null }, passkeyId: string, name: string): Promise<boolean> {
 		const clean = name.trim().slice(0, 120);
 		if (!clean) throw new PasskeyError('Give the passkey a name.');
-		return Boolean(await this.context.knex()(this.context.model.table).where({ id: passkeyId, user_id: requireId(user.id) }).update({ name: clean }));
+		return Boolean(await this.context.knex()(this.context.model.table).where({ id: passkeyId, user_id: requireId(user.id) }).whereNull('removed_at').update({ name: clean }));
 	}
 
 	/**
 	 * Removes one of the account's passkeys; false when it isn't theirs. The password manager
-	 * still lists it until the person deletes it there, but it no longer signs in.
+	 * still lists it until the person deletes it there, but it no longer signs in. The row stays,
+	 * marked removed, so the prompt that made it can never add it back.
 	 */
 	async remove(user: { id: string | null }, passkeyId: string): Promise<boolean> {
-		return Boolean(await this.context.knex()(this.context.model.table).where({ id: passkeyId, user_id: requireId(user.id) }).delete());
+		return Boolean(await this.context.knex()(this.context.model.table).where({ id: passkeyId, user_id: requireId(user.id) }).whereNull('removed_at').update({ removed_at: new Date() }));
 	}
 
 	private requireSettings(): PasskeySettings {

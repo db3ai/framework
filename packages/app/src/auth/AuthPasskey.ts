@@ -21,6 +21,7 @@ export class AuthPasskey extends ActiveRecord {
 			synced: field.boolean({ comment: 'Backed up by its password manager, so it is on the person\'s other devices too.' }),
 			lastChallengeAt: field.integer({ column: 'last_challenge_at', unsigned: true, big: true, comment: 'Issue time (ms) of the last sign-in challenge it answered; older ones are refused.' }),
 			lastUsedAt: field.timestamp({ column: 'last_used_at' }),
+			removedAt: field.timestamp({ column: 'removed_at', comment: 'Removed by the person; kept so an old prompt can\'t add it back.' }),
 			createdAt: field.timestamp({ column: 'created_at', auto: 'create' }),
 		};
 	}
@@ -35,5 +36,6 @@ export class AuthPasskey extends ActiveRecord {
 	declare synced: boolean | null;
 	declare lastChallengeAt: number | null;
 	declare lastUsedAt: Date | null;
+	declare removedAt: Date | null;
 	declare createdAt: Date | null;
 }

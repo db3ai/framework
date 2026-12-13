@@ -9,7 +9,7 @@ export const phase = "expand";
 /** Frozen schema lineage recorded when this migration was generated. */
 export const schema = {
 	from: "49fb510a632e2417e14e7a01b7ede3f1e20a2233bfe005f212d8cc0d2ae4d1a3",
-	to: "5d58d4cd44d7f870dd0f90a90abb0dbbd10b1c13e50f6096ea6658e335ae6ba2",
+	to: "995dd2b53e87aa421a440e97828cb1b96a3cd91908c2fa4072094beb8cdf19f6",
 };
 
 /**
@@ -57,6 +57,11 @@ export async function up(knex: Knex): Promise<void> {
 			const column = table.specificType("public_key", "longtext");
 			column.notNullable();
 			column.comment("COSE public key, base64url.");
+		}
+		{
+			const column = table.specificType("removed_at", "timestamp");
+			column.nullable();
+			column.comment("Removed by the person; kept so an old prompt can't add it back.");
 		}
 		{
 			const column = table.specificType("synced", "tinyint(1)");

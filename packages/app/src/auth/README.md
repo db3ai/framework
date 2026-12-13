@@ -525,7 +525,8 @@ app key and works once within five minutes, so nothing is stored between the two
 Rate-limit the sign-in routes like password sign-in.
 
 `passkeys.list(user)`, `passkeys.rename(user, id, name)` and `passkeys.remove(user, id)` manage
-an account's passkeys and only touch the account's own. A new passkey is named after its
+an account's passkeys and only touch the account's own. A removed passkey keeps its row,
+marked `removedAt`, so replaying the prompt that made it can't add it back. A new passkey is named after its
 password manager when it's a well-known one ("iCloud Keychain"), otherwise "Passkey".
 `synced` says whether it reaches the person's other devices. `mergeUsers` moves passkeys to the
 account that remains.
