@@ -1,16 +1,11 @@
 import type { Knex } from 'knex';
-import {
-	generateAuthenticationOptions,
-	generateRegistrationOptions,
-	verifyAuthenticationResponse,
-	verifyRegistrationResponse,
-	type AuthenticationResponseJSON,
-	type AuthenticatorTransport,
-	type PublicKeyCredentialCreationOptionsJSON,
-	type PublicKeyCredentialRequestOptionsJSON,
-	type RegistrationResponseJSON,
+import type {
+	AuthenticationResponseJSON,
+	AuthenticatorTransport,
+	PublicKeyCredentialCreationOptionsJSON,
+	PublicKeyCredentialRequestOptionsJSON,
+	RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { app } from '../server/appContext';
 import { AuthPasskey } from './AuthPasskey';
 import { passkeyProviderName } from './passkeyProviders';
@@ -54,6 +49,10 @@ export class PasskeyError extends Error {
 		this.name = 'PasskeyError';
 	}
 }
+
+/** The WebAuthn library, loaded on first passkey use so apps that never use passkeys don't hold it in memory. */
+const webauthn = () => import('@simplewebauthn/server');
+const base64url = async () => (await import('@simplewebauthn/server/helpers')).isoBase64URL;
 
 /** How long a passkey prompt stays good. */
 const CEREMONY_MS = 5 * 60 * 1000;
@@ -100,6 +99,7 @@ export class Passkeys {
 		const settings = this.requireSettings();
 		const userId = requireId(user.id);
 		const existing = await this.context.model.query(this.context.knex()).where('userId', userId).all() as AuthPasskey[];
+		const { generateRegistrationOptions } = await webauthn();
 		const options = await generateRegistrationOptions({
 			rpName: settings.name,
 			rpID: rpId(settings),
@@ -124,6 +124,7 @@ export class Passkeys {
 		const userId = requireId(user.id);
 		const sealed = open(input.state, REGISTER_CONTEXT);
 		if (sealed.userId !== userId) throw new PasskeyError('This passkey prompt was for another account. Start again.');
+		const { verifyRegistrationResponse } = await webauthn();
 		const result = await verifyRegistrationResponse({
 			response: input.response,
 			expectedChallenge: sealed.challenge,
@@ -137,7 +138,7 @@ export class Passkeys {
 		const row = new this.context.model({
 			userId,
 			credentialId: credential.id,
-			publicKey: isoBase64URL.fromBuffer(credential.publicKey),
+			publicKey: (await base64url()).fromBuffer(credential.publicKey),
 			counter: credential.counter,
 			transports: credential.transports ?? [],
 			name: input.name?.trim().slice(0, 120) || passkeyProviderName(aaguid) || 'Passkey',
@@ -152,6 +153,7 @@ export class Passkeys {
 	 * this site and the person picks one.
 	 */
 	async signInOptions(): Promise<PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>> {
+		const { generateAuthenticationOptions } = await webauthn();
 		const options = await generateAuthenticationOptions({ rpID: rpId(this.requireSettings()), userVerification: 'required' });
 		return { options, state: seal({ challenge: options.challenge, issuedAt: Date.now() }, SIGN_IN_CONTEXT) };
 	}
@@ -167,13 +169,14 @@ export class Passkeys {
 		if (!row) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
 		// The account comes from the stored credential, not the passkey's user handle: after two
 		// accounts merge, the handle still names the merged one. The signature check proves the key.
+		const { verifyAuthenticationResponse } = await webauthn();
 		const result = await verifyAuthenticationResponse({
 			response: input.response,
 			expectedChallenge: sealed.challenge,
 			expectedOrigin: settings.origin,
 			expectedRPID: rpId(settings),
 			requireUserVerification: true,
-			credential: { id: row.credentialId!, publicKey: isoBase64URL.toBuffer(row.publicKey!), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
+			credential: { id: row.credentialId!, publicKey: (await base64url()).toBuffer(row.publicKey!), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
 		}).catch(() => ({ verified: false as const, authenticationInfo: undefined }));
 		if (!result.verified || !result.authenticationInfo) throw new PasskeyError();
 		// Only a newer prompt wins, so a copied answer can't be replayed, even racing the real one.
