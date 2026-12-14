@@ -159,6 +159,26 @@ describe('Coding tools', () => {
 	});
 });
 
+describe('Shell output limit', () => {
+	it('cuts output at its own limit but repeats the call\'s max_output_length, which the Responses API requires to match', async () => {
+		fetch
+			.mockResolvedValueOnce(streamResponse([{ type: 'shell_call', id: 'sh_big', call_id: 'call_big', status: 'completed', action: { commands: ['printf "x%.0s" $(seq 1 300)'], max_output_length: 21_000 } }]))
+			.mockResolvedValueOnce(streamResponse([{ type: 'shell_call', id: 'sh_plain', call_id: 'call_plain', status: 'completed', action: { commands: ['echo plain'] } }]))
+			.mockResolvedValueOnce(textStream('Done.'));
+		class SmallOutputAgent extends FolderCodingAgent {
+			protected override tools(): AgentTool[] { return codingTools(new LocalCodingWorkspace(this.context.root), { maxOutputLength: 100 }); }
+		}
+
+		await new SmallOutputAgent({ user: 'ada', scope: 'team-a', root }).run('Print a lot.');
+
+		const big = requestInput(1).find(item => item.type === 'shell_call_output') as { max_output_length?: number; output: { stdout: string }[] };
+		expect(big.max_output_length).toBe(21_000);
+		expect(big.output[0]!.stdout.length).toBeLessThan(300);
+		const plain = requestInput(2).filter(item => item.type === 'shell_call_output').at(-1)!;
+		expect(plain).not.toHaveProperty('max_output_length');
+	});
+});
+
 describe('Long commands', () => {
 	/** A model turn that calls one tool. */
 	const shellCall = (id: string, command: string) => streamResponse([{ type: 'shell_call', id: `sh_${id}`, call_id: id, status: 'completed', action: { commands: [command, 'echo after'] } }]);

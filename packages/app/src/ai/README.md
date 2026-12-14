@@ -323,6 +323,16 @@ outside the source), which reads nothing `run` could not already read.
 `readImageThroughShell(workspace, path, maxBytes)` implements it with `run` and base64,
 so a workspace needs no binary file operation; keep `maxBytes` within 3/4 of its output limit.
 
+`maxOutputLength` (20,000 characters by default) caps each command's stdout and
+stderr; a `shell` call may ask for less. When the model asks for more, output is
+still cut at your limit, but the result repeats the call's own
+`max_output_length`, because the Responses API refuses a result whose value
+differs ("max_output_length in shell_call_output … and shell_call … do not match").
+
+```ts
+codingTools(workspace, { maxOutputLength: 50_000 });
+```
+
 `view_image` lets the model look at a screenshot it took. The image is scaled to
 fit 2048px and sent as WebP in that turn only: the saved tool result is a JSON
 note with the path and size, so history and replays never carry image data. `LocalCodingWorkspace` is
