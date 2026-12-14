@@ -14,7 +14,11 @@ export interface CodingCommandOptions {
 	 * with its output so far, so the model can decide to keep waiting or stop it. Defaults to 30 seconds.
 	 */
 	checkInMs?: number;
-	/** Characters kept from each command's stdout and stderr. Defaults to 20,000. */
+	/**
+	 * Characters kept from each command's stdout and stderr. Defaults to 20,000. A `shell` call
+	 * may ask for less; when it asks for more, output is still cut here, and the result echoes the
+	 * call's own `max_output_length` because the Responses API refuses a result whose value differs.
+	 */
 	maxOutputLength?: number;
 	/** Returns the active run's signal so Stop also ends a running command. */
 	signal?: () => AbortSignal | undefined;
@@ -140,7 +144,9 @@ export class CodingCommands {
 					output.push({ stdout: boundOutput(result.stdout, limit), stderr: boundOutput(result.stderr, limit), outcome: result.timedOut ? { type: 'timeout' } : { type: 'exit', exitCode: result.exitCode } });
 					if (result.timedOut) break;
 				}
-				return { output, maxOutputLength: limit };
+				// The Responses API requires the result to repeat the call's value exactly, even when
+				// output was cut shorter; a call without one gets a result without one.
+				return { output, maxOutputLength: action.maxOutputLength };
 			},
 		};
 	}
