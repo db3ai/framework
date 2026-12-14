@@ -55,6 +55,11 @@ is ready. Database connection variables come from the host, so they are not
 listed. Dock refuses an invalid profile, or one naming a script `package.json`
 lacks, and says which field is wrong. The format lives in `shared/appProfile.ts`.
 
+Dock runs the file's processes as written: the light, one-machine setup for
+development. An `environments` block (such as `environments.production` with more
+copies, bigger sizes or a worker) is for db3 Cloud's named environments, and Dock
+leaves it alone.
+
 ### Create a new app
 
 **Add project → Create app** makes a new db3 app with `create-db3` (the

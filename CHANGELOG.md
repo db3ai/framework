@@ -5,6 +5,10 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- db3.app.json: an optional `environments` block scales named db3 Cloud environments
+	(`environments.production`: copies and sizes of processes by name, new processes such as a
+	worker, the database's size). The rest of the file stays what development and Dock run.
+	Documented in the db3-cloud skill and Dock's README; Dock ignores the block.
 - Console: `AiPrompt` formats Markdown as people type, using getdom's Markdown composer:
 	bullets, numbered lists, `[ ] ` tick boxes, `> ` quotes, bold and code. Its `v-model` is
 	Markdown. Show sent messages with `MarkdownView` so they read as typed.
