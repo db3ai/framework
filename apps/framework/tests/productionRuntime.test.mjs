@@ -23,6 +23,14 @@ test('the production runtime serves health, canonical feature documentation and 
 	assert.equal(guide.statusCode, 200);
 	assert.match(guide.body, /Create a sub app/);
 	assert.match(guide.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework\/docs\/apps">/);
+	assert.match(guide.body, /<link rel="icon"[^>]*href="\/framework\/images\/db3-icon\.svg"/);
+	assert.match(guide.body, /<a [^>]*href="https:\/\/db3\.ai\/"[^>]*aria-label="db3\.ai homepage"/);
+	assert.match(guide.body, /<use [^>]*href="\/framework\/images\/db3-wordmark\.svg#wordmark"/);
+	for (const file of ['db3-wordmark.svg', 'db3-icon.svg']) {
+		const image = await server.inject(`/framework/images/${file}`);
+		assert.equal(image.statusCode, 200, file);
+		assert.match(image.headers['content-type'] ?? '', /image\/svg\+xml/);
+	}
 	const asset = guide.body.match(/src="(\/framework\/assets\/[^" ]+\.js)"/)?.[1];
 	assert.ok(asset, 'Built HTML references the framework browser bundle.');
 	assert.equal((await server.inject(asset)).statusCode, 200);
