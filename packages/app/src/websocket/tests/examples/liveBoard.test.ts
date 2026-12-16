@@ -44,7 +44,9 @@ beforeEach(async () => {
 	bobToken = (await application.auth.createToken(bob)).token;
 	outsiderToken = (await application.auth.createToken(outsider)).token;
 	board = LiveBoard.create({ members: [alice.id, bob.id], cards: [{ id: 'card-1', title: 'Ship live board', column: 'todo' }], revision: 0, activity: null }); await board.save();
-	server = Fastify();
+	// A subscription can start a second snapshot GET just as the test ends.
+	// Close that connection during teardown so HTTP keep-alive cannot delay server.close().
+	server = Fastify({ forceCloseConnections: true });
 	registerBoardRoutes(server, application);
 	registerWebSockets(server, { app: application, origins: [origin], endpoints: { '/ws': LiveBoard.endpoint() }, publish: { path: '/internal/publish', token: secret }, shutdownTimeoutMs: 100 });
 	base = await server.listen({ host: '127.0.0.1', port: 0 });
