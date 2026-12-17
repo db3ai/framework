@@ -1,24 +1,22 @@
 <script setup lang="ts">
-/** The public db3.ai wordmark, short product signature or compact red 3. */
+/** The full db3.ai name or its product and compact db3 variants. */
 defineProps<{
 	/** Product name following the short db3 mark, such as "Cloud". */
 	product?: string;
 	/** Link target, defaulting to the canonical company homepage. */
 	href?: string;
-	/** Use the favicon alone in compact navigation, preserving the accessible name. */
+	/** Show a small db3 wordmark without the product label, retaining its accessible name. */
 	iconOnly?: boolean;
 }>();
 
 // The docs package serves these at the same public URLs in both Vite applications.
-const iconUrl = '/framework/images/db3-icon.svg';
 const wordmarkUrl = '/framework/images/db3-wordmark.svg';
 </script>
 
 <template>
 	<a :href="href ?? 'https://db3.ai/'" class="brand-mark" :aria-label="product ? `db3 ${product}` : 'db3.ai homepage'">
-		<img v-if="iconOnly" :src="iconUrl" width="28" height="28" alt="">
-		<svg v-else :viewBox="product ? '0 0 766 346' : '0 0 1144 346'" class="brand-mark__wordmark" aria-hidden="true">
-			<use :href="wordmarkUrl + (product ? '#product' : '#wordmark')" />
+		<svg :viewBox="iconOnly || product ? '0 0 766 346' : '0 0 1144 346'" class="brand-mark__wordmark" :class="{ 'brand-mark__wordmark--compact': iconOnly }" aria-hidden="true">
+			<use :href="wordmarkUrl + (iconOnly || product ? '#product' : '#wordmark')" />
 		</svg>
 		<span v-if="product && !iconOnly" class="brand-mark__product">{{ product }}</span>
 	</a>
@@ -34,6 +32,7 @@ const wordmarkUrl = '/framework/images/db3-wordmark.svg';
 }
 
 .brand-mark__wordmark { width: auto; height: clamp(1.375rem, 7vw, 1.75rem); flex: none; }
+.brand-mark__wordmark--compact { height: 1rem; }
 .brand-mark__wordmark:has(+ .brand-mark__product) { height: 1.375rem; }
 
 .brand-mark__product {
