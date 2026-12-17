@@ -27,7 +27,7 @@ export const render: SsrRenderer<DocsHydrationState> = async context => {
 	const route = parseDocumentationRoute(location);
 	const article = route.kind === 'article' ? findArticle(route.articleId) : null;
 	const notFound = route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId));
-	const application = createDocsApp(location);
+	const application = await createDocsApp(location);
 
 	applyDocumentHead(context, article, notFound ? 'not-found' : route.kind, origin, route.kind === 'learning' ? route.courseId : '');
 

@@ -1,5 +1,6 @@
 import { createSSRApp, type App as VueApplication } from 'vue';
 import App from './App.vue';
+import { parseDocumentationRoute } from './siteRoutes';
 
 /**
  * Creates an isolated hydratable documentation application for one URL.
@@ -10,6 +11,10 @@ import App from './App.vue';
  * @param initialLocation - Root-relative request URL rendered by this app.
  * @returns Vue SSR application ready for rendering or hydration.
  */
-export function createDocsApp(initialLocation: string): VueApplication {
-	return createSSRApp(App, { initialLocation });
+export async function createDocsApp(initialLocation: string): Promise<VueApplication> {
+	const initialReader = parseDocumentationRoute(initialLocation).kind === 'article'
+		? await import('./articleReader')
+		: undefined;
+
+	return createSSRApp(App, { initialLocation, initialReader });
 }

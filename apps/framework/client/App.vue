@@ -1,31 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import DocsArticle from './components/DocsArticle.vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import DocsHeader from './components/DocsHeader.vue';
-import DocsOnThisPage from './components/DocsOnThisPage.vue';
 import DocsSearch from './components/DocsSearch.vue';
-import DocsSidebar from './components/DocsSidebar.vue';
-import GlobalDocsRail from './components/GlobalDocsRail.vue';
 import LandingHeader from './components/LandingHeader.vue';
 import LandingPage from './components/LandingPage.vue';
 import LearningPage from './components/LearningPage.vue';
 import SiteHeader from './site-header/SiteHeader.vue';
-import { articleNavigation, docArticles, findArticle, navigationGroups, type DocArticle } from './docs';
+import type { DocArticle } from './docs';
 import { findLearningCourse } from './learning';
 import { documentationPageMetadata, type DocumentationPageKind } from './pageMetadata';
 import { browserDocumentationLocation, documentationPath, parseDocumentationRoute } from './siteRoutes';
 
 const props = defineProps<{
 	initialLocation: string;
+	initialReader?: typeof import('./articleReader');
 }>();
 
-const DEFAULT_ARTICLE_ID = 'queue-overview';
+const reader = shallowRef(props.initialReader);
 const initialRoute = parseDocumentationRoute(props.initialLocation);
-const routeArticle = initialRoute.kind === 'article' ? findArticle(initialRoute.articleId) : null;
-const initialArticle = routeArticle ?? findArticle(DEFAULT_ARTICLE_ID) ?? docArticles[0];
-
-const activeArticle = ref<DocArticle>(initialArticle);
-const activePackage = ref(initialArticle.packageName);
+const routeArticle = initialRoute.kind === 'article' ? reader.value?.findArticle(initialRoute.articleId) : null;
+const activeArticle = shallowRef(routeArticle);
 const landingOpen = ref(initialRoute.kind === 'landing');
 const learningCourseId = ref(initialRoute.kind === 'learning' ? initialRoute.courseId : '');
 const learningOpen = ref(initialRoute.kind === 'learning' && (!initialRoute.courseId || Boolean(findLearningCourse(initialRoute.courseId))));
@@ -33,15 +27,23 @@ const notFound = ref(initialRoute.kind === 'not-found' || (initialRoute.kind ===
 const searchOpen = ref(false);
 const navigationOpen = ref(false);
 
-const activeArea = computed(() => activeArticle.value.area);
-const groups = computed(() => navigationGroups(
-	activeArea.value,
-	activeArea.value === 'api' ? activePackage.value : undefined,
-));
-const adjacentArticles = computed(() => articleNavigation(activeArticle.value));
-const relatedArticles = computed(() => (activeArticle.value.relatedIds ?? [])
-	.map(id => findArticle(id))
-	.filter((article): article is DocArticle => Boolean(article)));
+const searchFailed = ref(false);
+const loadingGuide = ref(false);
+let navigationId = 0;
+
+/** Load search data only after the palette opens, including via its keyboard shortcut. */
+async function prepareSearch(open: boolean): Promise<void> {
+	if (!open || reader.value) return;
+
+	searchFailed.value = false;
+	try {
+		reader.value = await import('./articleReader');
+	} catch {
+		searchFailed.value = true;
+	}
+}
+
+watch(searchOpen, prepareSearch);
 
 /**
  * Makes one article current through the canonical browser history path.
@@ -58,26 +60,7 @@ function selectArticle(article: DocArticle): void {
  * @param target - Framework page path or documentation article identifier.
  */
 function navigateTo(target: string): void {
-	if (target.startsWith('/framework')) {
-		navigateToLocation(target);
-		return;
-	}
-
-	const article = findArticle(target);
-
-	if (article) selectArticle(article);
-}
-
-/**
- * Opens the first documentation entry owned by the selected package.
- *
- * @param packageName - Package selected from contextual navigation.
- */
-function selectPackage(packageName: string): void {
-	activePackage.value = packageName;
-	const article = docArticles.find(candidate => candidate.packageName === packageName);
-
-	if (article) selectArticle(article);
+	navigateToLocation(target.startsWith('/framework') ? target : documentationPath(target));
 }
 
 /**
@@ -146,7 +129,7 @@ function navigateToLocation(location: string): void {
 
 	if (current !== location) window.history.pushState(null, '', location);
 
-	syncFromLocation(location);
+	void syncFromLocation(location);
 }
 
 /**
@@ -154,7 +137,9 @@ function navigateToLocation(location: string): void {
  *
  * @param location - Absolute or relative URL to render.
  */
-function syncFromLocation(location: string): void {
+async function syncFromLocation(location: string): Promise<void> {
+	const requestId = ++navigationId;
+	loadingGuide.value = false;
 	const route = parseDocumentationRoute(location);
 
 	searchOpen.value = false;
@@ -180,14 +165,26 @@ function syncFromLocation(location: string): void {
 	}
 
 	if (route.kind === 'article') {
-		const article = findArticle(route.articleId);
+		if (!reader.value) {
+			loadingGuide.value = true;
+			try {
+				reader.value = await import('./articleReader');
+			} catch {
+				// Preserve the server-rendered destination if an old tab loses its versioned chunk.
+				if (requestId === navigationId) window.location.reload();
+				return;
+			}
+			if (requestId !== navigationId) return;
+			loadingGuide.value = false;
+		}
+
+		const article = reader.value.findArticle(route.articleId);
 
 		if (article) {
 			landingOpen.value = false;
 			learningOpen.value = false;
 			notFound.value = false;
 			activeArticle.value = article;
-			activePackage.value = article.packageName;
 			applyBrowserDocumentHead('article', article);
 
 			const canonical = documentationPath(article.id, route.sectionId);
@@ -212,7 +209,7 @@ function syncFromLocation(location: string): void {
  * Restores the browser URL after back or forward history navigation.
  */
 function syncFromBrowser(): void {
-	syncFromLocation(browserDocumentationLocation(window.location));
+	void syncFromLocation(browserDocumentationLocation(window.location));
 }
 
 /**
@@ -315,6 +312,13 @@ onBeforeUnmount(() => {
 	<div class="min-h-screen bg-canvas text-canvas-fg">
 		<a class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-canvas focus:p-4" href="#main">Skip to content</a>
 		<SiteHeader section="framework" />
+		<div
+			v-if="loadingGuide"
+			role="status"
+			class="fixed top-3 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-border bg-canvas px-4 py-2 text-sm shadow-sm"
+		>
+			Loading guide…
+		</div>
 		<template v-if="landingOpen">
 			<LandingHeader
 				@navigate="navigateTo"
@@ -349,34 +353,20 @@ onBeforeUnmount(() => {
 				@open-search="openSearch"
 			/>
 
-			<div class="docs-workspace">
-				<GlobalDocsRail :active-area="activeArea" />
-
-				<DocsSidebar
-					:active-article-id="activeArticle.id"
-					:active-package="activePackage"
-					:groups="groups"
-					:open="navigationOpen"
-					@close="closeNavigation"
-					@select-package="selectPackage"
-				/>
-
-				<main id="main" tabindex="-1" class="min-w-0 border-border xl:border-r">
-					<DocsArticle
-						:article="activeArticle"
-						:navigation="adjacentArticles"
-					/>
-				</main>
-
-				<DocsOnThisPage
-					:article="activeArticle"
-					:related-articles="relatedArticles"
-				/>
-			</div>
+			<component
+				:is="reader.Workspace"
+				v-if="reader && activeArticle"
+				:article="activeArticle"
+				:navigation-open="navigationOpen"
+				@close="closeNavigation"
+				@select="selectArticle"
+			/>
 		</template>
 
 		<DocsSearch
 			v-model:open="searchOpen"
+			:reader="reader"
+			:failed="searchFailed"
 			@select="selectArticle"
 		/>
 	</div>

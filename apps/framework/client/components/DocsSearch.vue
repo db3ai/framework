@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { DomCommandPalette } from '@getdom/studio/vue';
-import { documentationCommands, findArticle, type DocArticle, type DocumentationCommand } from '../docs';
+import { computed } from 'vue';
+import type { DocArticle, DocumentationCommand } from '../docs';
 
-defineProps<{
+const props = defineProps<{
 	open: boolean;
+	reader?: typeof import('../articleReader');
+	failed: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -11,7 +14,11 @@ const emit = defineEmits<{
 	select: [article: DocArticle];
 }>();
 
-const commands = documentationCommands();
+const commands = computed(() => props.open ? props.reader?.documentationCommands() ?? [] : []);
+const placeholder = computed(() => {
+	if (props.failed) return 'Search unavailable. Reload to try again.';
+	return props.reader ? 'Search services, guides, packages…' : 'Loading documentation…';
+});
 
 /**
  * Selection payload emitted by DOM Studio's command palette.
@@ -27,7 +34,7 @@ interface CommandSelection {
  * @param selection - DOM Studio command selection payload.
  */
 function selectCommand(selection: CommandSelection): void {
-	const article = findArticle(selection.value);
+	const article = props.reader?.findArticle(selection.value);
 
 	if (article) emit('select', article);
 }
@@ -37,7 +44,7 @@ function selectCommand(selection: CommandSelection): void {
 	<DomCommandPalette
 		:model-value="open"
 		:commands="commands"
-		placeholder="Search services, guides, packages…"
+		:placeholder="placeholder"
 		shortcut="mod+k"
 		@update:model-value="$emit('update:open', $event)"
 		@select="selectCommand"

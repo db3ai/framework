@@ -34,13 +34,37 @@ test('the production runtime serves health, canonical feature documentation and 
 	const asset = guide.body.match(/src="(\/framework\/assets\/[^" ]+\.js)"/)?.[1];
 	assert.ok(asset, 'Built HTML references the framework browser bundle.');
 	assert.equal((await server.inject(asset)).statusCode, 200);
-	const stylesheet = guide.body.match(/href="(\/framework\/assets\/[^" ]+\.css)"/)?.[1];
-	assert.ok(stylesheet, 'Built HTML links its stylesheet before client hydration.');
-	const css = await server.inject(stylesheet);
-	assert.equal(css.statusCode, 200);
-	assert.match(css.headers['content-type'] ?? '', /text\/css/);
-	assert.match(css.body, /\.docs-header\s*\{/);
-	assert.doesNotMatch(css.body, /url\(["']?data:font\//, 'Font URLs must follow the same-origin policy.');
+	const stylesheets = Array.from(guide.body.matchAll(/href="(\/framework\/assets\/[^" ]+\.css)"/g), match => match[1]);
+	assert.ok(stylesheets.length, 'Built HTML links its stylesheets before client hydration.');
+	let styles = '';
+	for (const stylesheet of stylesheets) {
+		const css = await server.inject(stylesheet);
+		assert.equal(css.statusCode, 200);
+		assert.match(css.headers['content-type'] ?? '', /text\/css/);
+		styles += css.body;
+	}
+	assert.match(styles, /\.docs-header\s*\{/);
+	assert.doesNotMatch(styles, /url\(["']?data:font\//, 'Font URLs must follow the same-origin policy.');
+	assert.match(styles, /plus-jakarta-sans-latin-ext-/, 'Extended glyphs remain available on demand.');
+	const landing = await server.inject('/framework');
+	assert.equal(landing.statusCode, 200);
+	assert.match(landing.body, /href="\/framework\/docs\/welcome"/);
+	assert.equal(landing.body.match(/as="font"/g)?.length, 1, 'Preload only the primary font.');
+	assert.match(landing.body, /plus-jakarta-sans-latin-wght-/);
+	assert.match(guide.body, /href="\/framework\/assets\/articleReader-[^"]+\.js"/, 'Direct article visits preload the reader.');
+	for (const path of ['/framework', '/framework/learn']) {
+		const page = path === '/framework' ? landing : await server.inject(path);
+		const scripts = new Set(Array.from(page.body.matchAll(/(?:src|href)="(\/framework\/assets\/[^" ]+\.js)"/g), match => match[1]));
+		assert.ok(scripts.size, path);
+		let bytes = 0;
+		for (const file of scripts) {
+			assert.doesNotMatch(file, /articleReader/, path);
+			const script = await server.inject(file);
+			assert.equal(script.statusCode, 200, file);
+			bytes += script.rawPayload.length;
+		}
+		assert.ok(bytes < 450_000, `${path} referenced ${bytes} bytes of initial JavaScript`);
+	}
 	for (const name of ['processes', 'terminals', 'servers', 'routes']) {
 		const screenshot = await server.inject(`/framework/images/dock/${name}.png`);
 		assert.equal(screenshot.statusCode, 200);

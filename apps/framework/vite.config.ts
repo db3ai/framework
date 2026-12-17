@@ -23,6 +23,25 @@ export default defineConfig({
 		assetsInlineLimit: file => file.endsWith('.woff2') ? false : undefined,
 	},
 	plugins: [
+		{
+			name: 'docs-font-preloads',
+			apply: 'build',
+			generateBundle: {
+				order: 'post',
+				/** Let CSS unicode ranges load additional font subsets only when their glyphs appear. */
+				handler(_options, bundle) {
+					const asset = bundle['.vite/ssr-manifest.json'];
+
+					if (asset?.type !== 'asset') return;
+					const manifest: Record<string, string[]> = JSON.parse(Buffer.from(asset.source).toString());
+
+					for (const [id, paths] of Object.entries(manifest)) {
+						manifest[id] = paths.filter(path => !/plus-jakarta-sans-(?:latin-ext|cyrillic-ext|vietnamese)-/.test(path));
+					}
+					asset.source = JSON.stringify(manifest);
+				},
+			},
+		},
 		tailwindcss(),
 		vue({
 			template: {
