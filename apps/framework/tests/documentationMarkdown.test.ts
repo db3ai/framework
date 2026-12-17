@@ -1,3 +1,4 @@
+import { editionReleases } from '../client/editionGuides';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -245,7 +246,7 @@ test('sitemap and robots discovery documents use canonical registry routes', () 
 	assert.match(sitemap, /<loc>https:\/\/docs\.example\.test\/framework\/docs\/welcome<\/loc>/);
 	assert.match(sitemap, /https:\/\/docs\.example\.test\/framework\/learn<\/loc>/);
 	assert.match(sitemap, /https:\/\/docs\.example\.test\/framework\/learn\/ai-features<\/loc>/);
-	assert.equal((sitemap.match(/<url>/g) ?? []).length, docArticles.length + learningCourses.length + 2);
+	assert.equal((sitemap.match(/<url>/g) ?? []).length, docArticles.length + learningCourses.length + editionReleases.reduce((count, release) => count + release.sections.length, 0) + 2);
 	assert.match(robots, /User-agent: \*/);
 	assert.match(robots, /Allow: \//);
 	assert.match(robots, /Sitemap: https:\/\/docs\.example\.test\/framework\/sitemap\.xml/);

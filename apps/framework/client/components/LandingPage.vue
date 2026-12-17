@@ -2,7 +2,8 @@
 import { ArrowRight, Bot, Braces, ServerCog, Workflow } from '@lucide/vue';
 import { markRaw } from 'vue';
 import { landingCapabilities, landingUseCases } from '../landing';
-import { documentationPath } from '../siteRoutes';
+import { documentationPath, editionPath } from '../siteRoutes';
+import { editionLinks } from '../generated/edition-links';
 import FrameworkDiagram from './FrameworkDiagram.vue';
 
 const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw(Workflow)];
@@ -23,6 +24,12 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 					<a class="landing-secondary-action" :href="documentationPath('ai')" data-docs-navigation>Explore AI</a>
 					<a class="landing-secondary-action" href="/framework/learn" data-docs-navigation>Explore courses</a>
 				</div>
+				<nav aria-label="0.1 Developer Preview guides" class="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+					<span class="text-muted-fg">0.1 Developer Preview guides</span>
+					<a v-for="edition in editionLinks" :key="edition.language"
+						:href="editionPath(edition.language, edition.version, 'getting-started')"
+						class="text-primary underline underline-offset-4">{{ edition.label }}</a>
+				</nav>
 			</div>
 
 			<FrameworkDiagram />

@@ -1,0 +1,150 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, posix } from 'node:path';
+import { marked, Renderer, type Tokens } from 'marked';
+import type { EditionRelease, EditionSection, EditionTopic } from '../client/editionGuideTypes';
+
+/** A guide snapshot committed with the documentation build. */
+interface GuideSource {
+	source: string;
+	sha256: string;
+	markdown: string;
+}
+
+/** An authored Markdown heading and its body up to the next heading at that depth. */
+interface MarkdownSection { title: string; body: string }
+
+/** Forms the same heading identifiers from equivalent prose across editions. */
+function slug(text: string): string {
+	return text.toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/** Hashes the exact UTF-8 guide source without recording a local file path. */
+function digest(text: string): string {
+	return createHash('sha256').update(text).digest('hex');
+}
+
+/** Reads headings from Markdown tokens so code samples cannot create guide sections. */
+function sections(markdown: string): MarkdownSection[] {
+	const items: MarkdownSection[] = [];
+	let current: MarkdownSection | undefined;
+	for (const token of marked.lexer(markdown)) {
+		if (token.type === 'heading' && token.depth === 2) {
+			current = { title: token.text, body: '' };
+			items.push(current);
+		} else if (current) current.body += token.raw;
+	}
+	return items;
+}
+
+/** Refuses to bundle private project references or local machine paths. */
+function publicSource(markdown: string): boolean {
+	return !/scout|\/Users\/|\.codex\//i.test(markdown);
+}
+
+/** Resolves shared contract references in native and TypeScript source paths. */
+function contractId(href: string): string | undefined {
+	return /(?:^|\/)contracts\/README\.md#([a-z0-9-]+)$/.exec(href)?.[1];
+}
+
+/** Limits emitted links to in-page headings, generated routes and public source URLs. */
+function isPublicLink(href: string): boolean {
+	return /^#[a-z0-9-]+$/.test(href) || /^\/framework\/docs\/[a-zA-Z0-9/#._%-]+$/.test(href) || /^https?:\/\/[^\s<>"']+$/.test(href);
+}
+
+/** Resolves contract links and preserves source locations as readable checkout paths. */
+function publicMarkdown(source: string, sourcePath: string, contracts: ReadonlySet<string>, contractPath: string): string {
+	return marked.lexer(source).map(block => {
+		if (block.type === 'code') return block.raw;
+		let raw = block.raw;
+		marked.walkTokens([block], token => {
+			if (token.type !== 'link') return;
+			const link = token as Tokens.Link;
+			const id = contractId(link.href);
+			if (id && contracts.has(id)) {
+				raw = raw.replace(link.raw, `[${link.text}](${contractPath}#${id})`);
+			} else if (!isPublicLink(link.href)) {
+				const path = posix.normalize(posix.join(posix.dirname(sourcePath), link.href)).replace(/^((\.\.\/)*)typescript\//, '$1');
+				raw = raw.replace(link.raw, link.text + ' (`' + path.replaceAll('`', '') + '`)');
+			}
+		});
+		return raw;
+	}).join('').trim();
+}
+
+/** Escapes source text before it is inserted into generated page HTML. */
+function escapeHtml(text: string): string {
+	return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
+}
+
+/** Produces safe static HTML and a navigable outline from the same guide text. */
+function renderGuide(markdown: string): { html: string; topics: EditionTopic[] } {
+	const topics: EditionTopic[] = [];
+	const used = new Map<string, number>();
+	const renderer = new Renderer();
+	renderer.heading = function (heading) {
+		const title = heading.text.replace(/[`*]/g, '');
+		const base = slug(title);
+		const count = used.get(base) ?? 0;
+		used.set(base, count + 1);
+		const id = count ? `${base}-${count}` : base;
+		const depth = heading.depth === 3 ? 2 : 3;
+		topics.push({ id, title, depth });
+		return `<h${depth} id="${id}">${this.parser.parseInline(heading.tokens)}</h${depth}>\n`;
+	};
+	renderer.link = function (link) {
+		const label = this.parser.parseInline(link.tokens);
+		return isPublicLink(link.href) ? `<a href="${escapeHtml(link.href)}">${label}</a>` : label;
+	};
+	renderer.html = ({ text }) => escapeHtml(text);
+	renderer.image = ({ text }) => escapeHtml(text);
+	return { html: marked.parse(markdown, { renderer, async: false }), topics };
+}
+
+/** Compiles the three complete guides and their edition-neutral contract references. */
+export async function generateEditionGuides(root: string, generated: string): Promise<void> {
+	const [registryText, typescript, snapshots, shared] = await Promise.all([
+		readFile(join(root, 'apps/framework/content/editions/sections.json'), 'utf8'),
+		readFile(join(root, 'apps/framework/content/editions/typescript.md'), 'utf8'),
+		readFile(join(root, 'apps/framework/content/editions/native.json'), 'utf8'),
+		readFile(join(root, 'apps/framework/content/editions/contracts.md'), 'utf8'),
+	]);
+	const registry = Object.values(JSON.parse(registryText) as Record<string, { label: string; description: string; guideHeadings: string[] }>);
+	const native = JSON.parse(snapshots) as { format: number; go: GuideSource; rust: GuideSource };
+	if (native.format !== 1) throw new Error('Unsupported native edition documentation snapshot.');
+	const sources = [
+		{ language: 'typescript', label: 'TypeScript', preview: false, guide: { source: 'apps/starter/README.md', markdown: typescript, sha256: digest(typescript) } },
+		{ language: 'go', label: 'Go', preview: true, guide: native.go },
+		{ language: 'rust', label: 'Rust', preview: true, guide: native.rust },
+	] as const;
+	const sharedIds = new Set(marked.lexer(shared)
+		.flatMap(token => token.type === 'heading' ? [slug(token.text)] : []));
+	const contractPath = '/framework/docs/edition-contracts-' + digest(shared).slice(0, 12) + '.md';
+	const contracts = shared.replaceAll(/\/framework\/docs\/edition-contracts-[a-f0-9]+\.md/g, contractPath);
+	const editions: EditionRelease[] = sources.map(({ language, label, preview, guide }) => {
+		if (!publicSource(guide.markdown) || digest(guide.markdown) !== guide.sha256) throw new Error(`Invalid ${label} guide snapshot.`);
+		const authored = sections(guide.markdown);
+		const titles = authored.map(section => section.title);
+		if (JSON.stringify(titles) !== JSON.stringify(registry.map(section => section.label))) throw new Error(`${label} guide sections do not match the registry.`);
+		const guideSections: EditionSection[] = authored.map((section, index) => {
+			const definition = registry[index]!;
+			const markdown = publicMarkdown(section.body, guide.source, sharedIds, contractPath);
+			const rendered = renderGuide(markdown);
+			const expected = definition.guideHeadings.map(slug);
+			if (JSON.stringify(rendered.topics.map(topic => topic.id).filter(id => expected.includes(id))) !== JSON.stringify(expected)) {
+				throw new Error(`${label} guide topics do not match ${definition.label}.`);
+			}
+			return { id: slug(section.title), title: section.title, description: definition.description, markdown, ...rendered };
+		});
+		return {
+			language, label, source: guide.source, sha256: guide.sha256, preview,
+			version: preview ? `preview-${digest(guide.sha256 + registryText + shared).slice(0, 12)}` : '0.1.0',
+			versionLabel: '0.1 Developer Preview',
+			sections: guideSections,
+		};
+	});
+	await writeFile(join(generated, 'edition-links.ts'),
+		`/** Generated edition URLs for lightweight navigation. */\nexport const editionLinks = ${JSON.stringify(editions.map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
+	await writeFile(join(generated, 'edition-guides.ts'),
+		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContractPath = ${JSON.stringify(contractPath)};\nexport const editionContractMarkdown = ${JSON.stringify(contracts)};\n`);
+}

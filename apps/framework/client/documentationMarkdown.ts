@@ -1,3 +1,5 @@
+import { editionIndexPath, editionReleases } from './editionGuides';
+import { editionPath } from './siteRoutes';
 import { articleSections, articleReferencePath } from './articleContent';
 import { docAreas, docArticles, type DocArticle, type DocCodeSample } from './docs';
 import { documentationSourceContent } from './generated/documentation-sources';
@@ -177,6 +179,11 @@ export function llmsText(options: DocumentationMarkdownOptions = {}): string {
 		].join('\n'));
 	}
 
+	blocks.push([
+		'## 0.1 Developer Preview guides',
+		...editionReleases.map(release => `- [${release.label}](${new URL(editionIndexPath(release), origin)}): versioned guides and shared contracts.`),
+	].join('\n'));
+
 	const verifiedArticles = docArticles.filter(article => article.verifiedExample || article.testPath);
 
 	blocks.push([
@@ -289,6 +296,9 @@ export function documentationSitemapXml(options: DocumentationMarkdownOptions = 
 		new URL('/framework', origin).toString(),
 		new URL(learningPath(), origin).toString(),
 		...learningCourses.map(course => new URL(learningPath(course.id), origin).toString()),
+		...editionReleases.flatMap(release => release.sections.map(section =>
+			new URL(editionPath(release.language, release.version, section.id), origin).toString(),
+		)),
 		...docArticles.map(article => articleUrl(article, origin)),
 	];
 	const entries = urls.map(url => `\t<url>\n\t\t<loc>${xmlText(url)}</loc>\n\t</url>`).join('\n');

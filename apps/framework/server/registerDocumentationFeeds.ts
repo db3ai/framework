@@ -1,3 +1,6 @@
+import { editionIndexPath, editionReleases } from '../client/editionGuides.js';
+import { editionContractMarkdown, editionContractPath } from '../client/generated/edition-guides.js';
+import { editionPath } from '../client/siteRoutes.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { docArticles } from '../client/docs.js';
 import { articleReferencePath } from '../client/articleContent.js';
@@ -49,6 +52,34 @@ export function registerDocumentationFeeds(
 	server.get('/framework/robots.txt', async (_request, reply) => {
 		return sendDocument(reply, 'text/plain; charset=utf-8', robotsDocument);
 	});
+
+	server.get(editionContractPath, async (_request, reply) =>
+		sendDocument(reply, 'text/markdown; charset=utf-8', editionContractMarkdown),
+	);
+	for (const release of editionReleases) {
+		const index = [
+			`# db3 Framework for ${release.label}`,
+			`Version: ${release.version}`,
+			...release.sections.map(section => `- [${section.title}](${new URL(editionPath(release.language, release.version, section.id) + '.md', origin)})`),
+			`- [Shared behaviour contracts](${new URL(editionContractPath, origin)})`,
+		].join('\n\n') + '\n';
+		server.get(editionIndexPath(release), async (_request, reply) =>
+			sendDocument(reply, 'text/plain; charset=utf-8', index),
+		);
+		for (const section of release.sections) {
+			const path = editionPath(release.language, release.version, section.id);
+			const canonical = new URL(path, origin).toString();
+			const body = [
+				`# ${section.title} · ${release.label}`,
+				`Version: ${release.version}\n\n[Edition guide index](${new URL(editionIndexPath(release), origin)})`,
+				section.markdown,
+			].join('\n\n') + '\n';
+			server.get(path + '.md', async (_request, reply) => {
+				reply.header('link', `<${canonical}>; rel="canonical"`);
+				return sendDocument(reply, 'text/markdown; charset=utf-8', body);
+			});
+		}
+	}
 
 	for (const article of docArticles) {
 		const encodedArticleId = encodeURIComponent(article.id);

@@ -564,3 +564,51 @@ select {
 		animation-iteration-count: 1 !important;
 	}
 }
+
+.edition-markdown {
+	@apply min-w-0 space-y-4 pt-6 leading-7 text-canvas-fg [overflow-wrap:anywhere];
+}
+
+.edition-markdown h2 {
+	@apply mt-9 scroll-mt-28 border-t border-border pt-6 text-2xl font-semibold tracking-tight;
+}
+
+.edition-markdown h3 {
+	@apply mt-6 scroll-mt-28 text-lg font-semibold;
+}
+
+.edition-markdown a {
+	@apply text-primary underline underline-offset-4;
+}
+
+.edition-markdown code {
+	@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.88em];
+}
+
+.edition-markdown pre {
+	@apply overflow-x-auto rounded-lg border border-border bg-muted p-4 text-sm leading-6;
+}
+
+.edition-markdown pre code {
+	@apply bg-transparent p-0 text-sm;
+}
+
+.edition-markdown ul {
+	@apply list-disc space-y-1 pl-6;
+}
+
+.edition-markdown ol {
+	@apply list-decimal space-y-1 pl-6;
+}
+
+.edition-markdown table {
+	@apply block max-w-full overflow-x-auto border-collapse text-sm;
+}
+
+.edition-markdown :is(th, td) {
+	@apply border border-border px-3 py-2 text-left align-top;
+}
+
+.edition-markdown blockquote {
+	@apply border-l-2 border-primary pl-4 text-muted-fg;
+}

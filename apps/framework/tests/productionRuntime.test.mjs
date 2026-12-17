@@ -58,7 +58,7 @@ test('the production runtime serves health, canonical feature documentation and 
 		assert.ok(scripts.size, path);
 		let bytes = 0;
 		for (const file of scripts) {
-			assert.doesNotMatch(file, /articleReader/, path);
+			assert.doesNotMatch(file, /articleReader|editionGuides|EditionApp/, path);
 			const script = await server.inject(file);
 			assert.equal(script.statusCode, 200, file);
 			bytes += script.rawPayload.length;
@@ -79,4 +79,38 @@ test('the production runtime serves health, canonical feature documentation and 
 	const missing = await server.inject('/framework/docs/unknown-release-check');
 	assert.equal(missing.statusCode, 404);
 	assert.equal(missing.headers['x-robots-tag'], 'noindex, nofollow');
+});
+
+
+/** Covers the canonical HTML, Markdown and discovery paths used by the exported website. */
+test('the developer preview guides retain matching sections and working links', async context => {
+	const server = await createDocsServer({ root: fileURLToPath(new URL('..', import.meta.url)), mode: 'production', logger: false, origin: 'https://db3.ai' });
+	/** Close the test-owned documentation HTTP server. */
+	context.after(() => server.close());
+	const landing = await server.inject('/framework');
+	const entries = Array.from(landing.body.matchAll(/href="(\/framework\/docs\/(?:typescript|go|rust)\/[^"]+\/getting-started)"/g), match => match[1]);
+	assert.equal(new Set(entries).size, 3);
+	const sections = ['getting-started', 'handle-requests', 'handle-data', 'realtime', 'workflows', 'cloud', 'ai', 'authentication-and-security'];
+	const sitemap = await server.inject('/framework/sitemap.xml');
+	const catalogue = await server.inject('/framework/llms.txt');
+	for (const guide of new Set(entries)) {
+		const base = guide.slice(0, guide.lastIndexOf('/') + 1);
+		const index = await server.inject(base + 'llms.txt');
+		assert.equal(index.statusCode, 200);
+		assert.ok(catalogue.body.includes(base + 'llms.txt'));
+		for (const section of sections) {
+			const path = base + section;
+			const html = await server.inject(path);
+			const md = await server.inject(path + '.md');
+			assert.equal(html.statusCode, 200, path);
+			assert.equal(md.statusCode, 200, path);
+			assert.match(md.headers['content-type'], /text\/markdown/);
+			assert.ok(html.body.includes(`rel="canonical" href="https://db3.ai${path}"`), path);
+			assert.match(html.body, /aria-label="Framework language"/);
+			assert.ok(index.body.includes(path + '.md'), path);
+			assert.ok(sitemap.body.includes(path + '</loc>'), path);
+		}
+	}
+	const missing = await server.inject('/framework/docs/go/unknown-preview/getting-started');
+	assert.equal(missing.statusCode, 404);
 });

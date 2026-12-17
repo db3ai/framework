@@ -1,9 +1,10 @@
 import { renderToString } from '@vue/server-renderer';
 import type { SsrRenderer } from '@db3.ai/app/ssr';
 import { createDocsApp } from './createDocsApp';
-import { findArticle, type DocArticle } from './docs';
-import { documentationPageMetadata, type DocumentationPageKind } from './pageMetadata';
-import { parseDocumentationRoute } from './siteRoutes';
+import { findArticle } from './docs';
+import { documentationPageMetadata, type DocumentationPageMetadata } from './pageMetadata';
+import { findEditionPage } from './editionGuides';
+import { editionPath, parseDocumentationRoute, parseEditionPath } from './siteRoutes';
 import { findLearningCourse } from './learning';
 
 /** Hydration state shared with the documentation client entry. */
@@ -25,11 +26,19 @@ export const render: SsrRenderer<DocsHydrationState> = async context => {
 	const url = requestUrl(context.request.url, origin);
 	const location = `${url.pathname}${url.search}`;
 	const route = parseDocumentationRoute(location);
+	const editionRoute = parseEditionPath(location);
+	const edition = editionRoute ? findEditionPage(editionRoute.language, editionRoute.version, editionRoute.section) : null;
 	const article = route.kind === 'article' ? findArticle(route.articleId) : null;
-	const notFound = route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId));
+	const notFound = !edition && (route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId)));
 	const application = await createDocsApp(location);
 
-	applyDocumentHead(context, article, notFound ? 'not-found' : route.kind, origin, route.kind === 'learning' ? route.courseId : '');
+	const metadata: DocumentationPageMetadata = edition ? {
+		title: `${edition.section.title} · ${edition.release.label} | db3 Framework`,
+		description: edition.section.description,
+		canonicalPath: editionPath(edition.release.language, edition.release.version, edition.section.id),
+		openGraphType: 'article',
+	} : documentationPageMetadata(notFound ? 'not-found' : route.kind, article, route.kind === 'learning' ? route.courseId : '');
+	applyDocumentHead(context, metadata, origin);
 
 	return {
 		appHtml: await renderToString(application, context),
@@ -48,19 +57,14 @@ export const render: SsrRenderer<DocsHydrationState> = async context => {
  * Populates canonical metadata for a landing, article, or not-found render.
  *
  * @param context - Request-owned SSR context collecting document metadata.
- * @param article - Resolved canonical article, when one exists.
- * @param kind - Resolved public page kind controlling search metadata.
+ * @param metadata - Metadata resolved for this route.
  * @param origin - Trusted canonical origin selected by the owning HTTP server.
- * @param courseId - Stable learning course identifier when rendering a course.
  */
 function applyDocumentHead(
 	context: Parameters<SsrRenderer<DocsHydrationState>>[0],
-	article: DocArticle | null,
-	kind: DocumentationPageKind,
+	metadata: DocumentationPageMetadata,
 	origin: string,
-	courseId = '',
 ): void {
-	const metadata = documentationPageMetadata(kind, article, courseId);
 	const canonical = metadata.canonicalPath ? canonicalUrl(metadata.canonicalPath, origin) : null;
 
 	context.head.title = metadata.title;
