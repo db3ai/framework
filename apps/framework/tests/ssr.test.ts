@@ -182,5 +182,5 @@ test('local development serves Vite assets for the explicit db3 hostname only', 
 function readableText(value: string, html = true): string {
 	if (!html) return value.replace(/\s+/g, ' ').trim();
 	const text = value.replace(/<[^>]*>/g, '');
-	return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+	return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#64;/g, '@').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }

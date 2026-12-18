@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { marked, Renderer, type Tokens } from 'marked';
+import { highlightCode } from '../client/codeHighlight';
 import type { EditionRelease, EditionSection, EditionTopic } from '../client/editionGuideTypes';
 
 /** A guide snapshot committed with the documentation build. */
@@ -96,6 +97,7 @@ function renderGuide(markdown: string): { html: string; topics: EditionTopic[] }
 		const label = this.parser.parseInline(link.tokens);
 		return isPublicLink(link.href) ? `<a href="${escapeHtml(link.href)}">${label}</a>` : label;
 	};
+	renderer.code = ({ text, lang }) => highlightCode(text.replace(/\n$/, '') + '\n', lang) + '\n';
 	renderer.html = ({ text }) => escapeHtml(text);
 	renderer.image = ({ text }) => escapeHtml(text);
 	return { html: marked.parse(markdown, { renderer, async: false }), topics };

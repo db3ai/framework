@@ -276,17 +276,47 @@ select {
 	@apply inline-flex items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 text-[11px] font-semibold text-code-fg/75 transition hover:bg-code-hover hover:text-code-fg focus-visible:ring-2 focus-visible:ring-code-fg/35 focus-visible:outline-none;
 }
 
-.docs-code-wrap .dom-code {
-	@apply max-h-[196px] overflow-y-auto rounded-none bg-transparent;
+.docs-code {
+	@apply m-0 max-w-full overflow-auto bg-code-surface px-4 py-3 font-mono text-sm leading-6 text-code-fg;
+	tab-size: 4;
 }
 
-.docs-code-wrap .dom-shiki .shiki,
-.docs-code-wrap .dom-code pre {
-	@apply max-h-[330px] bg-transparent! px-4! py-3! text-sm! leading-6!;
+.docs-code:focus-visible {
+	@apply outline-2 -outline-offset-2 outline-ring;
 }
 
-.docs-code-wrap .dom-code > span {
-	@apply hidden;
+.docs-code .hljs {
+	font: inherit;
+	color: inherit;
+}
+
+.docs-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-operator, .hljs-meta) {
+	color: var(--syntax-keyword);
+}
+
+.docs-code :is(.hljs-string, .hljs-regexp, .hljs-template-variable, .hljs-addition) {
+	color: var(--syntax-string);
+}
+
+.docs-code :is(.hljs-type, .hljs-built_in, .hljs-name, .hljs-title.class_) {
+	color: var(--syntax-type);
+}
+
+.docs-code :is(.hljs-title, .hljs-section) {
+	color: var(--syntax-title);
+}
+
+.docs-code :is(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-property, .hljs-selector-class) {
+	color: var(--syntax-property);
+}
+
+.docs-code :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
+	color: var(--syntax-literal);
+}
+
+.docs-code :is(.hljs-comment, .hljs-quote) {
+	color: var(--syntax-comment);
+	font-style: italic;
 }
 
 .docs-live-example {
@@ -297,7 +327,7 @@ select {
 	@apply mt-0 rounded-none border-0 shadow-none;
 }
 
-.docs-live-example > .docs-code-wrap .dom-code {
+.docs-code-wrap .docs-code {
 	@apply max-h-[360px];
 }
 
@@ -322,13 +352,8 @@ select {
 	@apply rounded-md border-0 bg-transparent px-2 py-1 text-[11px] font-semibold text-code-fg/75 transition hover:bg-code-hover hover:text-code-fg focus-visible:ring-2 focus-visible:ring-code-fg/35 focus-visible:outline-none;
 }
 
-.docs-example-output .dom-code,
-.docs-example-output .dom-code pre {
-	@apply max-h-[260px] rounded-none bg-transparent!;
-}
-
-.docs-example-output .dom-code > span {
-	@apply hidden;
+.docs-example-output .docs-code {
+	@apply max-h-[260px];
 }
 
 .docs-example-explanation {
@@ -581,16 +606,12 @@ select {
 	@apply text-primary underline underline-offset-4;
 }
 
-.edition-markdown code {
+.edition-markdown :not(pre) > code {
 	@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.88em];
 }
 
-.edition-markdown pre {
-	@apply overflow-x-auto rounded-lg border border-border bg-muted p-4 text-sm leading-6;
-}
-
-.edition-markdown pre code {
-	@apply bg-transparent p-0 text-sm;
+.edition-markdown .docs-code {
+	@apply my-4 rounded-lg border border-code-border;
 }
 
 .edition-markdown ul {

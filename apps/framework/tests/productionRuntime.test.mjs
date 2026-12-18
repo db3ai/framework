@@ -22,6 +22,7 @@ test('the production runtime serves health, canonical feature documentation and 
 	const guide = await server.inject('/framework/docs/apps');
 	assert.equal(guide.statusCode, 200);
 	assert.match(guide.body, /Create a sub app/);
+	assert.ok(guide.body.includes('<pre class="docs-code"') && guide.body.includes('<span class="hljs-'), 'Article syntax is visible before hydration.');
 	assert.match(guide.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework\/docs\/apps">/);
 	assert.match(guide.body, /<link rel="icon"[^>]*href="\/framework\/images\/db3-icon\.svg"/);
 	assert.match(guide.body, /<a [^>]*href="https:\/\/db3\.ai\/"[^>]*aria-label="db3\.ai homepage"/);
@@ -104,6 +105,9 @@ test('the developer preview guides retain matching sections and working links', 
 			const md = await server.inject(path + '.md');
 			assert.equal(html.statusCode, 200, path);
 			assert.equal(md.statusCode, 200, path);
+			if (md.body.includes('```')) {
+				assert.ok(html.body.includes('<pre class="docs-code"') && html.body.includes('<span class="hljs-'), path);
+			}
 			assert.match(md.headers['content-type'], /text\/markdown/);
 			assert.ok(html.body.includes(`rel="canonical" href="https://db3.ai${path}"`), path);
 			assert.match(html.body, /aria-label="Framework language"/);

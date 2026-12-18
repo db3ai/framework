@@ -16,7 +16,7 @@ function isDomStudioCustomElement(tag: string): boolean {
 	return tag.startsWith('dom-');
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
 	base: '/framework/',
 	build: {
 		/** Keeps the header font on the same origin under the documentation content security policy. */
@@ -58,7 +58,8 @@ export default defineConfig({
 		},
 	},
 	ssr: {
-		noExternal: ['@getdom/studio', '@db3.ai/app'],
+		// Use Node interop for the CommonJS core in dev and bundle it into the isolated production reader.
+		noExternal: ['@getdom/studio', '@db3.ai/app', ...(command === 'build' ? ['highlight.js'] : [])],
 	},
 	server: {
 		port: 8300,
@@ -68,4 +69,4 @@ export default defineConfig({
 			allow: [repoRoot],
 		},
 	},
-});
+}));

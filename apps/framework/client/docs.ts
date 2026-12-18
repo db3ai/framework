@@ -64,7 +64,7 @@ export interface DocGuideStep {
 }
 
 /**
- * One source sample rendered by the shared DOM Studio code viewer.
+ * One source sample rendered by the documentation code highlighter.
  */
 export interface DocCodeSample {
 	id: string;

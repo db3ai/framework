@@ -55,7 +55,7 @@ test('the app uses Tailwind v4 with DOM Studio semantic themes and components', 
 	assert.match(siteHeaderSource, /DomIconButton/);
 	assert.match(siteHeaderSource, /useTheme/);
 	assert.match(articleSource, /DocsCodeExample/);
-	assert.match(codeExampleSource, /DomCodeBlock/);
+	assert.match(docsStyles, /\.docs-code .*\.hljs-keyword/);
 	assert.match(codeExampleSource, /Tested output/);
 	assert.match(landingHeaderSource, /DomDropdown/);
 	assert.match(landingPageSource, /The TypeScript framework for apps with AI\./);
