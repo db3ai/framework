@@ -43,7 +43,7 @@ function guidePath(section: string, topic = ''): string {
 				</div>
 				<h1>{{ page.section.title }}</h1>
 				<p>{{ page.section.description }}</p>
-				<p v-if="page.section.id === 'getting-started'" class="mt-4 text-sm">
+				<p v-if="page.section.id === 'getting-started' && release.language === 'typescript'" class="mt-4 text-sm">
 					The installation examples use the 0.1 preview kit or its source checkout.
 				</p>
 				<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">

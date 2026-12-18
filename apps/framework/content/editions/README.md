@@ -1,8 +1,9 @@
 # 0.1 Developer Preview guides
 
-These snapshots describe the editions tested together in the 0.1 local
-preview. The source revisions are `fe50903d` for TypeScript, `bbd4ae96` for Go
-and `7f068d45` for Rust. The guide compiler checks the source digests and the
+The Go and Rust snapshots use the published v0.1.0 guides from
+[Go](https://github.com/db3ai/framework-go/blob/1b9dd8a6189c3fe05b63815be6faa661fd058dcb/README.md)
+and [Rust](https://github.com/db3ai/framework-rust/blob/b481d6d7d1239448cd30026a0d172c5f09b339c8/docs/EDITION.md).
+TypeScript remains at the local preview revision `fe50903d`. The guide compiler checks the source digests and the
 order of shared sections and topics. The website publishes the same guides in
 HTML and Markdown.
 

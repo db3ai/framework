@@ -138,7 +138,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		});
 		return {
 			language, label, source: guide.source, sha256: guide.sha256, preview,
-			version: preview ? `preview-${digest(guide.sha256 + registryText + shared).slice(0, 12)}` : '0.1.0',
+			version: '0.1.0',
 			versionLabel: '0.1 Developer Preview',
 			sections: guideSections,
 		};
