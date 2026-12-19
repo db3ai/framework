@@ -1,15 +1,52 @@
 @reference "./dom-studio.css";
 
+/*
+ * One page column for the site header, the framework bar and every landing
+ * section, so their left edges line up. The values match SiteHeader.vue.
+ */
+.landing-header,
+.landing-page,
+.learning-page {
+	--landing-column: 1320px;
+	--landing-gutter: 1.5rem;
+}
+
+@media (max-width: 26rem) {
+	.landing-header,
+	.landing-page,
+	.learning-page {
+		--landing-gutter: 1rem;
+	}
+}
+
+@media (min-width: 64rem) {
+	.landing-header,
+	.landing-page,
+	.learning-page {
+		--landing-gutter: 3rem;
+	}
+}
+
+.landing-header-row,
+.landing-hero,
+.landing-capabilities,
+.landing-use-cases,
+.learning-shell {
+	margin-inline: auto;
+	max-width: var(--landing-column);
+	padding-inline: var(--landing-gutter);
+}
+
 .landing-header {
 	@apply sticky top-0 z-30 border-y border-border bg-canvas/95 text-canvas-fg backdrop-blur-xl;
 }
 
 .landing-header-row {
-	@apply mx-auto flex h-[61px] max-w-[1320px] items-center justify-between gap-3 px-6 lg:px-12;
+	@apply flex h-[61px] items-center justify-between gap-3;
 }
 
 .landing-navigation {
-	@apply flex items-center gap-1;
+	@apply -ml-3 flex items-center gap-1;
 }
 
 .landing-navigation-trigger,
@@ -64,11 +101,11 @@
 }
 
 .landing-hero {
-	@apply mx-auto grid min-h-[584px] max-w-[1536px] grid-cols-[minmax(460px,0.84fr)_minmax(650px,1.16fr)] items-center gap-8 px-8 py-12;
+	@apply grid min-h-[584px] grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-8 py-12;
 }
 
 .landing-hero-copy {
-	@apply max-w-[610px] self-start pt-10 pl-5;
+	@apply max-w-[610px] self-start pt-10;
 }
 
 .landing-eyebrow,
@@ -169,11 +206,15 @@
 }
 
 .landing-capabilities {
-	@apply mx-auto grid max-w-[1536px] grid-cols-[340px_minmax(0,1fr)] border-y border-border px-8;
+	@apply grid grid-cols-[340px_minmax(0,1fr)];
 }
 
 .landing-capabilities-intro {
-	@apply border-r border-border px-5 py-9;
+	@apply border-y border-r border-border py-9 pr-5;
+}
+
+.landing-capability-list {
+	@apply border-y border-border;
 }
 
 .landing-capabilities-intro h2 {
@@ -197,7 +238,7 @@
 }
 
 .landing-use-cases {
-	@apply mx-auto max-w-[1536px] px-12 py-24;
+	@apply py-24;
 }
 
 .landing-use-cases-header {
@@ -235,7 +276,8 @@
 }
 
 .landing-final-cta {
-	@apply mx-auto mb-16 max-w-[1472px] rounded-2xl border border-border bg-muted px-12 py-16;
+	@apply mb-16 rounded-2xl border border-border bg-muted px-12 py-16;
+	margin-inline: max(var(--landing-gutter), calc((100% - var(--landing-column)) / 2 + var(--landing-gutter)));
 }
 
 @media (max-width: 1279px) {
@@ -248,11 +290,7 @@
 	}
 
 	.landing-hero {
-		@apply grid-cols-[minmax(380px,0.82fr)_minmax(560px,1.18fr)] px-5;
-	}
-
-	.landing-hero-copy {
-		@apply pl-0;
+		@apply grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)];
 	}
 
 	.landing-hero h1 {
@@ -260,7 +298,7 @@
 	}
 
 	.landing-capabilities {
-		@apply grid-cols-[290px_minmax(0,1fr)] px-5;
+		@apply grid-cols-[290px_minmax(0,1fr)];
 	}
 
 	.landing-capability-row {
@@ -282,19 +320,11 @@
 	}
 
 	.landing-hero {
-		@apply grid-cols-1 gap-4 px-6 pt-16 pb-10;
+		@apply grid-cols-1 gap-4 pt-16 pb-10;
 	}
 
 	.landing-hero-copy {
-		@apply mx-auto max-w-3xl self-center pt-0 text-center;
-	}
-
-	.landing-hero-summary {
-		@apply mx-auto;
-	}
-
-	.landing-hero-actions {
-		@apply justify-center;
+		@apply max-w-3xl self-center pt-0;
 	}
 
 	.framework-diagram {
@@ -302,15 +332,19 @@
 	}
 
 	.landing-capabilities {
-		@apply grid-cols-1 px-6;
+		@apply grid-cols-1;
 	}
 
 	.landing-capabilities-intro {
-		@apply border-r-0 border-b border-border px-0;
+		@apply border-r-0 border-b-0 pr-0;
 	}
 
 	.landing-capabilities-intro h2 {
 		@apply max-w-lg;
+	}
+
+	.landing-capability-row {
+		@apply px-0;
 	}
 
 	.landing-use-case-grid {
@@ -327,10 +361,6 @@
 }
 
 @media (max-width: 639px) {
-	.landing-header-row {
-		@apply px-4;
-	}
-
 	.landing-github-link span {
 		@apply hidden;
 	}
@@ -344,7 +374,7 @@
 	}
 
 	.landing-hero {
-		@apply min-h-0 px-4 pt-12 pb-8;
+		@apply min-h-0 pt-12 pb-8;
 	}
 
 	.landing-hero h1 {
@@ -394,10 +424,6 @@
 		@apply flex min-h-16 cursor-pointer items-center gap-2 rounded-lg border border-border bg-canvas px-3 py-2 text-left text-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none;
 	}
 
-	.landing-capabilities {
-		@apply px-4;
-	}
-
 	.landing-capabilities-intro {
 		@apply py-8;
 	}
@@ -415,7 +441,7 @@
 	}
 
 	.landing-use-cases {
-		@apply px-4 py-16;
+		@apply py-16;
 	}
 
 	.landing-use-cases-header h2,
@@ -440,6 +466,6 @@
 	}
 
 	.landing-final-cta {
-		@apply mx-4 mb-8 px-6 py-10;
+		@apply mb-8 px-6 py-10;
 	}
 }
