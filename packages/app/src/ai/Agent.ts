@@ -174,10 +174,17 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected readonly serviceTier: AIServiceTier = 'default';
 	private currentInput: AgentRunInputPayload | null = null;
 	#recorder: AgentStreamRecorder | undefined;
-	/** Text the model wrote since the turn's last saved message; saved as an update when a tool starts. */
+	/** Text of the response the stream consumer is reading now. */
 	#updateText = '';
+	/** Each read response's text by model call number, until a tool start of that response saves it as an update. */
+	#responseTexts = new Map<number, string>();
 	/** When the person last heard from the running turn, for `progressUpdateSeconds`. */
 	#spokeAt = 0;
+	/** Model calls this attempt has started, and how many of their responses the stream consumer has finished reading. */
+	#modelCalls = 0;
+	#readResponses = 0;
+	/** Tool starts waiting for the consumer to read their response; released on each response and when the attempt ends. */
+	#readWaiters: Array<() => void> = [];
 	/** Files attached in the conversation, which `read_attached_rows` may read; null when the run started without any, so it has no such tool. */
 	#attachedFiles: Set<string> | null = null;
 
@@ -1299,9 +1306,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			let providerStarted = false;
 			let toolEvents: AgentToolEvents | undefined;
 			const responsePricing: Array<{ model?: string; serviceTier: string | null }> = [];
-			/** Model calls this attempt has made; the SDK counts turns per run the same way. */
-			let modelCalls = 0;
+			// Model calls are counted per attempt; the SDK counts turns per run the same way.
+			this.#modelCalls = 0;
+			this.#readResponses = 0;
 			this.#updateText = '';
+			this.#responseTexts.clear();
 
 			try {
 				attemptState = await this.startTrackedAttempt(state, attempt, attemptStartMs, prepared.serviceTier);
@@ -1352,7 +1361,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 							const raw = outer?.type === 'model' ? recordValue(outer.event) : outer;
 							const item = recordValue(raw?.item);
 							if (!hostedToolNameFromRawItem(item)) return null;
-							if (raw?.type === 'response.output_item.added') return { phase: 'calling', item: { rawItem: item } };
+							// Read by the stream consumer mid-response, after the text before it.
+							if (raw?.type === 'response.output_item.added') return { phase: 'calling', item: { rawItem: item, streamed: true } };
 							if (raw?.type === 'response.output_item.done') return { phase: 'output', item: { rawItem: item } };
 							return null;
 						}, output: item => this.toolOutputEvent(executionState, item) }, emit);
@@ -1364,7 +1374,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						// The last turn already asked for a report; this covers a model that called a tool anyway.
 						errorHandlers: { maxTurns: () => ({ finalOutput: turnLimitReport(this.maxTurns!), includeInHistory: true }) },
 						reasoningItemIdPolicy: 'preserve',
-						callModelInputFilter: async ({ modelData }) => this.pacedModelInput(this.#recorder ? await this.steeredModelInput(executionState, modelData, steered) : modelData, ++modelCalls),
+						// The SDK runs ahead of this stream consumer; waiting here for the previous response to be
+						// read keeps steering, updates and tools saved in the order they happened.
+						callModelInputFilter: async ({ modelData }) => (await this.untilResponseRead(this.#modelCalls), this.pacedModelInput(this.#recorder ? await this.steeredModelInput(executionState, modelData, steered) : modelData, ++this.#modelCalls)),
 					});
 
 					activeUsage = stream.runContext.usage;
@@ -1381,6 +1393,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						}
 						if (event.type === 'raw_model_stream_event' && event.data.type === 'response_done') {
 							completedModelTurn = true;
+							this.#readResponses += 1;
+							this.#responseTexts.set(this.#readResponses, this.#updateText);
+							this.#updateText = '';
+							for (const release of this.#readWaiters.splice(0)) release();
 							const compacted = event.data.response.output.some(item => item.type === 'compaction');
 							await this.#recorder?.contextUsage({ model: attempt.model, windowTokens: this.contextWindowTokens(attempt.model), inputTokens: compacted ? null : event.data.response.usage.inputTokens, status: compacted ? 'compacted' : 'measured' }, compacted);
 							const providerData = recordValue(event.data.response.providerData);
@@ -1511,6 +1527,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 				throw error;
 			} finally {
+				this.#readResponses = Number.POSITIVE_INFINITY;
+				for (const release of this.#readWaiters.splice(0)) release();
 				await toolEvents?.close();
 				await app().ai.releaseRateLimit(rateLimitLease);
 			}
@@ -2034,7 +2052,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const toolDefinition = this.toolDefinition(state, toolName);
 
 		rememberToolArguments(state, callId, argumentsValue);
-		await this.saveProgressUpdate(state);
+		await this.saveProgressUpdate(state, (item as { streamed?: boolean }).streamed === true);
 
 		if (hostedToolCompleted(rawItem)) {
 			return await this.toolOutputEvent(state, item);
@@ -2247,10 +2265,23 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * where it was said, between the tools around it, and is still there after a reload.
 	 *
 	 * @param state - Active run persistence state.
+	 * @param streamed - Whether the stream consumer itself read this tool call.
 	 */
-	private async saveProgressUpdate(state: agent.AgentPersistenceState): Promise<void> {
-		const content = this.#updateText.trim();
-		this.#updateText = '';
+	private async saveProgressUpdate(state: agent.AgentPersistenceState, streamed: boolean): Promise<void> {
+		// The SDK starts a tool once the model's response is complete, which can be before this
+		// stream consumer has read the response; wait for that, then take that response's text.
+		// The consumer reads a response's end before its tool items, so this cannot deadlock.
+		// A hosted tool the consumer itself read mid-response follows the text read so far.
+		let content: string;
+		if (streamed) {
+			content = this.#updateText.trim();
+			this.#updateText = '';
+		} else {
+			const response = this.#modelCalls;
+			await this.untilResponseRead(response);
+			content = (this.#responseTexts.get(response) ?? '').trim();
+			this.#responseTexts.delete(response);
+		}
 		if (!content) return;
 		await this.saveMessage(state, {
 			role: AI_MESSAGE_ROLE.assistant,
@@ -2258,6 +2289,15 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			contentJson: { type: 'assistant_text', citations: [] },
 			metadata: { eventType: 'assistant_update', traceId: state.traceId },
 		});
+	}
+
+	/**
+	 * Resolves once the stream consumer has read the given model call's response (or the attempt ended).
+	 *
+	 * @param response - Model call number in this attempt, from 1; 0 resolves at once.
+	 */
+	private async untilResponseRead(response: number): Promise<void> {
+		while (this.#readResponses < response) await new Promise<void>(resolve => this.#readWaiters.push(resolve));
 	}
 
 	/**
