@@ -40,8 +40,8 @@ test('learning catalogue and course URLs have distinct public routes', () => {
 });
 
 test('unsupported and incomplete paths resolve to the rendered not-found boundary', () => {
-	assert.equal(parseDocumentationRoute('/framework/docs').kind, 'not-found');
-	assert.equal(parseDocumentationRoute('/framework/docs/').kind, 'not-found');
+	assert.equal(parseDocumentationRoute('/framework/docs').articleId, 'welcome');
+	assert.equal(parseDocumentationRoute('/framework/docs/').articleId, 'welcome');
 	assert.equal(parseDocumentationRoute('/framework/docs/queue/worker').kind, 'not-found');
 	assert.equal(parseDocumentationRoute('/api/private').kind, 'not-found');
 });

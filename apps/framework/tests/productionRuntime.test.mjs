@@ -118,3 +118,26 @@ test('the developer preview guides retain matching sections and working links', 
 	const missing = await server.inject('/framework/docs/go/unknown-preview/getting-started');
 	assert.equal(missing.statusCode, 404);
 });
+
+test('service pages, release navigation and agent feeds stay on the selected version', async context => {
+	const server = await createDocsServer({ root: fileURLToPath(new URL('..', import.meta.url)), mode: 'production', logger: false, origin: 'https://db3.ai' });
+	context.after(() => server.close());
+	const home = await server.inject('/framework/docs');
+	assert.equal(home.statusCode, 200);
+	assert.match(home.body, /Follow a request through the app/);
+	for (const edition of ['go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
+		const base = '/framework/docs/' + edition + '/';
+		const page = await server.inject(base + 'app');
+		const md = await server.inject(base + 'app.md');
+		const index = await server.inject(base + 'llms.txt');
+		assert.equal(page.statusCode, 200);
+		assert.ok(page.body.includes('rel="canonical" href="https://db3.ai' + base + 'app"'));
+		assert.ok(page.body.includes('aria-label="Framework language"'));
+		assert.ok(page.body.includes(base + 'guide-api'));
+		assert.ok(md.body.includes(base + 'guide-api.md'));
+		assert.ok(index.body.includes(base + 'app.md'));
+	}
+	for (const path of ['typescript/v0.1.1/dock', 'typescript/v0.1.0/dock.md', 'typescript/v9.0.0/app', 'go/0.1.0/missing']) {
+		assert.equal((await server.inject('/framework/docs/' + path)).statusCode, 404, path);
+	}
+});

@@ -1,4 +1,5 @@
 import { createSSRApp, type App as VueApplication } from 'vue';
+import { versions } from './generated/guide-index';
 import App from './App.vue';
 import { parseDocumentationRoute, parseEditionPath } from './siteRoutes';
 
@@ -13,6 +14,13 @@ import { parseDocumentationRoute, parseEditionPath } from './siteRoutes';
  */
 export async function createDocsApp(initialLocation: string): Promise<VueApplication> {
 	const edition = parseEditionPath(initialLocation);
+	if (edition?.language === 'typescript' && versions.some(tag => tag.version === edition.version && tag.ids.includes(edition.section))) {
+		const [{ default: TaggedApp }, { default: archive }] = await Promise.all([
+			import('./components/TaggedApp.vue'),
+			import(`../content/editions/typescript-${edition.version.slice(1)}.json`, { with: { type: 'json' } }),
+		]);
+		return createSSRApp(TaggedApp, { id: edition.section, version: edition.version, articles: archive.articles });
+	}
 	if (edition) {
 		const { findEditionPage } = await import('./editionGuides');
 		const page = findEditionPage(edition.language, edition.version, edition.section);

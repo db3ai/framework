@@ -27,6 +27,8 @@ export function parseDocumentationRoute(value: string): DocumentationRoute {
 	const pathname = normalizePathname(url.pathname);
 	const sectionId = decodeSegment(url.hash.replace(/^#/, ''));
 
+	if (pathname === '/framework/docs') return { kind: 'article', pathname, articleId: 'welcome', sectionId };
+
 	if (pathname === LANDING_PATH) {
 		return {
 			kind: 'landing',

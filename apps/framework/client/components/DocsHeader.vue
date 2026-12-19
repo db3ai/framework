@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { Code2, Menu, Search } from '@lucide/vue';
-import { frameworkPackageMetadata } from '../generated/framework-metadata';
 
 defineEmits<{
 	openNavigation: [];
 	openSearch: [];
 }>();
-
-const versionLabel = `v${frameworkPackageMetadata.version}`;
 </script>
 
 <template>
@@ -22,9 +19,7 @@ const versionLabel = `v${frameworkPackageMetadata.version}`;
 				<Menu :size="18" aria-hidden="true" />
 			</button>
 			<div class="hidden sm:block">
-				<span class="docs-select inline-flex min-w-24 items-center" aria-label="Framework package version">
-					{{ versionLabel }}
-				</span>
+				<a class="docs-header-link" href="/framework/docs" data-docs-navigation>Start here</a>
 			</div>
 		</div>
 

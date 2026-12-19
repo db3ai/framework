@@ -1,6 +1,7 @@
 import { renderToString } from '@vue/server-renderer';
 import type { SsrRenderer } from '@db3.ai/app/ssr';
 import { createDocsApp } from './createDocsApp';
+import { archives } from './tagged';
 import { findArticle } from './docs';
 import { documentationPageMetadata, type DocumentationPageMetadata } from './pageMetadata';
 import { findEditionPage } from './editionGuides';
@@ -29,10 +30,16 @@ export const render: SsrRenderer<DocsHydrationState> = async context => {
 	const editionRoute = parseEditionPath(location);
 	const edition = editionRoute ? findEditionPage(editionRoute.language, editionRoute.version, editionRoute.section) : null;
 	const article = route.kind === 'article' ? findArticle(route.articleId) : null;
-	const notFound = !edition && (route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId)));
+	const tagged = editionRoute?.language === 'typescript'
+		? archives.find(tag => tag.version === editionRoute.version)?.articles.find(item => item.id === editionRoute.section) : undefined;
+	const notFound = !tagged && !edition && (route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId)));
 	const application = await createDocsApp(location);
 
-	const metadata: DocumentationPageMetadata = edition ? {
+	const metadata: DocumentationPageMetadata = tagged && editionRoute ? {
+		...documentationPageMetadata('article', tagged),
+		title: tagged.title + ' · TypeScript ' + editionRoute.version + ' | db3 Framework',
+		canonicalPath: editionPath('typescript', editionRoute.version, tagged.id),
+	} : edition ? {
 		title: `${edition.section.title} · ${edition.release.label} | db3 Framework`,
 		description: edition.section.description,
 		canonicalPath: editionPath(edition.release.language, edition.release.version, edition.section.id),

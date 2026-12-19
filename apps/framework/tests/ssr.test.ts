@@ -41,11 +41,11 @@ test('the docs server renders canonical, hydratable pages and a noindex 404', as
 	assert.equal(landing.statusCode, 200);
 	assert.match(landing.body, /<title>db3\.ai Framework Documentation<\/title>/);
 	assert.match(landing.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
-	assert.match(landing.body, /The TypeScript framework for apps with AI\./);
+	assert.match(landing.body, /One framework for TypeScript, Go and Rust\./);
 	assert.doesNotMatch(landing.body, /Put AI to work/);
 	assert.equal(framework.statusCode, 200);
 	assert.match(framework.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
-	assert.match(framework.body, /The TypeScript framework for apps with AI\./);
+	assert.match(framework.body, /One framework for TypeScript, Go and Rust\./);
 	assert.match(landing.body, /id="platform-ssr-state" type="application\/json">\{"location":"\/framework"\}<\/script>/);
 	assert.match(landing.body, /<link rel="stylesheet" href="\/framework\/client\/site\.css">/);
 	assert.match(landing.body, /src="\/framework\/client\/entry-client\.ts"/);

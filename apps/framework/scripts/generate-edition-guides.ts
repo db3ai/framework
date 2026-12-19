@@ -1,7 +1,10 @@
+import { archives } from '../client/tagged';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { marked, Renderer, type Tokens } from 'marked';
+import { docArticles } from '../client/docs';
+import { guideSubjects } from '../client/guideMap';
 import { highlightCode } from '../client/codeHighlight';
 import type { EditionRelease, EditionSection, EditionTopic } from '../client/editionGuideTypes';
 
@@ -145,6 +148,23 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 			sections: guideSections,
 		};
 	});
+	const versions = archives.map(({ version, articles, sha256, commit }) => {
+		if (!/^v\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{40}$/.test(commit) || digest(JSON.stringify(articles)) !== sha256) {
+			throw new Error('Invalid TypeScript release snapshot ' + version);
+		}
+		return { version, ids: articles.map(article => article.id) };
+	});
+	const index = Object.fromEntries(docArticles.map(({ id, label }) => {
+		const subjects = guideSubjects(id);
+		for (const edition of editions) {
+			const available = new Set(edition.sections.flatMap(section => [section.id, ...section.topics.map(topic => topic.id)]));
+			if (!subjects.length || subjects.some(subject => !available.has(subject))) throw new Error('Missing ' + edition.label + ' mapping for ' + id);
+		}
+		return [id, label];
+	}));
+	await writeFile(join(generated, 'guide-index.ts'),
+		'/** Generated navigation without the article bodies. */\nexport const guideIndex: Record<string, string> = ' + JSON.stringify(index, null, '\t')
+		+ ';\nexport const versions: { version: string; ids: string[] }[] = ' + JSON.stringify(versions, null, '\t') + ';\n');
 	await writeFile(join(generated, 'edition-links.ts'),
 		`/** Generated edition URLs for lightweight navigation. */\nexport const editionLinks = ${JSON.stringify(editions.map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
 	await writeFile(join(generated, 'edition-guides.ts'),

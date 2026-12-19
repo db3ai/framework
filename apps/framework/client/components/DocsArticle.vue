@@ -2,8 +2,11 @@
 import { ArrowLeft, ArrowRight } from '@lucide/vue';
 import { computed } from 'vue';
 import { articleSections, articleReferencePath } from '../articleContent';
-import { docAreas, type DocArticle, type DocArticleNavigation, type DocCodeSample } from '../docs';
-import { documentationPath } from '../siteRoutes';
+import { docAreas } from '../docAreas';
+import type { DocArticle, DocArticleNavigation, DocCodeSample } from '../docs';
+import { guidePath } from '../guideNavigation';
+import GuideSwitcher from './GuideSwitcher.vue';
+import GuideMap from './GuideMap.vue';
 import DocsCodeExample from './DocsCodeExample.vue';
 import DocsInlineText from './DocsInlineText.vue';
 import DocsSectionLinks from './DocsSectionLinks.vue';
@@ -12,8 +15,14 @@ import VerifiedExample from './VerifiedExample.vue';
 
 const props = defineProps<{
 	article: DocArticle;
+	version?: string;
 	navigation: DocArticleNavigation;
 }>();
+
+/** Preserve the selected release in article links and downloads. */
+function documentationPath(id: string, topic = ''): string {
+	return guidePath('typescript', props.version ?? 'main', id, topic);
+}
 
 const areaLabel = computed(() => docAreas.find(area => area.id === props.article.area)?.label ?? 'Docs');
 
@@ -32,6 +41,7 @@ function findCodeSample(id?: string): DocCodeSample | null {
 
 <template>
 	<article class="docs-article">
+		<GuideSwitcher :id="article.id" :source-path="article.sourcePath" language="typescript" :version="version ?? 'main'" />
 		<nav class="docs-breadcrumb" aria-label="Breadcrumb">
 			<span>{{ areaLabel }}</span>
 			<span aria-hidden="true">/</span>
@@ -45,9 +55,11 @@ function findCodeSample(id?: string): DocCodeSample | null {
 			<p><DocsInlineText :text="article.summary" /></p>
 		</header>
 
+		<GuideMap v-if="['app', 'welcome'].includes(article.id)" language="typescript" :version="version ?? 'main'" />
+		<a v-if="version" class="hidden text-primary underline xl:inline-block" :href="documentationPath(article.id) + '.md'">Read as Markdown</a>
 		<details class="mb-8 border-y border-border py-4 min-[1280px]:hidden" data-compact-contents>
 			<summary class="cursor-pointer text-sm font-semibold text-canvas-fg">On this page</summary>
-			<DocsSectionLinks :article="article" />
+			<DocsSectionLinks :article="article" :version="version" />
 			<a class="mt-4 block text-sm text-primary underline underline-offset-4" :href="`${documentationPath(article.id)}.md`" target="_blank" rel="noreferrer">Read as Markdown</a>
 		</details>
 
@@ -86,7 +98,7 @@ function findCodeSample(id?: string): DocCodeSample | null {
 			</section>
 		</div>
 
-		<p v-if="articleReferencePath(article)" class="my-8 text-sm text-muted-fg">
+		<p v-if="!version && articleReferencePath(article)" class="my-8 text-sm text-muted-fg">
 			<a :href="articleReferencePath(article)" class="text-primary underline underline-offset-4">Service reference (Markdown)</a>
 			 contains additional package details and examples.
 		</p>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import GuideSwitcher from './GuideSwitcher.vue';
+import GuideMap from './GuideMap.vue';
 import { computed } from 'vue';
 import type { EditionPage } from '../editionGuideTypes';
 import { editionMarkdownPath, editionSwitches } from '../editionGuides';
@@ -16,8 +18,9 @@ function guidePath(section: string, topic = ''): string {
 
 <template>
 	<div class="mx-auto grid min-w-0 max-w-[1480px] lg:grid-cols-[225px_minmax(0,1fr)] xl:grid-cols-[245px_minmax(0,1fr)_235px]">
-		<nav aria-label="Edition sections" class="border-border p-4 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-auto lg:border-r lg:px-5 lg:pt-8">
+		<nav aria-label="Edition sections" class="hidden border-border p-4 lg:sticky lg:block lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-auto lg:border-r lg:px-5 lg:pt-8">
 			<ul class="flex flex-wrap gap-1 lg:grid">
+				<li><a :href="guidePath('app')" class="docs-sidebar-link" :class="{ 'is-active': page.section.id === 'app' }">App &amp; services</a></li>
 				<li v-for="section in release.sections" :key="section.id">
 					<a :href="guidePath(section.id)" class="docs-sidebar-link" :class="{ 'is-active': section.id === page.section.id }"
 						:aria-current="section.id === page.section.id ? 'page' : undefined">
@@ -28,15 +31,7 @@ function guidePath(section: string, topic = ''): string {
 		</nav>
 		<main id="main" tabindex="-1" class="docs-article min-w-0 pb-14">
 			<header class="docs-article-header">
-				<nav aria-label="Framework language" class="mb-5 flex flex-wrap gap-1">
-					<a v-for="choice in choices" :key="choice.language" :href="choice.href"
-						class="docs-header-link border border-border"
-						:class="{ 'bg-accent text-primary': choice.language === release.language }"
-						:aria-current="choice.language === release.language ? 'page' : undefined"
-						:title="choice.sectionOverview ? `Open ${page.section.title} in ${choice.label}` : `${choice.label} · ${choice.version}`">
-						{{ choice.label }}<span v-if="choice.sectionOverview" class="sr-only"> section overview</span>
-					</a>
-				</nav>
+				<GuideSwitcher :id="page.section.id" :language="release.language" :version="release.version" :choices="choices" :sections="release.sections" />
 				<div class="docs-breadcrumb">
 					<span>{{ release.label }}</span>
 					<span :title="release.version">{{ release.versionLabel }}</span>
@@ -52,6 +47,7 @@ function guidePath(section: string, topic = ''): string {
 				</div>
 			</header>
 
+			<GuideMap v-if="['welcome', 'app', 'getting-started'].includes(page.section.id)" :language="release.language" :version="release.version" />
 			<details v-if="page.section.topics.length" class="my-5 border-y border-border p-3 xl:hidden">
 				<summary class="cursor-pointer font-medium">On this page</summary>
 				<nav aria-label="Guide topics" class="grid gap-2 py-3 text-sm">

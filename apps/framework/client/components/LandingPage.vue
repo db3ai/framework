@@ -14,7 +14,7 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 	<main id="main" tabindex="-1" class="landing-page">
 		<section class="landing-hero" aria-labelledby="landing-title">
 			<div class="landing-hero-copy">
-				<h1 id="landing-title">The TypeScript framework for apps with AI.</h1>
+				<h1 id="landing-title">One framework for TypeScript, Go and Rust.</h1>
 				<p class="landing-hero-summary">Build agents that call your functions, remember conversations and work with your data. Add images, embeddings and background jobs through the same framework.</p>
 				<div class="landing-hero-actions">
 					<a class="landing-primary-action" :href="documentationPath('welcome')" data-docs-navigation>
@@ -24,11 +24,11 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 					<a class="landing-secondary-action" :href="documentationPath('ai')" data-docs-navigation>Explore AI</a>
 					<a class="landing-secondary-action" href="/framework/learn" data-docs-navigation>Explore courses</a>
 				</div>
-				<nav aria-label="0.1 Developer Preview guides" class="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+				<nav aria-label="0.1 Developer Preview guides" class="mt-6 flex flex-wrap items-center gap-2">
 					<span class="text-muted-fg">0.1 Developer Preview guides</span>
 					<a v-for="edition in editionLinks" :key="edition.language"
 						:href="editionPath(edition.language, edition.version, 'getting-started')"
-						class="text-primary underline underline-offset-4">{{ edition.label }}</a>
+						class="landing-secondary-action">{{ edition.label }}</a>
 				</nav>
 			</div>
 
