@@ -185,7 +185,7 @@ export class AgentConversations {
 			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
 			return { interrupted: true, aiRequestId: state.run.aiRequestId };
 		});
-		if (result.interrupted) this.#afterStateChange(input.conversationId, [result.aiRequestId!], committed);
+		if (result.interrupted && result.aiRequestId) this.#afterStateChange(input.conversationId, [result.aiRequestId], committed);
 		return result;
 	}
 
