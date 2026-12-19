@@ -112,6 +112,33 @@ the agent to finish without a turn ceiling. For example,
 and resumed conversations. A model turn can request tools or produce the final
 answer; the agent stops naturally when it returns its final answer.
 
+The last allowed turn asks the model, for that call only, to call no more tools
+and tell the person what it finished, what is left and that they can say
+"continue". If it calls a tool anyway, the run still ends normally, with a short
+"I stopped after N steps" answer. So reaching the limit is a progress report the
+person can carry on from, never an error.
+
+### Progress updates while an agent works
+
+Text the model writes before it calls a tool is saved as its own assistant
+message (`metadata.eventType: 'assistant_update'`) in the order it was said, so
+`agentConversationTimeline()` shows each update between the tools around it,
+live and after a reload. The final answer is saved separately as before.
+
+A model can go quiet for many tool calls. Set `progressUpdateSeconds` and the next
+model call after that many seconds without any text from the agent is asked, for
+that call only, for one or two sentences on what it has done and what it is doing
+now. The note is never saved. It is off (`null`) by default.
+
+```ts
+class BuildAgent extends Agent {
+	// Up to 60 model calls a turn; the 60th reports where it got to.
+	protected override readonly maxTurns = 60;
+	// After 90 quiet seconds, the next model call gives the person an update first.
+	protected override readonly progressUpdateSeconds = 90;
+}
+```
+
 Register `AgentRunJob` on the queue and call `registerQueuedAgent(name, Class)`
 at boot in both web and worker processes before using `agent.queue(message)`.
 Its constructor context must be serializable. Queued agents require the normal

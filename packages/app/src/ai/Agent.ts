@@ -145,8 +145,17 @@ interface ResolvedQueueInput {
  * Shared persisted Agents SDK runtime for interactive and queued application agents.
  */
 export abstract class Agent<TContext extends agent.BaseAgentContext = agent.BaseAgentContext> implements Serializable<TContext> {
-	/** Maximum model turns per run; null lets the agent finish without a turn ceiling. */
+	/**
+	 * Maximum model turns per run; null lets the agent finish without a turn ceiling.
+	 * The last turn asks the model to stop and say where it got to, so a long task ends
+	 * with a progress report the person can continue from, never a bare error.
+	 */
 	protected readonly maxTurns: number | null = 8;
+	/**
+	 * Seconds the agent may work with tools without telling the person anything; the next
+	 * model call is then asked for a short progress update first. Null never asks.
+	 */
+	protected readonly progressUpdateSeconds: number | null = null;
 	protected readonly maxPreviousMessages: number = 50;
 	/** Recent conversations shown to the agent, with summaries and lookup tools; 0 is off. */
 	protected readonly pastConversations: number = 0;
@@ -165,6 +174,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	protected readonly serviceTier: AIServiceTier = 'default';
 	private currentInput: AgentRunInputPayload | null = null;
 	#recorder: AgentStreamRecorder | undefined;
+	/** Text the model wrote since the turn's last saved message; saved as an update when a tool starts. */
+	#updateText = '';
+	/** When the person last heard from the running turn, for `progressUpdateSeconds`. */
+	#spokeAt = 0;
 	/** Files attached in the conversation, which `read_attached_rows` may read; null when the run started without any, so it has no such tool. */
 	#attachedFiles: Set<string> | null = null;
 
@@ -1258,6 +1271,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const attemptFailures: AIProviderAttemptFailure[] = [];
 		/** Messages that joined this run mid-turn, re-inserted on every later model call. */
 		const steered: SteeredInput[] = [];
+		this.#spokeAt = Date.now();
 
 		const savePrompt = () => this.attachPromptRequestPayload(state, {
 			instructions,
@@ -1285,6 +1299,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			let providerStarted = false;
 			let toolEvents: AgentToolEvents | undefined;
 			const responsePricing: Array<{ model?: string; serviceTier: string | null }> = [];
+			/** Model calls this attempt has made; the SDK counts turns per run the same way. */
+			let modelCalls = 0;
+			this.#updateText = '';
 
 			try {
 				attemptState = await this.startTrackedAttempt(state, attempt, attemptStartMs, prepared.serviceTier);
@@ -1344,8 +1361,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						signal: AbortSignal.any([toolEvents.signal, ...this.#recorder ? [this.#recorder.signal] : []]),
 						context: sdkContext,
 						maxTurns: this.maxTurns,
+						// The last turn already asked for a report; this covers a model that called a tool anyway.
+						errorHandlers: { maxTurns: () => ({ finalOutput: turnLimitReport(this.maxTurns!), includeInHistory: true }) },
 						reasoningItemIdPolicy: 'preserve',
-						...this.#recorder ? { callModelInputFilter: ({ modelData }) => this.steeredModelInput(executionState, modelData, steered) } : {},
+						callModelInputFilter: async ({ modelData }) => this.pacedModelInput(this.#recorder ? await this.steeredModelInput(executionState, modelData, steered) : modelData, ++modelCalls),
 					});
 
 					activeUsage = stream.runContext.usage;
@@ -1379,6 +1398,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 						if (streamEvent.type === 'text.delta') {
 							assistantText += streamEvent.delta;
+							this.#updateText += streamEvent.delta;
+							this.#spokeAt = Date.now();
 						}
 
 						await emit(streamEvent);
@@ -2013,6 +2034,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const toolDefinition = this.toolDefinition(state, toolName);
 
 		rememberToolArguments(state, callId, argumentsValue);
+		await this.saveProgressUpdate(state);
 
 		if (hostedToolCompleted(rawItem)) {
 			return await this.toolOutputEvent(state, item);
@@ -2218,6 +2240,46 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			if (status === 'completed' || status === 'failed') await this.queueSteeringFollowups(leftover);
 		}
 		else await save?.();
+	}
+
+	/**
+	 * Saves what the model told the person before starting a tool, so each update stays
+	 * where it was said, between the tools around it, and is still there after a reload.
+	 *
+	 * @param state - Active run persistence state.
+	 */
+	private async saveProgressUpdate(state: agent.AgentPersistenceState): Promise<void> {
+		const content = this.#updateText.trim();
+		this.#updateText = '';
+		if (!content) return;
+		await this.saveMessage(state, {
+			role: AI_MESSAGE_ROLE.assistant,
+			content,
+			contentJson: { type: 'assistant_text', citations: [] },
+			metadata: { eventType: 'assistant_update', traceId: state.traceId },
+		});
+	}
+
+	/**
+	 * Adds one-call notes to the model's input: a request for a progress update when the
+	 * person has heard nothing for `progressUpdateSeconds`, and on the last allowed turn a
+	 * request to stop and report. The SDK does not keep filter output, so notes never
+	 * reach saved history.
+	 *
+	 * @param modelData - Input the SDK is about to send.
+	 * @param call - This model call's number in the run, from 1.
+	 * @returns Input with any notes appended.
+	 */
+	private pacedModelInput(modelData: { input: AgentInputItem[]; instructions?: string }, call: number): { input: AgentInputItem[]; instructions?: string } {
+		const notes: string[] = [];
+		if (this.maxTurns !== null && call >= this.maxTurns) {
+			notes.push(`This is the last step this turn may take (${this.maxTurns}). Do not call any tools. Tell the person what you finished, what is still left or unverified, and that they can say "continue" for you to carry on from here.`);
+		} else if (call > 1 && this.progressUpdateSeconds !== null && Date.now() - this.#spokeAt >= this.progressUpdateSeconds * 1000) {
+			const minutes = Math.max(1, Math.round((Date.now() - this.#spokeAt) / 60_000));
+			notes.push(`The person has not heard from you for about ${minutes} minute${minutes === 1 ? '' : 's'}. Before any tool call, write one or two short sentences for them: what you have done since your last update and what you are doing now. Then carry on.`);
+		}
+		if (!notes.length) return modelData;
+		return { ...modelData, input: [...modelData.input, ...notes.map(note => ({ type: 'message', role: AI_MESSAGE_ROLE.system, content: note }) as AgentInputItem)] };
 	}
 
 	/**
@@ -3820,6 +3882,16 @@ function estimatedAgentRunTokens(input: { instructions: string; input: AgentInpu
  * @param streamedText - Text collected from streaming deltas.
  * @returns Final output text.
  */
+/**
+ * What a turn says when it reaches `maxTurns` still calling tools.
+ *
+ * @param maxTurns - The agent's turn ceiling.
+ * @returns A short report the person can continue from.
+ */
+function turnLimitReport(maxTurns: number): string {
+	return `I stopped after ${maxTurns} steps, the most one turn may take, before I finished. Say "continue" and I'll carry on from where I stopped.`;
+}
+
 function defaultAgentFinalOutputText(finalOutput: unknown, streamedText: string): string {
 	if (typeof finalOutput === 'string' && finalOutput.trim()) return finalOutput;
 
