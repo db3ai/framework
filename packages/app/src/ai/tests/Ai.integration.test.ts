@@ -401,6 +401,26 @@ describe('AI inside an application', () => {
 		expect(messages.find(message => message.content === 'Reading the guide first.')?.metadata).toMatchObject({ eventType: 'assistant_update' });
 	});
 
+	it('keeps an update whole when the tool starts before a slow listener has read its text', async () => {
+		fetch.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_slow_0', call_id: 'call_slow_0', name: 'read_help_guide', arguments: '{}' }]))
+			.mockResolvedValueOnce(updateThenTool('Read it once; reading the password part again.', 'call_slow_1'))
+			.mockResolvedValueOnce(textStream('Change it on the settings page.'));
+		// The listener is slow on the first tool, so the SDK runs ahead and starts the second
+		// tool before the stream has delivered the words that came before it.
+		const result = await new HelpAgent({ guidePath: 'help.md' }).stream('Where do I change my password?', async event => {
+			if (event.type.startsWith('tool.')) await new Promise(resolve => setTimeout(resolve, 200));
+		});
+		const messages = await AiMessage.query().where('conversation', result!.conversationId).orderBy('sequence', 'asc').all();
+		const shown = agentConversationTimeline(messages).map(item => item.kind === 'message' ? `${item.role}: ${item.content}` : item.kind === 'tool' ? `tool ${item.state}` : item.kind);
+		expect(shown.filter(entry => entry !== 'prompt_context')).toEqual([
+			'user: Where do I change my password?',
+			'tool success',
+			'assistant: Read it once; reading the password part again.',
+			'tool success',
+			'assistant: Change it on the settings page.',
+		]);
+	});
+
 	it('asks for an update when the person has heard nothing for progressUpdateSeconds', async () => {
 		fetch.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: 'fc_quiet_1', call_id: 'call_quiet_1', name: 'read_help_guide', arguments: '{}' }]))
 			.mockResolvedValueOnce(updateThenTool('Read the guide; now checking the settings page.', 'call_quiet_2'))
