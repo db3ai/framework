@@ -1964,7 +1964,10 @@ aborts the worker's provider request. Continue with a fresh submission key.
 
 Authorize the note and pass the conversation ID, text, file IDs and key to
 `Ai.conversations.steer`. The next model call receives the guidance. Unread
-guidance and files become a follow-up.
+guidance and files become a follow-up. To have it read now, call
+`Ai.conversations.interrupt({ conversationId })`: the running turn stops its
+model call and tools, keeps saved work, and the unread guidance starts the next
+turn at once. `onSteered(messages, how)` reports `read` or `followup`.
 [Shared steering contract](../../contracts/README.md#steer-a-conversation)
 
 #### Attach an image to an AI turn

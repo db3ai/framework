@@ -386,6 +386,21 @@ protected tools(): AgentTool[] {
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
+A message waits for the turn's next model call, which can be minutes away during a
+long command. To send it now, call
+`app().ai.conversations.interrupt({ conversationId })` after authorizing the sender.
+The running turn stops its model call and tools (the run signal aborts), keeps its
+saved work, settles its usage and ends with `run.error` code `agent_interrupted`;
+its unread steering starts the next turn at once. It returns `interrupted: false`
+when no turn is running or every message was already read. `onSteered(messages, how)`
+tells an agent each message was `read` by the running turn or became a `followup`.
+
+```ts
+await app().ai.conversations.steer({ conversationId, message: 'Use the blue logo instead', idempotencyKey });
+// The person pressed "Send now": stop the current step and start on the message.
+await app().ai.conversations.interrupt({ conversationId });
+```
+
 ## Agent skills
 
 Skills are guides an agent reads only when a task needs them, in the open

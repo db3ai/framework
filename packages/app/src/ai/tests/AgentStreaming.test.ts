@@ -472,8 +472,8 @@ describe('durable agent streaming', () => {
 		class SteeringAgent extends Agent {
 			/** Keeps the provider request deterministic. */
 			instructions(): string { return 'Answer briefly.'; }
-			/** Records which messages the running turn read. */
-			protected override async onSteered(messages: { idempotencyKey: string }[]): Promise<void> { delivered.push(...messages.map(message => message.idempotencyKey)); }
+			/** Records which messages the running turn read, and which became the next turn. */
+			protected override async onSteered(messages: { idempotencyKey: string }[], how: 'read' | 'followup' = 'read'): Promise<void> { delivered.push(...messages.map(message => `${how}:${message.idempotencyKey}`)); }
 			/** Sends the same message twice to prove idempotency. */
 			protected tools(): AgentTool[] {
 				return [Object.assign(tool({
@@ -509,7 +509,7 @@ describe('durable agent streaming', () => {
 		const steeringIndex = secondInput.findIndex(item => item.role === 'user' && JSON.stringify(item.content).includes('Use blue instead.'));
 		expect(steeringIndex).toBeGreaterThan(outputIndex);
 		expect(secondInput.filter(item => JSON.stringify(item).includes('Use blue instead.'))).toHaveLength(1);
-		expect(delivered).toEqual(['steer-blue']);
+		expect(delivered).toEqual(['read:steer-blue', 'followup:steer-title']);
 		const steered = await AiMessage.where('conversation', conversationId).where('role', 'user').orderBy('sequence', 'asc').all();
 		expect(steered.map(message => [message.content, message.metadata?.eventType ?? null])).toEqual([['Paint it red', 'user_message'], ['Use blue instead.', 'steering'], ['Add a title too.', 'user_message']]);
 
@@ -518,6 +518,58 @@ describe('durable agent streaming', () => {
 		const conversation = await AiConversation.findOrFail(conversationId);
 		expect(conversation.streamState?.steering).toBeUndefined();
 		expect(await application.ai.conversations.steer({ conversationId, message: 'Anyone there?', idempotencyKey: 'steer-idle' })).toMatchObject({ accepted: false });
+	});
+
+	it('interrupts a running tool so an unread message starts the next turn at once', async () => {
+		const seen: string[] = [];
+		const ended: string[] = [];
+		let conversationId = '';
+		/** Runs a tool that only finishes when the turn is stopped, like a long shell command. */
+		class InterruptAgent extends Agent {
+			/** Keeps the provider request deterministic. */
+			instructions(): string { return 'Answer briefly.'; }
+			/** Records how each message reached the agent. */
+			protected override async onSteered(messages: { idempotencyKey: string }[], how: 'read' | 'followup' = 'read'): Promise<void> { seen.push(...messages.map(message => `${how}:${message.idempotencyKey}`)); }
+			/** Records how each turn ended. */
+			protected override async onQueuedEvent(event: import('../contracts/Agent').AgentStreamEvent): Promise<void> { if (event.type === 'run.error') ended.push(event.error.code); }
+			/** Waits for the run signal, after the person asks for their message to be read now. */
+			protected tools(): AgentTool[] {
+				return [Object.assign(tool({
+					name: 'build', description: 'Build.', parameters: z.object({}),
+					execute: async () => {
+						const signal = this.runSignal!;
+						expect(await application.ai.conversations.interrupt({ conversationId })).toMatchObject({ interrupted: false });
+						expect(await application.ai.conversations.steer({ conversationId, message: 'Stop building, use blue.', idempotencyKey: 'now-blue' })).toMatchObject({ accepted: true });
+						expect(await application.ai.conversations.interrupt({ conversationId })).toMatchObject({ interrupted: true });
+						await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
+						return 'Stopped.';
+					},
+				}), { title: 'Build' })];
+			}
+		}
+		registerQueuedAgent('InterruptAgent', InterruptAgent);
+		const call = { type: 'function_call', id: 'fc_build', call_id: 'call_build', name: 'build', arguments: '{}' };
+		const response = { id: 'resp_build', object: 'response', model: 'test-model', created_at: 1, status: 'completed', output: [call], usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 } };
+		const events = [{ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } }, { type: 'response.output_item.added', output_index: 0, item: call }, { type: 'response.output_item.done', output_index: 0, item: call }, { type: 'response.completed', response }];
+		fetch.mockResolvedValueOnce(new Response(events.map((event, sequence_number) => `data: ${JSON.stringify({ ...event, sequence_number })}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } }));
+		const queued = await new InterruptAgent({ user: 'viewer', scope: 'team' }).queue('Build the site', { queue: 'interrupt' });
+		conversationId = queued.conversationId;
+		await application.queue.workNextJob('interrupt');
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(ended).toEqual(['agent_interrupted']);
+		expect(seen).toEqual(['followup:now-blue']);
+		const state = (await AiConversation.findOrFail(conversationId)).streamState!;
+		expect(state.interrupt).toBeUndefined();
+		expect(state.run.aiRequestId).not.toBe(queued.aiRequestId);
+		const followup = await AiRequest.findOrFail(state.run.aiRequestId);
+		expect(JSON.stringify(followup.request)).toContain('Stop building, use blue.');
+
+		const final = controlledResponse(); final.finish('Using blue.'); fetch.mockResolvedValueOnce(final.response);
+		expect((await application.queue.workNextJob('interrupt'))?.status).toBe('succeeded');
+		const next = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body)).input as Record<string, unknown>[];
+		expect(next.filter(item => item.role === 'user' && JSON.stringify(item.content).includes('Stop building, use blue.'))).toHaveLength(1);
+		expect((await AiConversation.findOrFail(conversationId)).streamState?.run.status).toBe('completed');
 	});
 
 	it('keeps steering the turn already read when the turn retries', async () => {
