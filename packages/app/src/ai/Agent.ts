@@ -32,6 +32,7 @@ import { AgentRunJob } from './AgentRunJob.js';
 import { withoutOpenAIQuotaRetryMetadata } from './OpenAIQuotaRetry.js';
 import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, rememberAgentCitation } from './agentCitations.js';
 import { serializeQueuedAgent } from './registry.js';
+import { AgentInterruptedError } from './AgentInterruptedError';
 import { normalizeAgentToolResult } from './toolHelpers.js';
 import { listMemories, memoryInstructions, memoryTools } from './agentMemory.js';
 import { skillInstructions, skillTools, type AgentSkill } from './skills/agentSkills.js';
@@ -265,10 +266,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		} catch (error) {
 			const stopped = this.#recorder?.signal.reason;
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
-				const stop = error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
+				const stop = stopped instanceof AgentInterruptedError ? stopped : error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
 				if (state) await app().ai.conversations.settleQueuedStop(String(state.rootAiRequest.id), stop.message, stop.status);
 				if (state) await this.#settleCredits(String(state.rootAiRequest.id));
-				await streamInput.emit({ type: 'run.error', conversationId: state?.conversation.id ? String(state.conversation.id) : null, aiRequestId: state?.rootAiRequest.id ? String(state.rootAiRequest.id) : null, traceId, error: { code: 'agent_cancelled', message: stop.message } });
+				if (stop instanceof AgentInterruptedError) await this.#continueAfterInterrupt();
+				await streamInput.emit({ type: 'run.error', conversationId: state?.conversation.id ? String(state.conversation.id) : null, aiRequestId: state?.rootAiRequest.id ? String(state.rootAiRequest.id) : null, traceId, error: { code: stop instanceof AgentInterruptedError ? 'agent_interrupted' : 'agent_cancelled', message: stop.message } });
 				return null;
 			}
 			const payload = agentErrorPayload(error, `Unable to run ${this.agentName}.`);
@@ -465,10 +467,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				catch { /* the run's own failure is the one to report */ }
 			};
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
-				const stop = error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
+				const stop = stopped instanceof AgentInterruptedError ? stopped : error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
 				if (payload.aiRequestId) await app().ai.conversations.settleQueuedStop(payload.aiRequestId, stop.message, stop.status);
 				if (payload.aiRequestId) await this.#settleCredits(payload.aiRequestId);
-				await ended('agent_cancelled', stop.message);
+				if (stop instanceof AgentInterruptedError) await this.#continueAfterInterrupt();
+				await ended(stop instanceof AgentInterruptedError ? 'agent_interrupted' : 'agent_cancelled', stop.message);
 				throw stop;
 			}
 			if (isQueueRetryLaterError(error)) { if (this.#recorder?.claimed) await this.recordRunStatus('waiting'); throw error; }
@@ -496,8 +499,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	/** Sees a queued turn's events, then `run.completed` or `run.error`. */
 	protected async onQueuedEvent(_event: agent.AgentStreamEvent): Promise<void> {}
 
-	/** Sees steering the running turn has read. */
-	protected async onSteered(_messages: AgentSteeringMessage[]): Promise<void> {}
+	/**
+	 * Sees steering the running turn has read (`read`), or that became the
+	 * conversation's next turn because it arrived too late or the turn was
+	 * interrupted for it (`followup`).
+	 */
+	protected async onSteered(_messages: AgentSteeringMessage[], _how: 'read' | 'followup' = 'read'): Promise<void> {}
 
 	/**
 	 * Refreshes app context once the turn owns its conversation, before instructions
@@ -2243,8 +2250,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * Queues messages that arrived after the turn's last model call as normal followups.
 	 *
 	 * @param messages - Steering messages the finished turn did not read.
+	 * @param clear - Whether the recorder may still remove them from the conversation.
 	 */
-	private async queueSteeringFollowups(messages: import('./contracts/AgentConversationStream').AgentSteeringMessage[]): Promise<void> {
+	private async queueSteeringFollowups(messages: import('./contracts/AgentConversationStream').AgentSteeringMessage[], clear = true): Promise<void> {
 		if (!messages.length) return;
 		const conversationId = String(this.#recorder!.state.conversation.id);
 		const queue = this.#recorder!.context?.job.queue;
@@ -2252,7 +2260,14 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		for (const steering of messages) {
 			await new Followup({ ...this.context, conversationId }).input(steering.message, steering.files).queue({ idempotencyKey: `steer:${steering.idempotencyKey}`, ...queue ? { queue } : {} });
 		}
-		await this.#recorder!.clearSteering(messages.map(steering => steering.idempotencyKey));
+		// An interrupted recorder is closed to writes; the first followup's admission already replaced its steering.
+		if (clear) await this.#recorder!.clearSteering(messages.map(steering => steering.idempotencyKey));
+		await this.onSteered(messages, 'followup');
+	}
+
+	/** Starts the next turn from the steering an interrupted turn never read. */
+	async #continueAfterInterrupt(): Promise<void> {
+		if (this.#recorder) await this.queueSteeringFollowups(await this.#recorder.unreadSteering(), false);
 	}
 
 	/** Controls whether streamed events expose provider costs to this viewer. */
