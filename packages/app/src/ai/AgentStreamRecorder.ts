@@ -80,7 +80,9 @@ export class AgentStreamRecorder {
 		return this.#serialize(() => this.#write(async conversation => {
 			const last = await app().ai.models.message.where('conversation', conversation.id).orderBy('sequence', 'desc').first();
 			state.nextSequence = (last?.sequence ?? 0) + 1;
-			const message = await save(input.metadata?.eventType === 'assistant_message' ? this.#textId ?? undefined : undefined);
+			// Streamed text becomes the saved message under the id its live item already has.
+			const text = input.metadata?.eventType === 'assistant_message' || input.metadata?.eventType === 'assistant_update';
+			const message = await save(text ? this.#textId ?? undefined : undefined);
 			if (message.toolCallId) {
 				if (message.toolState === 'calling') this.#tools.add(message.toolCallId); else this.#tools.delete(message.toolCallId);
 				if (this.#claimed) conversation.streamState!.activity = this.#tools.size ? { code: 'tool', label: 'Using tools…' } : { code: 'thinking', label: 'Thinking…' };
@@ -88,7 +90,7 @@ export class AgentStreamRecorder {
 			const messages = message.toolCallId ? await app().ai.models.message.where('conversation', conversation.id).where('toolCallId', message.toolCallId).orderBy('sequence', 'asc').all() : [message];
 			const item = agentConversationTimeline(messages, state.toolDefinitions, [], { activeRequestId: String(state.rootAiRequest.id) })[0];
 			if (item) this.#pending.push({ event: { type: 'item.changed', item }, itemId: item.id });
-			if (input.metadata?.eventType === 'assistant_message') this.#textId = null;
+			if (text) this.#textId = null;
 			return message;
 		}));
 	}

@@ -5,6 +5,13 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App AI: what an agent says before calling a tool is saved as its own assistant message
+	(`eventType: 'assistant_update'`) where it was said, instead of all the turn's updates
+	streaming into one bubble that the final answer then replaced. New
+	`progressUpdateSeconds` (off by default) asks the model for a short update after that many
+	quiet seconds. Reaching `maxTurns` is no longer an error: the last turn is asked to stop and
+	report, and a run that still calls a tool ends with "I stopped after N steps" (behaviour
+	change: `run()` used to reject with `Max turns (N) exceeded`).
 - App AI: `app().ai.conversations.interrupt({ conversationId })` has a running turn read its
 	waiting steering now instead of at its next model call. The turn stops its model call and
 	tools, keeps saved work, settles usage and ends with `run.error` code `agent_interrupted`;

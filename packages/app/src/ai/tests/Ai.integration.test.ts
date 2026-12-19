@@ -356,12 +356,16 @@ describe('AI inside an application', () => {
 		expect(JSON.stringify(JSON.parse(String(fetch.mock.calls[22][1]?.body)))).toContain('Research completed.');
 	});
 
-	it('retains the default eight-turn ceiling for agents that do not opt out', async () => {
-		for (let turn = 1; turn <= 8; turn++) {
+	it('asks for a progress report on the last of the default eight turns', async () => {
+		for (let turn = 1; turn <= 7; turn++) {
 			fetch.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: `fc_limited_${turn}`, call_id: `call_limited_${turn}`, name: 'read_help_guide', arguments: '{}' }]));
 		}
-		await expect(new HelpAgent({ guidePath: 'help.md' }).run('Research the guide.')).rejects.toThrow('Max turns (8) exceeded');
+		fetch.mockResolvedValueOnce(textStream('Read the guide seven times; the summary is still left.'));
+		const result = await new HelpAgent({ guidePath: 'help.md' }).run('Research the guide.');
+		expect(result.finalOutput).toBe('Read the guide seven times; the summary is still left.');
 		expect(fetch).toHaveBeenCalledTimes(8);
+		expect(String(fetch.mock.calls[6][1]?.body)).not.toContain('last step this turn may take');
+		expect(String(fetch.mock.calls[7][1]?.body)).toContain('This is the last step this turn may take (8). Do not call any tools.');
 		expect(await AiRateLimitReservation.query().count()).toBe(0);
 	});
 
