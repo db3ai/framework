@@ -105,38 +105,16 @@ The ids are saved on the user message as `files`, replayed in later turns and
 returned as `files` by `agentConversationTimeline()`. A file deleted later
 becomes a short note, so the conversation keeps working.
 
-Agents default to a maximum of eight model turns per run. Override the protected
-`maxTurns` property with a number to change that limit, or with `null` to allow
-the agent to finish without a turn ceiling. For example,
-`protected override readonly maxTurns = null;` applies to live runs, queued runs
-and resumed conversations. A model turn can request tools or produce the final
-answer; the agent stops naturally when it returns its final answer.
-
-The last allowed turn asks the model, for that call only, to call no more tools
-and tell the person what it finished, what is left and that they can say
-"continue". If it calls a tool anyway, the run still ends normally, with a short
-"I stopped after N steps" answer. So reaching the limit is a progress report the
-person can carry on from, never an error.
-
-### Progress updates while an agent works
-
-Text the model writes before it calls a tool is saved as its own assistant
-message (`metadata.eventType: 'assistant_update'`) in the order it was said, so
-`agentConversationTimeline()` shows each update between the tools around it,
-live and after a reload. The final answer is saved separately as before.
-
-A model can go quiet for many tool calls. Set `progressUpdateSeconds` and the next
-model call after that many seconds without any text from the agent is asked, for
-that call only, for one or two sentences on what it has done and what it is doing
-now. The note is never saved. It is off (`null`) by default.
+Agents default to eight model turns per run. Set `maxTurns` to a number, or
+`null` for no ceiling. The last turn is asked to stop and say what is done and
+left; a run that still calls a tool ends with "I stopped after N steps", never an error.
+Text written before a tool call is saved as its own message
+(`eventType: 'assistant_update'`) where it was said. Set `progressUpdateSeconds`
+to ask for a short update after that many quiet seconds (that call only).
 
 ```ts
-class BuildAgent extends Agent {
-	// Up to 60 model calls a turn; the 60th reports where it got to.
-	protected override readonly maxTurns = 60;
-	// After 90 quiet seconds, the next model call gives the person an update first.
-	protected override readonly progressUpdateSeconds = 90;
-}
+protected override readonly maxTurns = 60;
+protected override readonly progressUpdateSeconds = 90;
 ```
 
 Register `AgentRunJob` on the queue and call `registerQueuedAgent(name, Class)`
@@ -368,26 +346,18 @@ so Stop ends running commands. Saved calls replay as native items.
 
 ### Long commands, such as test suites
 
-`shell` waits `checkInMs` (30 seconds by default) for each command. A command
-still running then comes back to the model with its output so far, how long it
-has run and how long it has been quiet, and keeps running. The model looks at that
-and decides with `running_command` to wait again (`action: "wait"`, up to
-`seconds`, returning as soon as the command ends) or to stop it (`action: "stop"`).
-So a slow test run is the model's judgement call, not a fixed cut-off, and a
-person's steering message reaches it at each check-in. `defaultTimeoutMs` (10
-minutes) and `maxTimeoutMs` (30 minutes) remain the hard limits. Commands still
-running when the turn ends are stopped: tools may define `close()`, which the
-agent calls once when the run ends.
+`shell` waits `checkInMs` (30 seconds by default) per command. A command still
+running then returns its output so far, run time and quiet time, and keeps
+running; the model waits again or stops it with `running_command`. Steering
+arrives at each check-in. `defaultTimeoutMs` (10 minutes) and `maxTimeoutMs`
+(30 minutes) are hard limits; commands still running when the turn ends are
+stopped (tools may define `close()`).
 
-A workspace that calls `onOutput` streams output as it is printed. The model then
-sees it at each check-in, and people see the latest lines live as `tool.progress`
-of the `shell` call (`data.output` holds the last 4,000 characters, about every
-two seconds). Live progress is never saved, and ordinary views get it only
-through `ai.streaming.projectToolProgress`, which decides what people see (for
-example only `shell` output, shortened); without it only admins see progress. A workspace that does not stream still works; output then arrives
-when the command ends. `CODING_AGENT_INSTRUCTIONS` also asks the model to run
-only the tests for what it changed while iterating, the whole suite once before
-finishing, and to keep tests fast.
+A workspace that calls `onOutput` streams output: the model sees it at each
+check-in and people see the last 4,000 characters live as `tool.progress`
+(`data.output`, about every two seconds). Progress is never saved; views get it
+only through `ai.streaming.projectToolProgress` (otherwise admins only).
+The coding instructions ask for affected tests while iterating, all once at the end.
 
 ```ts
 import { codingTools, type CodingWorkspace } from '@db3.ai/app/ai';
@@ -413,14 +383,12 @@ protected tools(): AgentTool[] {
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
 
-A message waits for the turn's next model call, which can be minutes away during a
-long command. To send it now, call
-`app().ai.conversations.interrupt({ conversationId })` after authorizing the sender.
-The running turn stops its model call and tools (the run signal aborts), keeps its
-saved work, settles its usage and ends with `run.error` code `agent_interrupted`;
-its unread steering starts the next turn at once. It returns `interrupted: false`
-when no turn is running or every message was already read. `onSteered(messages, how)`
-tells an agent each message was `read` by the running turn or became a `followup`.
+To deliver a waiting message now, call
+`app().ai.conversations.interrupt({ conversationId })` after authorizing the sender:
+the turn stops its model call and tools, keeps saved work, settles usage and ends
+with `run.error` code `agent_interrupted`; its unread steering starts the next turn.
+It returns `interrupted: false` when nothing was waiting. `onSteered(messages, how)`
+reports each message as `read` or `followup`.
 
 ```ts
 await app().ai.conversations.steer({ conversationId, message: 'Use the blue logo instead', idempotencyKey });
