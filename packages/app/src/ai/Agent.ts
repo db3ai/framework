@@ -267,9 +267,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			const stopped = this.#recorder?.signal.reason;
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
 				const stop = stopped instanceof AgentInterruptedError ? stopped : error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
+				// Read while this turn still owns the conversation: once settled, a pending turn may start and replace them.
+				const unread = stop instanceof AgentInterruptedError ? await this.#unreadSteering() : [];
 				if (state) await app().ai.conversations.settleQueuedStop(String(state.rootAiRequest.id), stop.message, stop.status);
 				if (state) await this.#settleCredits(String(state.rootAiRequest.id));
-				if (stop instanceof AgentInterruptedError) await this.#continueAfterInterrupt();
+				if (unread.length) await this.queueSteeringFollowups(unread, false);
 				await streamInput.emit({ type: 'run.error', conversationId: state?.conversation.id ? String(state.conversation.id) : null, aiRequestId: state?.rootAiRequest.id ? String(state.rootAiRequest.id) : null, traceId, error: { code: stop instanceof AgentInterruptedError ? 'agent_interrupted' : 'agent_cancelled', message: stop.message } });
 				return null;
 			}
@@ -468,9 +470,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			};
 			if (error instanceof JobRunStoppedError || stopped instanceof JobRunStoppedError) {
 				const stop = stopped instanceof AgentInterruptedError ? stopped : error instanceof JobRunStoppedError ? error : stopped as JobRunStoppedError;
+				// Read while this turn still owns the conversation: once settled, a pending turn may start and replace them.
+				const unread = stop instanceof AgentInterruptedError ? await this.#unreadSteering() : [];
 				if (payload.aiRequestId) await app().ai.conversations.settleQueuedStop(payload.aiRequestId, stop.message, stop.status);
 				if (payload.aiRequestId) await this.#settleCredits(payload.aiRequestId);
-				if (stop instanceof AgentInterruptedError) await this.#continueAfterInterrupt();
+				if (unread.length) await this.queueSteeringFollowups(unread, false);
 				await ended(stop instanceof AgentInterruptedError ? 'agent_interrupted' : 'agent_cancelled', stop.message);
 				throw stop;
 			}
@@ -2265,9 +2269,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		await this.onSteered(messages, 'followup');
 	}
 
-	/** Starts the next turn from the steering an interrupted turn never read. */
-	async #continueAfterInterrupt(): Promise<void> {
-		if (this.#recorder) await this.queueSteeringFollowups(await this.#recorder.unreadSteering(), false);
+	/** Steering an interrupted turn never read; it starts the next turn. */
+	async #unreadSteering(): Promise<import('./contracts/AgentConversationStream').AgentSteeringMessage[]> {
+		return this.#recorder ? this.#recorder.unreadSteering() : [];
 	}
 
 	/** Controls whether streamed events expose provider costs to this viewer. */
