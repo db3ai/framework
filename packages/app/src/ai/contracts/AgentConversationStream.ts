@@ -92,6 +92,8 @@ export interface AgentStreamState {
 	steering?: AgentSteeringMessage[];
 	/** Idempotency keys of steering messages the current turn has already read. */
 	steered?: string[];
+	/** Request ID of a running turn asked to end now so its unread steering starts the next turn. */
+	interrupt?: string;
 }
 
 /** One message waiting to join the active run. */
@@ -102,6 +104,12 @@ export interface AgentSteerInput { conversationId: string; message: string; file
 
 /** Whether the running turn took the message; when not, send it as a normal followup. */
 export interface AgentSteerResult { accepted: boolean; aiRequestId: string | null }
+
+/** Ends the running turn now so the messages it has not read yet start the next turn. */
+export interface AgentInterruptInput { conversationId: string }
+
+/** Whether a running turn with unread steering was asked to end. */
+export interface AgentInterruptResult { interrupted: boolean; aiRequestId: string | null }
 
 /** One intentional send; its UUID survives an uncertain HTTP response. */
 export interface AgentSendInput { conversationId: string | null; message: string; idempotencyKey: string }

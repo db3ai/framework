@@ -5,6 +5,11 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App AI: `app().ai.conversations.interrupt({ conversationId })` has a running turn read its
+	waiting steering now instead of at its next model call. The turn stops its model call and
+	tools, keeps saved work, settles usage and ends with `run.error` code `agent_interrupted`;
+	the unread messages start the next turn at once. `onSteered(messages, how)` now also reports
+	messages that became the next turn (`how` is `read` or `followup`).
 - Console: `AiPrompt` formats Markdown as people type, using getdom's Markdown composer:
 	bullets, numbered lists, `[ ] ` tick boxes, `> ` quotes, bold and code. Its `v-model` is
 	Markdown. Show sent messages with `MarkdownView` so they read as typed.
