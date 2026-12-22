@@ -175,6 +175,26 @@ describeRedis('RedisQueueDriver', () => {
 		} finally { await driver.close(); await clearRedisPrefix(keyPrefix); }
 	});
 
+	it('keeps a cancelled delivery reference until its owner acknowledges cleanup', async () => {
+		const prefix = testKeyPrefix();
+		const driver = testDriver(prefix);
+		try {
+			const data = { runId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', deliveryKey: randomUUID() };
+			const payload = testPayload('notes.preview', data);
+			const id = await driver.push({ queue: 'notes', payload, createdAt: unixTimestamp(), delaySeconds: 0 });
+			const finish = vi.fn().mockRejectedValueOnce(new Error('Owner unavailable')).mockResolvedValue(undefined);
+			await expect(driver.cancel(id, finish)).rejects.toThrow('Owner unavailable');
+			expect(await driver.pop('notes', { retryAfterSeconds: 30 })).toBeNull();
+			expect(await driver.cancel(id, finish)).toBe(true);
+			expect(await driver.cancel(id, finish)).toBe(false);
+			const reference = { jobType: 'notes.preview', ...data };
+			expect(finish.mock.calls).toEqual([[reference], [reference]]);
+		} finally {
+			await driver.close();
+			await clearRedisPrefix(prefix);
+		}
+	});
+
 	it('pushes and claims immediate jobs', async () => {
 		const keyPrefix = testKeyPrefix();
 		const driver = testDriver(keyPrefix);
@@ -213,6 +233,90 @@ describeRedis('RedisQueueDriver', () => {
 		} finally {
 			await driver.close();
 			await clearRedisPrefix(keyPrefix);
+		}
+	});
+
+	it('retains only the result of a successful current reservation', async () => {
+		const prefix = testKeyPrefix();
+		const driver = testDriver(prefix);
+		const payload = testPayload('notes.preview', { scope: 'note' });
+		try {
+			const observations: unknown[] = [];
+			const id = await driver.push({ queue: 'default', payload, delaySeconds: 0, createdAt: unixTimestamp() });
+			const original = (await driver.pop('default', { retryAfterSeconds: 90 }))!;
+			driver.retainResult(original, { stale: true }, 60_000, () => { observations.push('stale'); });
+			expect(await driver.inspect(id)).toEqual({ status: 'queued', payload });
+			expect(await driver.defer(original, 0)).toBe(true);
+			const current = (await driver.pop('default', { retryAfterSeconds: 90 }))!;
+			expect(await driver.delete(original)).toBe(false);
+			driver.retainResult(current, { private: true }, 60_000, () => { observations.push('failed'); });
+			expect(await driver.fail(current, new Error('Expected failure'))).toBe(true);
+			expect(await driver.inspect(id)).toBeNull();
+			expect(await driver.failedJob(id)).toMatchObject({ id, payload });
+			const successful = await driver.push({ queue: 'default', payload, delaySeconds: 0, createdAt: unixTimestamp() });
+			const winner = (await driver.pop('default', { retryAfterSeconds: 90 }))!;
+			const receipt = { private: true };
+			driver.retainResult(winner, receipt, 60_000, async () => {
+				observations.push(await driver.inspect(successful));
+				throw new Error('The external observer failed after the receipt was stored.');
+			});
+			expect(await driver.delete(winner)).toBe(true);
+			expect(await driver.delete(winner)).toBe(false);
+			expect(observations).toEqual([{ status: 'succeeded', payload, result: receipt }]);
+		} finally {
+			await driver.close();
+			await clearRedisPrefix(prefix);
+		}
+	});
+
+	it('recovers a refused settlement and stores the parent result before the successor dispatch event', async () => {
+		const prefix = testKeyPrefix();
+		const driver = testDriver(prefix);
+		const manager = new Queue({} as Database, { driver, queueMonitor: false, retryAfterSeconds: 1 });
+		const client = createClient(redisClientOptions());
+		client.on('error', () => {});
+		const parent = testPayload('ChainParent');
+		parent.maxTries = 1;
+		parent.chained = [{ job: 'ChainChild', data: { title: 'Saved note' } }];
+		const receipt = { completed: true };
+		const child = vi.fn(async () => {});
+		const observe = vi.fn(async () => {});
+		const readyKey = `${prefix}:queues:default:ready`;
+		let refuse = true;
+		try {
+			await client.connect();
+			manager.registerHandler(parent.job, async job => {
+				driver.retainResult(job, receipt, 60_000, observe);
+				if (refuse) await client.set(readyKey, 'temporarily unavailable list');
+			});
+			manager.registerHandler('ChainChild', child);
+			const id = await driver.push({ queue: 'default', payload: parent, delaySeconds: 0, createdAt: unixTimestamp() });
+			const visibleAtDispatch: unknown[] = [];
+			manager.events.subscribe(async event => {
+				if (event.action === 'dispatched' && event.jobName === 'ChainChild') {
+					visibleAtDispatch.push(await driver.inspect(id));
+				}
+			});
+			await expect(manager.workNextJob()).rejects.toThrow(/WRONGTYPE/);
+			expect(await driver.inspect(id)).toEqual({ status: 'queued', payload: parent });
+			expect(await driver.failedJob(id)).toBeNull();
+			expect(visibleAtDispatch).toEqual([]);
+			expect(observe).toHaveBeenCalledTimes(0);
+			refuse = false;
+			await client.del(readyKey);
+			await driver.waitForWork({ queues: ['default'] }, { timeoutMs: 3000 });
+			expect((await manager.workNextJob())?.status).toBe('succeeded');
+			expect(visibleAtDispatch).toEqual([{ status: 'succeeded', payload: parent, result: receipt }]);
+			expect(observe).toHaveBeenCalledTimes(1);
+			expect((await manager.workNextJob())?.job.payload.data).toEqual({ title: 'Saved note' });
+			expect(child).toHaveBeenCalledTimes(1);
+			expect(await manager.workNextJob()).toBeNull();
+		} finally {
+			try { if (client.isOpen) await client.close(); }
+			finally {
+				await driver.close();
+				await clearRedisPrefix(prefix);
+			}
 		}
 	});
 
@@ -359,6 +463,63 @@ describeRedis('RedisQueueDriver', () => {
 				clearRedisPrefix(releaseKeyPrefix),
 				clearRedisPrefix(deferKeyPrefix),
 			]);
+		}
+	});
+
+	it('consumes older inline-ID records without losing attempts or taking a live lease', async () => {
+		const prefix = testKeyPrefix();
+		const driver = testDriver(prefix);
+		const client = createClient(redisClientOptions());
+		await client.connect();
+		try {
+			const now = unixTimestamp();
+			const payload = testPayload('notes.preview', { attempts: 99, tags: [] });
+			const queueKey = `${prefix}:queues:notes`;
+			for (const id of ['1', '2', '3', '4']) {
+				await client.hSet(`${prefix}:jobs`, id, JSON.stringify({
+					id, queue: 'notes', createdAt: now - 100, availableAt: now - 100,
+					reservedAt: Number(id) >= 3 ? now - 10 : null, payload, attempts: 2,
+				}));
+			}
+			await client.rPush(`${queueKey}:ready`, '1');
+			await client.zAdd(`${queueKey}:delayed`, { score: now - 1, value: '2' });
+			await client.zAdd(`${queueKey}:reserved`, [{ score: now - 1, value: '3' }, { score: now + 90, value: '4' }]);
+			const consumed = [];
+			for (let index = 0; index < 3; index++) {
+				const job = await driver.pop('notes', { retryAfterSeconds: 60 });
+				expect(job).toMatchObject({ attempts: 3, payload });
+				consumed.push(job!.id);
+				expect(await driver.delete(job!)).toBe(true);
+			}
+			expect(consumed.sort()).toEqual(['1', '2', '3']);
+			expect(await driver.pop('notes', { retryAfterSeconds: 60 })).toBeNull();
+			expect(await client.zScore(`${queueKey}:reserved`, '4')).toBe(now + 90);
+		} finally {
+			await client.close();
+			await driver.close();
+			await clearRedisPrefix(prefix);
+		}
+	});
+
+	it('preserves submitted JSON and rejects settlement of an expired reservation', async () => {
+		const prefix = testKeyPrefix();
+		const driver = testDriver(prefix);
+		try {
+			const payload = testPayload('notes.preview', { tagIds: [], optional: null, version: Number.MAX_SAFE_INTEGER });
+			await driver.push({ queue: 'default', payload, delaySeconds: 0, createdAt: unixTimestamp() });
+			const expired = await driver.pop('default', { retryAfterSeconds: 0.08 });
+			expect(expired?.payload).toEqual(payload);
+			await driver.waitForWork({ queues: ['default'] }, { timeoutMs: 2_000 });
+			await expect(driver.touch(expired!, 90)).resolves.toBe(false);
+			await expect(driver.delete(expired!)).resolves.toBe(false);
+			const current = await driver.pop('default', { retryAfterSeconds: 90 });
+			expect(current).toMatchObject({ id: expired?.id, attempts: 2, payload });
+			current!.payload.data.tagIds = ['changed in the handler'];
+			await expect(driver.fail(current!, new Error('Test failure'))).resolves.toBe(true);
+			await expect(driver.failedJob(current!.id)).resolves.toMatchObject({ payload });
+		} finally {
+			await driver.close();
+			await clearRedisPrefix(prefix);
 		}
 	});
 

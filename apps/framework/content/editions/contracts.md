@@ -1084,6 +1084,23 @@ Notes outage verification (`contracts/test-notes-cache-outage.mjs`)
 
 ## Shared Redis queue
 
+The updated TypeScript source works with Go and Rust v0.1.0 for ordinary
+Redis jobs. Published TypeScript App 0.1.1 requires an inline job ID and
+cannot read native jobs. Keep older workers and producers on a separate
+prefix until their backlog drains, including scheduled retries. For rollback,
+route new work to that isolated pool and finish pending work with compatible
+workers. Never restart an old consumer on the upgraded prefix.
+
+Use the same Redis database, explicit prefix, queue and stable job name.
+For example, register `notes.preview` on every worker listening to `notes`.
+A single available worker handles each delivery. Use a dedicated queue for
+language-specific jobs. Agree on a JSON schema and encode large identifiers
+as strings. SQL run histories and handlers are application responsibilities.
+
+The worker test covers all nine producer and consumer pairs. It also starts
+one attempt per edition concurrently and checks distinct IDs, retained
+results and an empty queue. The test lives in `contracts/redis-workers`.
+
 Producers submit a job envelope and an optional delay. Workers
 claim one job, then renew, complete, release, defer or record a terminal
 failure against the reservation. Deferring refunds an attempt. A new

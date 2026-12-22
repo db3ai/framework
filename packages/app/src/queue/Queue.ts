@@ -1,5 +1,6 @@
 import { waitForQueueDelay } from './waitForQueueDelay';
 import { RunnableJob } from './RunnableJob';
+import { JobRunAttempt } from './JobRunAttempt';
 import type { QueueableJobContract as QueueableJob } from './contracts/QueueableJobContract';
 import { QueueTerminalError } from './QueueTerminalError';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../db';
 import { DatabaseQueueDriver } from './drivers/DatabaseQueueDriver';
 import { RedisQueueDriver } from './drivers/RedisQueueDriver';
+import { cancelSavedRun } from './cancelSavedRun';
 import { enableDefaultQueueMonitor, type QueueMonitor } from './queueMonitor';
 import { QueueEvents } from './QueueEvents';
 import { queueRetryDeadlineReached, queueRetryDelaySeconds, queueRetryUntil, resolveQueueRetryBackoff, type QueueRetryBackoffDefaults } from './RetryPolicy';
@@ -26,6 +28,8 @@ interface QueueJobExecution {
 	onFinalFailure?(error: unknown): Promise<void>;
 	/** Runnable records retain their own terminal history. */
 	retainsFailure?: boolean;
+	/** Checks the retained outcome of this delivery before admitting a successor. */
+	canAdvanceChain?(): Promise<boolean>;
 	/** Reuses the jitter sample used to persist a retained run outcome. */
 	retryDelaySeconds?: number;
 }
@@ -106,6 +110,13 @@ export class Queue implements queue.QueueService {
 	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
 	async cancel(id: queue.QueueJobId): Promise<boolean> {
 		if (!this.driver.cancel) throw new Error(`Queue driver "${this.driver.name}" cannot cancel a waiting job.`);
+		if (this.driver instanceof RedisQueueDriver) {
+			return this.driver.cancel(id, async reference => {
+				if (!reference) return;
+				// Lock the saved generation through cancellation so a replacement cannot be cancelled by an old receipt.
+				await this.db.transaction(transaction => cancelSavedRun(transaction, reference));
+			});
+		}
 		return this.driver.cancel(id);
 	}
 
@@ -220,6 +231,9 @@ export class Queue implements queue.QueueService {
 
 			return {
 				retainsFailure: instance instanceof RunnableJob,
+				...(instance instanceof RunnableJob && {
+					canAdvanceChain: () => this.completedRunDelivery(instance, job.id),
+				}),
 				get retryDelaySeconds() { return retryDelay; },
 				handle: () => instance instanceof RunnableJob ? instance.execute(context) : instance.handle(context),
 				onRetry: (error, delaySeconds) => instance.onRetry({
@@ -370,6 +384,7 @@ export class Queue implements queue.QueueService {
 		await this.publishJobEvent('claimed', job);
 
 		let execution: QueueJobExecution | null = null;
+		let handled = false;
 		const startedAt = performance.now();
 		const stopLeaseHeartbeat = this.startLeaseHeartbeat(job, retryAfterSeconds);
 
@@ -382,6 +397,7 @@ export class Queue implements queue.QueueService {
 
 			execution = await factory(job);
 			await execution.handle();
+			handled = true;
 			await stopLeaseHeartbeat();
 			const leaseError = await this.confirmLease(job, retryAfterSeconds, 'complete');
 
@@ -389,8 +405,7 @@ export class Queue implements queue.QueueService {
 				return await this.recordLostLease(job, startedAt, leaseError);
 			}
 
-			await this.dispatchNextChainedJob(job);
-			const completed = await this.driver.delete(job);
+			const completed = await this.completeJob(job, execution);
 
 			if (!completed) {
 				return await this.recordLostLease(
@@ -410,6 +425,10 @@ export class Queue implements queue.QueueService {
 			};
 		} catch (error) {
 			await stopLeaseHeartbeat();
+			if (handled && this.driver.completeWithSuccessor && job.payload.chained?.length) {
+				// An unacknowledged chain settlement must remain recoverable, including after SQL run completion.
+				throw error;
+			}
 			const leaseError = await this.confirmLease(job, retryAfterSeconds, 'transition');
 
 			if (leaseError) {
@@ -834,21 +853,35 @@ export class Queue implements queue.QueueService {
 		);
 	}
 
-	/**
-	 * Dispatches the next job from a completed job chain.
-	 *
-	 * @param job - Successfully handled queue job.
-	 */
-	private async dispatchNextChainedJob(job: queue.QueueJob): Promise<void> {
+	/** Completes a successful delivery, promoting one successor through the backend when supported. */
+	private async completeJob(job: queue.QueueJob, execution: QueueJobExecution): Promise<boolean> {
 		const [nextJob, ...remainingJobs] = job.payload.chained ?? [];
+		if (!nextJob || (this.driver.completeWithSuccessor && execution.canAdvanceChain && !(await execution.canAdvanceChain()))) {
+			return await this.driver.delete(job);
+		}
 
-		if (!nextJob) return;
-
-		await this.dispatchSerializedJob(nextJob, {
+		const successor = this.createDispatch(nextJob.job, nextJob.data, {
 			queue: job.queue,
 			maxTries: job.payload.maxTries,
 			backoff: job.payload.backoff,
-		}, remainingJobs);
+		}, nextJob.displayName, remainingJobs);
+		if (this.driver.completeWithSuccessor) {
+			successor.payload.backoff = job.payload.backoff;
+			const id = await this.driver.completeWithSuccessor(job, successor);
+			if (id === null) return false;
+			await this.publishDispatch(successor, id);
+			return true;
+		}
+		await this.submitJob(successor);
+		return await this.driver.delete(job);
+	}
+
+	/** Matches a successful run attempt to its delivery, including when SQL committed before a Redis interruption. */
+	private async completedRunDelivery(run: RunnableJob, id: queue.QueueJobId): Promise<boolean> {
+		if (run.status !== 'completed') return false;
+		return Boolean(await JobRunAttempt.where({
+			runId: run.id, attempt: run.attemptCount, deliveryId: String(id), status: 'completed',
+		}).first());
 	}
 
 	/**
@@ -866,10 +899,22 @@ export class Queue implements queue.QueueService {
 		name: string,
 		data: Record<string, unknown>,
 		options: queue.DispatchOptions,
+		displayName?: string,
+		chained?: queue.SerializedQueuedJob[],
+		retryOf?: queue.QueueFailedJobRetryReference,
+	): Promise<queue.QueueJobId> {
+		return await this.submitJob(this.createDispatch(name, data, options, displayName, chained, retryOf));
+	}
+
+	/** Prepares a portable job record for durable dispatch or chain promotion. */
+	private createDispatch(
+		name: string,
+		data: Record<string, unknown>,
+		options: queue.DispatchOptions,
 		displayName: string = name,
 		chained: queue.SerializedQueuedJob[] = [],
 		retryOf?: queue.QueueFailedJobRetryReference,
-	): Promise<queue.QueueJobId> {
+	): queue.QueueDriverPushInput {
 		const now = unixTimestamp();
 		const retryUntil = queueRetryUntil(now, options.retryUntilSeconds);
 		const payload: queue.JobEnvelope<Record<string, unknown>> = {
@@ -887,18 +932,23 @@ export class Queue implements queue.QueueService {
 		const queue = options.queue || this.options.queue || 'default';
 		const delaySeconds = options.delaySeconds || 0;
 
-		const jobId = await this.driver.push({
-			queue,
-			payload,
-			delaySeconds,
-			createdAt: now,
-		});
+		return { queue, payload, delaySeconds, createdAt: now };
+	}
 
+	/** Submits an independent job and then publishes its acknowledged dispatch. */
+	private async submitJob(job: queue.QueueDriverPushInput): Promise<queue.QueueJobId> {
+		const id = await this.driver.push(job);
+		await this.publishDispatch(job, id);
+		return id;
+	}
+
+	/** Publishes lifecycle metadata for an already stored job. */
+	private async publishDispatch({ queue, payload, delaySeconds }: queue.QueueDriverPushInput, jobId: queue.QueueJobId): Promise<void> {
 		await this.events.publish({
 			action: 'dispatched',
 			timestamp: new Date().toISOString(),
 			queue,
-			jobName: name,
+			jobName: payload.job,
 			jobId,
 			jobUuid: payload.uuid,
 			attempts: 0,
@@ -906,10 +956,8 @@ export class Queue implements queue.QueueService {
 			delaySeconds,
 			origin: payload.origin,
 			retryOf: payload.retryOf,
-			payloadData: data,
+			payloadData: payload.data,
 		});
-
-		return jobId;
 	}
 
 	/**
