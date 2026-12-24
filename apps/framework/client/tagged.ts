@@ -1,9 +1,10 @@
 import type { DocArticle } from './docs';
-import current from '../content/editions/typescript-0.1.1.json' with { type: 'json' };
+import current from '../content/editions/typescript-0.1.2.json' with { type: 'json' };
+import maintenance from '../content/editions/typescript-0.1.1.json' with { type: 'json' };
 import previous from '../content/editions/typescript-0.1.0.json' with { type: 'json' };
 
 /** Reviewed tag snapshots in display order. Server and generator only. */
-export const archives = [current, previous].map(snapshot => ({
+export const archives = [current, maintenance, previous].map(snapshot => ({
 	version: snapshot.tag.slice('framework-'.length),
 	commit: snapshot.commit,
 	sha256: snapshot.sha256,

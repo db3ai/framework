@@ -1084,8 +1084,8 @@ Notes outage verification (`contracts/test-notes-cache-outage.mjs`)
 
 ## Shared Redis queue
 
-The updated TypeScript source works with Go and Rust v0.1.0 for ordinary
-Redis jobs. Published TypeScript App 0.1.1 requires an inline job ID and
+TypeScript App 0.1.2 works with Go and Rust v0.1.0 for ordinary Redis jobs.
+TypeScript App 0.1.1 requires an inline job ID and
 cannot read native jobs. Keep older workers and producers on a separate
 prefix until their backlog drains, including scheduled retries. For rollback,
 route new work to that isolated pool and finish pending work with compatible

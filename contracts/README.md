@@ -2,8 +2,7 @@
 
 ## Shared Redis queue
 
-Use the Redis queue driver in each edition. The TypeScript implementation
-in this checkout targets the same format as Go and Rust v0.1.0. The released
+Use the Redis queue driver in each edition. TypeScript App 0.1.2 uses the same format as Go and Rust v0.1.0. The released
 TypeScript App 0.1.1 expects an inline job ID and cannot consume native jobs.
 The package version inside a local build alone does not prove compatibility.
 

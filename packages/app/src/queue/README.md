@@ -350,7 +350,7 @@ transactional outbox contract exists yet.
 
 ## Sharing Redis with Go and Rust
 
-This source driver supports ordinary jobs from Go and Rust v0.1.0. TypeScript
+TypeScript App 0.1.2 supports ordinary jobs from Go and Rust v0.1.0. TypeScript
 App 0.1.1 cannot read native deliveries. Give the upgraded workers a fresh
 prefix and drain the old backlog separately. For an in-place upgrade, stop
 every old reader and writer first. The new reader accepts legacy ready,
@@ -361,7 +361,7 @@ schema in every language. All eligible workers must implement the handler.
 Keep the job ID opaque and pass the original claimed job back to the driver.
 An expired lease cannot complete, fail, renew or release a later attempt.
 Use an application idempotency key for external effects. See the
-[worker matrix and migration guide](../../../../contracts/README.md#shared-redis-queue).
+[worker matrix and migration guide](https://github.com/db3ai/framework/blob/framework-v0.1.2/contracts/README.md#shared-redis-queue).
 
 ## Drivers and shutdown
 

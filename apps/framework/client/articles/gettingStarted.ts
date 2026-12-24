@@ -17,7 +17,7 @@ export const installationArticle: DocArticle = {
 			'The runtime package is `@db3.ai/app`. Its matching `@db3.ai/pure` dependency contains portable helpers. Fastify is optional: install it for this HTTP example, not for a script that only uses Storage.',
 		] },
 		{ id: 'install', title: 'Install the public npm release', paragraphs: [
-			'This walkthrough uses the examples shipped with `@db3.ai/app@0.1.1`. npm installs the matching Pure package as a dependency. Run these commands from the directory where you want to create your project.',
+			'This walkthrough uses the examples shipped with `@db3.ai/app@0.1.2`. npm installs the matching Pure package as a dependency. Run these commands from the directory where you want to create your project.',
 		], codeSampleId: 'released-install' },
 		{ id: 'development-tools', title: 'Add the development tools', paragraphs: [
 			'`tsx` runs the copied TypeScript examples, TypeScript checks them, and Vitest runs your application tests. Fastify owns the HTTP listener; `App` owns framework services.',
@@ -37,7 +37,7 @@ export const installationArticle: DocArticle = {
 		], links: [{ label: 'Create an app and test it', articleId: 'create-app' }, { label: 'Your standalone application layout', articleId: 'create-app', sectionId: 'layout' }] },
 	],
 	codeSamples: [
-		{ id: 'released-install', title: 'Create a project and install App 0.1.1', language: 'bash', code: 'mkdir my-db3-app\ncd my-db3-app\nnpm init -y\nnpm pkg set type=module\nnpm pkg set private=true --json\nnpm install @db3.ai/app@0.1.1' },
+		{ id: 'released-install', title: 'Create a project and install App 0.1.2', language: 'bash', code: 'mkdir my-db3-app\ncd my-db3-app\nnpm init -y\nnpm pkg set type=module\nnpm pkg set private=true --json\nnpm install @db3.ai/app@0.1.2' },
 		{ id: 'tools', title: 'Install HTTP and development dependencies', language: 'bash', code: 'npm install fastify@^5\nnpm install --save-dev tsx@^4 typescript@^6 @types/node@^24 vitest@^4' },
 		{ id: 'test-env', title: '.env (test databases only)', language: 'bash', code: 'DB_CONNECTION=mariadb\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=your_test_user\nDB_PASSWORD=your_test_password\nDB_DATABASE=db3_app_test\nDB_TEST_DATABASE_PREFIX=db3_app_test' },
 	], relatedIds: ['create-app', 'app', 'auth'],

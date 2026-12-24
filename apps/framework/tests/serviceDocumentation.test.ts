@@ -37,7 +37,7 @@ test('the complete service index leads to specific guides and exact nonempty ref
 
 test('installation and first requests use the published HTTP example', () => {
 	const markdown = documentationArticleMarkdown(findArticle('installation')!);
-	assert.match(markdown, /npm install @db3\.ai\/app@0\.1\.1/);
+	assert.match(markdown, /npm install @db3\.ai\/app@0\.1\.2/);
 	assert.doesNotMatch(markdown, /not published|\/path\/to\//);
 	const firstApp = documentationArticleMarkdown(findArticle('create-app')!);
 	assert.match(firstApp, /"status":"ok"/);

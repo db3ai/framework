@@ -125,7 +125,7 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 	const home = await server.inject('/framework/docs');
 	assert.equal(home.statusCode, 200);
 	assert.match(home.body, /Follow a request through the app/);
-	for (const edition of ['go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
+	for (const edition of ['go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.2', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
 		const base = '/framework/docs/' + edition + '/';
 		const page = await server.inject(base + 'app');
 		const md = await server.inject(base + 'app.md');
@@ -137,6 +137,12 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 		assert.ok(md.body.includes(base + 'guide-api.md'));
 		assert.ok(index.body.includes(base + 'app.md'));
 	}
+	const queue = await server.inject('/framework/docs/typescript/v0.1.2/queue-overview.md');
+	assert.equal(queue.statusCode, 200);
+	assert.match(queue.body, /TypeScript App 0\.1\.2 shares ordinary Redis jobs/);
+	const legacy = await server.inject('/framework/docs/typescript/v0.1.1/queue-overview.md');
+	assert.equal(legacy.statusCode, 200);
+	assert.doesNotMatch(legacy.body, /TypeScript App 0\.1\.2/);
 	for (const path of ['typescript/v0.1.1/dock', 'typescript/v0.1.0/dock.md', 'typescript/v9.0.0/app', 'go/0.1.0/missing']) {
 		assert.equal((await server.inject('/framework/docs/' + path)).statusCode, 404, path);
 	}
