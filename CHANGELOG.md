@@ -5,6 +5,16 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-24
+
+- App Redis queues accept ordinary jobs from Go and Rust v0.1.0. Claims preserve
+	the submitted JSON and use Redis time and a unique token to protect each attempt.
+- Workers can retain a result and advance a same-queue chain when the current
+	lease completes. A stale worker cannot settle a later attempt.
+- Upgrade producers and workers together. Prefer a new Redis prefix while
+	older pools drain. App 0.1.1 cannot read the new records. The new reader
+	accepts older jobs and respects active reservations.
+
 ## [0.1.1] - 2026-11-07
 
 - Require a provisioned, verified administrator and a recent sign-in for Starter

@@ -270,10 +270,11 @@ payments need application/provider idempotency. Avoid a non-transactional
 `chain()` for ordered work and `batch()` for independent jobs. Register every
 job that can appear in a chain, not just its first class.
 
-A chain persists the first job with its remaining steps. Success dispatches the
-next step before deleting the predecessor. Those transitions are not atomic: a
-crash between them can duplicate the successor. Every step still needs
-idempotency and important workflows need reconciliation.
+A chain persists the first job with its remaining steps. The Redis driver
+completes the parent and publishes one same-queue successor in a single
+lease-checked operation. Drivers without this operation dispatch the next step
+before deleting the predecessor. A crash between those writes can duplicate
+the successor. Make every step idempotent.
 
 Successors inherit queue, maximum attempts and backoff. They do not inherit the
 root's origin, initial delay or ordinary retry deadline. A terminal failure
@@ -293,6 +294,21 @@ That still leaves a crash window between commit and dispatch. For work that
 must not be missed, write an application outbox in the same transaction and
 publish it with idempotency and reconciliation. No built-in `afterCommit()` or
 transactional outbox contract exists yet.
+
+## Sharing Redis with Go and Rust
+
+TypeScript App 0.1.2 supports ordinary jobs from Go and Rust v0.1.0. TypeScript
+App 0.1.1 cannot read native deliveries. Give the upgraded workers a fresh
+prefix and drain the old backlog separately. For an in-place upgrade, stop
+every old reader and writer first. The new reader accepts legacy ready,
+delayed and expired jobs and respects outstanding reservations.
+
+Configure the same Redis database, prefix, queue name, stable job name and JSON
+schema in every language. All eligible workers must implement the handler.
+Keep the job ID opaque and pass the original claimed job back to the driver.
+An expired lease cannot complete, fail, renew or release a later attempt.
+Use an application idempotency key for external effects. See the
+[worker matrix and migration guide](https://github.com/db3ai/framework/blob/framework-v0.1.2/contracts/README.md#shared-redis-queue).
 
 ## Drivers and shutdown
 
@@ -391,7 +407,7 @@ terminal history, repair/replay, worker drain, repeatable output and input
 validation. Explained with separate tests/reference: leases, Redis, lifecycle
 observers, hooks, chains, batches and console adapters.
 
-Not implemented: hard job timeout/cancellation, built-in unique jobs, atomic
+Not implemented: hard job timeout/cancellation, built-in unique jobs, atomic SQL
 chain handoff, first-class tracked batches, retry-all, automatic pruning or a
 transactional outbox. Follow-up walkthroughs: shared-storage deployment,
 provider-backed AI budgets, idempotent email, and failure-retention operations.

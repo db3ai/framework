@@ -96,6 +96,9 @@ export interface QueueDriver {
 	 */
 	delete(job: QueueJob): Promise<boolean>;
 
+	/** Completes a live attempt with one immediately eligible successor on the same queue. Null means ownership was lost. */
+	completeWithSuccessor?(job: QueueJob, successor: QueueDriverPushInput): Promise<QueueJobId | null>;
+
 	/**
 	 * Releases an owned failed attempt while consuming the attempt.
 	 *
