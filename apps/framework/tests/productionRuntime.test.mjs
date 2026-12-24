@@ -137,6 +137,12 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 		assert.ok(md.body.includes(base + 'guide-api.md'));
 		assert.ok(index.body.includes(base + 'app.md'));
 	}
+	for (const language of ['go', 'rust']) {
+		const queue = await server.inject('/framework/docs/' + language + '/0.1.0/queue-overview.md');
+		assert.equal(queue.statusCode, 200);
+		assert.match(queue.body, /### Run a Redis-backed queue/);
+		assert.match(queue.body, /edition-contracts-[a-f0-9]+\.md#shared-redis-queue/);
+	}
 	const queue = await server.inject('/framework/docs/typescript/v0.1.2/queue-overview.md');
 	assert.equal(queue.statusCode, 200);
 	assert.match(queue.body, /TypeScript App 0\.1\.2 shares ordinary Redis jobs/);

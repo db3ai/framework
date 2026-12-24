@@ -77,7 +77,7 @@ const subjects: Record<string, string> = {
 	'realtime-uploads': 'upload-larger-notes-attachments push-results-from-a-separate-worker',
 	'realtime-inventory': 'watch-notes-changes',
 	'realtime-permissions': 'watch-local-session-presence show-app-navigation-for-the-current-viewer',
-	'queue-overview': 'generate-a-background-job dispatch-a-job-from-the-console configure-job-retries inspect-failed-deliveries chain-queue-jobs batch-queue-jobs configure-a-worker-pool run-combined-or-separate-roles',
+	'queue-overview': 'generate-a-background-job run-a-redis-backed-queue dispatch-a-job-from-the-console configure-job-retries inspect-failed-deliveries chain-queue-jobs batch-queue-jobs configure-a-worker-pool run-combined-or-separate-roles',
 	scheduler: 'schedule-a-queued-job resolve-a-local-scheduled-time operate-the-notes-schedule notes-scheduled-workflow',
 	flows: 'edit-workflow-definition-files open-the-notes-workflow-designer inspect-and-replay-notes-workflow-runs run-an-agent-in-a-workflow',
 	mail: 'configure-a-mail-transport send-transactional-mail',
