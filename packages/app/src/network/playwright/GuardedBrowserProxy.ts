@@ -7,11 +7,32 @@ import { BlockedUrlError } from '../BlockedUrlError';
 import { normalizedUrlHostname } from '../privateNetworkAddresses';
 import { publicAddressLookup } from '../publicAddressLookup';
 
-/** Internal connection policy; the browser adapter owns request attribution. */
-interface ProxyOptions {
+/** Connection policy for an app-owned Chromium proxy. */
+export interface BrowserProxyOptions {
 	allowPrivate?: boolean;
+	/** Restricts every browser connection to an exact host-selected HTTP origin. */
+	allowedOrigin?: string;
 	requestTimeoutMs?: number;
-	onBlocked: (url: string, error: BlockedUrlError) => void;
+	onBlocked?: (url: string, error: BlockedUrlError) => void;
+}
+
+/** Private connection settings to pass directly to the owned Chromium context. */
+export interface BrowserProxySettings {
+	server: string;
+	bypass: string;
+	username: string;
+	password: string;
+}
+
+/** Starts a proxy for an app-owned Chromium context and cleans up failed startup. */
+export async function startBrowserProxy(options: BrowserProxyOptions = {}): Promise<{ settings: BrowserProxySettings; close(): void }> {
+	const proxy = new GuardedBrowserProxy(options);
+	try {
+		return { settings: await proxy.start(), close: () => proxy.close() };
+	} catch (error) {
+		proxy.close();
+		throw error;
+	}
 }
 
 /**
@@ -22,7 +43,8 @@ interface ProxyOptions {
  * Redirects create normal browser requests and cannot escape the proxy's policy.
  */
 export class GuardedBrowserProxy {
-	readonly #options: ProxyOptions;
+	readonly #options: BrowserProxyOptions;
+	readonly #origin?: string;
 	readonly #sockets = new Set<Duplex>();
 	readonly #server = createServer();
 	readonly #username = 'db3-browser';
@@ -30,8 +52,14 @@ export class GuardedBrowserProxy {
 	#closed = false;
 
 	/** Creates an unstarted, isolated browser proxy. */
-	constructor(options: ProxyOptions) {
+	constructor(options: BrowserProxyOptions = {}) {
 		this.#options = options;
+		if (options.allowedOrigin !== undefined) {
+			const target = new URL(options.allowedOrigin);
+			if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
+				target.pathname !== '/' || target.search || target.hash) throw new BlockedUrlError('Choose one HTTP origin for the browser.');
+			this.#origin = target.origin;
+		}
 		this.#server.on('connection', socket => this.#track(socket));
 		this.#server.on('request', (request, response) => { void this.#forward(request, response); });
 		this.#server.on('connect', (request, socket, head) => { void this.#tunnel(request, socket, head); });
@@ -42,7 +70,7 @@ export class GuardedBrowserProxy {
 	 * Starts the proxy on an ephemeral loopback port.
 	 * @returns Chromium proxy options; the bypass rule includes loopback traffic.
 	 */
-	async start(): Promise<{ server: string; bypass: string; username: string; password: string }> {
+	async start(): Promise<BrowserProxySettings> {
 		await new Promise<void>((resolve, reject) => {
 			this.#server.once('error', reject);
 			this.#server.listen(0, '127.0.0.1', () => {
@@ -80,6 +108,15 @@ export class GuardedBrowserProxy {
 		return request.headers['proxy-authorization'] === `Basic ${Buffer.from(`${this.#username}:${this.#password}`).toString('base64')}`;
 	}
 
+	/** Validates the configured origin before resolving or opening a browser destination. */
+	async #destination(raw: string): Promise<URL> {
+		if (this.#origin !== undefined && URL.parse(raw)?.origin !== this.#origin) {
+			throw new BlockedUrlError('The browser destination is outside the configured origin.');
+		}
+		await assertPublicUrl(raw, this.#options);
+		return new URL(raw);
+	}
+
 	/**
 	 * Streams a normal HTTP proxy request through a validated connection.
 	 * @param request - Browser's absolute-form request.
@@ -92,8 +129,7 @@ export class GuardedBrowserProxy {
 		}
 		const url = request.url ?? '';
 		try {
-			await assertPublicUrl(url, this.#options);
-			const destination = new URL(url);
+			const destination = await this.#destination(url);
 			if (destination.protocol !== 'http:') throw new BlockedUrlError('HTTPS browser requests must use a CONNECT tunnel.');
 			if (this.#closed || response.destroyed) return;
 			const headers: OutgoingHttpHeaders = { ...request.headers, host: destination.host };
@@ -137,9 +173,8 @@ export class GuardedBrowserProxy {
 		}
 		const url = `https://${request.url ?? ''}/`;
 		try {
-			await assertPublicUrl(url, this.#options);
+			const destination = await this.#destination(url);
 			if (this.#closed || browser.destroyed) return;
-			const destination = new URL(url);
 			const upstream = connect({
 				host: normalizedUrlHostname(destination.hostname),
 				port: Number(destination.port || 443),
@@ -167,6 +202,6 @@ export class GuardedBrowserProxy {
 	/** Records policy refusals without allowing observer failures to escape I/O. */
 	#reportBlocked(url: string, error: unknown): void {
 		if (!(error instanceof BlockedUrlError)) return;
-		try { this.#options.onBlocked(url, error); } catch { /* Observers cannot change network enforcement. */ }
+		try { this.#options.onBlocked?.(url, error); } catch { /* Observers cannot change network enforcement. */ }
 	}
 }

@@ -1,0 +1,27 @@
+{
+	"version": 1,
+	"author": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAA",
+		"owner": "alpha",
+		"name": "Original author name"
+	},
+	"other": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAB",
+		"owner": "beta",
+		"name": "Other author"
+	},
+	"posts": [
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAC", "title": "First post", "author": "01ARZ3NDEKTSV4RRFFQ69G5FAA"},
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAD", "title": "Second post", "author": "01ARZ3NDEKTSV4RRFFQ69G5FAA"},
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAE", "title": "Unassigned post", "author": null}
+	],
+	"privateValue": "Synthetic unprojected value",
+	"pendingName": "Pending edit",
+	"patchName": "Temporary edit of a trashed author",
+	"counts": {
+		"initial": {"live": 2, "trashed": 0, "total": 2},
+		"deleted": {"live": 1, "trashed": 1, "total": 2},
+		"restored": {"live": 2, "trashed": 0, "total": 2},
+		"purged": {"live": 1, "trashed": 0, "total": 1}
+	}
+}

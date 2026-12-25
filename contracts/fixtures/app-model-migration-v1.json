@@ -1,0 +1,9 @@
+{
+	"app": "review_labels",
+	"table": "review_labels_labels",
+	"initialVersion": "1.0.0",
+	"upgradeVersion": "1.1.0",
+	"row": { "id": "01J00000000000000000000000", "label": "Needs review" },
+	"field": { "name": "colour", "length": 24 },
+	"migration": "add_review_colour"
+}

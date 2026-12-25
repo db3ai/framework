@@ -60,10 +60,11 @@ function renderAttributes(attributes: DocumentHeadAttributes = {}, tag: keyof ty
  */
 function isSafeHeadUrl(value: string, localOnly: boolean): boolean {
 	if (!value || /[\\\u0000-\u001f\u007f]/.test(value)) return false;
+	const input = value.trim();
+	if (!input || localOnly && /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(input)) return false;
 	try {
-		const base = 'https://document.invalid';
-		const target = new URL(value, base);
-		return ['http:', 'https:'].includes(target.protocol) && (!localOnly || target.origin === base);
+		const target = new URL(input, 'https://document.invalid');
+		return ['http:', 'https:'].includes(target.protocol);
 	} catch {
 		return false;
 	}
@@ -92,7 +93,7 @@ function escapeHtml(value: string): string {
  */
 function escapeScriptContent(value: string): string {
 	return value
-		.replace(/<\/script/gi, '<\\/script')
+		.replace(/<\/script/gi, match => `<\\/${match.slice(2)}`)
 		.replace(/\u2028/g, '\\u2028')
 		.replace(/\u2029/g, '\\u2029');
 }

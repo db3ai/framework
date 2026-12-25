@@ -1,8 +1,7 @@
 # Scheduler
 
-Schedules are declared in application code and run as ordinary queue jobs. There is
-no scheduler process and no cron: each run is a delayed job that waits in the queue
-until it is due, and the process that takes jobs runs it like any other job.
+Declare schedules in application code. Each occurrence waits in the queue as a
+delayed job. A worker takes it when due.
 
 ```ts
 schedule.job(DatabaseBackupJob).dailyAt('02:00').timezone('Europe/London');
@@ -35,8 +34,8 @@ export function registerSchedule(app: App): void {
 }
 ```
 
-Declare schedules in every process the same way you register jobs. The code never
-says which process runs them.
+Declare schedules and jobs in every process. Use `onQueue('reports')` to route
+new occurrences to an assigned pool. Existing deliveries keep their stored queue.
 
 ## How runs are queued
 
@@ -50,29 +49,18 @@ schedule name and minute. That key is the only coordination between processes:
    an app enabled at runtime, are queued as they register.
 2. When a worker claims a scheduled job, the run queues the one after it, before
    the job itself runs. A long or failing run never stops the next one.
-3. A run that is late, because no process was taking jobs at its time, runs once
-   when one starts. The next run is the next due time after now; missed minutes are
-   not caught up one by one.
+3. A late run executes when a worker returns. Its successor is the next due time
+   after now.
 
-If the next run cannot be queued (the database or queue is briefly away, or the
-app is mid-change, such as being enabled), the error is logged and the process
-tries again after 5 seconds, doubling up to every 5 minutes, until it succeeds.
-A minute whose row never reached the queue (a failed dispatch, or a process that
-stopped between claiming and dispatching for over a minute) is taken over, so the
-schedule keeps running. Turning an app off or upgrading it cancels its waiting
-runs; if the change is refused they are queued again, including schedules whose
-job comes from a factory.
+Workers log scheduling failures and retry after five seconds, backing off to
+five minutes. A scheduler can reclaim an occurrence left without a delivery
+for a minute. The queue driver handles waiting. Idle SQL workers check at
+`QUEUE_WORKER_INTERVAL_MS` (one second by default). Redis wakes on pushes
+and delayed-job deadlines.
 
-`keep()` at start also replaces a run whose job was lost. There is no polling of
-its own: the delayed job waits in the queue driver. On the database driver an idle
-worker checks every second (`QUEUE_WORKER_INTERVAL_MS`); on the Redis driver it
-blocks until a job is pushed or the next delayed job is due.
-
-Which process takes jobs is deployment config. By default one process, the app's
-web process, takes every queue and so also keeps the schedules. To split jobs out,
-give processes queues in `db3.app.json` (Cloud passes them to the process as
-`DB3_QUEUES`): any process that takes jobs keeps the schedules, so nothing else
-needs to move.
+By default, the web process takes every queue and keeps the schedules. Assign
+queues to individual processes in `db3.app.json`. Cloud sets `DB3_QUEUES` from
+that configuration. Each worker keeps the shared schedules.
 
 ## Apps turned off, removed or upgraded
 
@@ -121,14 +109,15 @@ The shared CLI registers:
 
 ```text
 scheduler:list
+scheduler:keep
 scheduler:run <name>
 scheduler:history --limit=25 --status=failed
 ```
 
-`scheduler:list` validates and prints the declared schedules. `scheduler:run`
-queues one run of a schedule now, beside its regular runs; a worker performs it.
-`scheduler:history` reads recent runs. `createSchedulerCommands` is available
-through `@db3.ai/app/scheduler/commands` for embedded runners.
+`scheduler:list` prints the declarations. `scheduler:keep` reconciles the next
+occurrences once. `scheduler:run` queues an immediate occurrence.
+`scheduler:history` reads outcomes. Import `createSchedulerCommands` from
+`@db3.ai/app/scheduler/commands` for embedded runners.
 
 ## Runnable example and testing
 

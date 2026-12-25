@@ -1,0 +1,15 @@
+{
+	"version": 1,
+	"concurrency": 8,
+	"recordCount": 17,
+	"lastId": 9007199254740991,
+	"lastReferenceDepth": 63,
+	"model": "notes.lookup-record",
+	"unavailableModel": "notes.unavailable-record",
+	"class": "notes.lookup-request",
+	"repeated": [1, 8, 17, 1],
+	"stringKey": "1",
+	"missingId": 99,
+	"beforeTitle": "Before dispatch",
+	"currentTitle": "Current note"
+}

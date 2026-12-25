@@ -99,3 +99,20 @@ test('native installation guides start from public tags and include consumer dep
 		else assert.ok(guide.body.includes('git = "https://github.com/db3ai/framework-rust.git", tag = "v0.1.0"'));
 	}
 });
+
+test('0.2.0 guides install the matching public edition and retain the preview', async () => {
+	const server = Fastify();
+	registerDocumentationFeeds(server, {});
+	try {
+		for (const language of ['typescript', 'go', 'rust']) {
+			const guide = await server.inject(`/framework/docs/${language}/0.2.0/getting-started.md`);
+			assert.equal(guide.statusCode, 200);
+			assert.ok(guide.body.includes(language === 'typescript' ? '@db3.ai/create@0.2.0' : `--branch v0.2.0 https://github.com/db3ai/framework-${language}.git`));
+			const previous = await server.inject(`/framework/docs/${language}/0.1.0/getting-started.md`);
+			assert.equal(previous.statusCode, 200);
+			assert.doesNotMatch(previous.body, /@0\.2\.0|--branch v0\.2\.0/);
+		}
+	} finally {
+		await server.close();
+	}
+});

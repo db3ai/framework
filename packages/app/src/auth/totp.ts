@@ -59,7 +59,7 @@ export function matchTotp(secret: string, code: string, options: { now?: number;
 	if (!/^\d{6}$/.test(given)) return null;
 	const current = totpStep(options.now);
 	for (const step of [current - 1, current, current + 1]) {
-		if (options.after != null && step <= options.after) continue;
+		if (step < 0 || (options.after != null && step <= options.after)) continue;
 		if (timingSafeEqual(Buffer.from(totpCode(secret, step)), Buffer.from(given))) return step;
 	}
 	return null;
@@ -71,11 +71,11 @@ export function totpUri(secret: string, options: { issuer: string; account: stri
 	return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(options.issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${TOTP_STEP_SECONDS}`;
 }
 
-/** Ten one-time recovery codes, like `k7qp-3mzx`, for when the authenticator is lost. */
+/** Generates 80-bit recovery codes for when the authenticator is lost. */
 export function generateRecoveryCodes(count = 10): string[] {
 	return Array.from({ length: count }, () => {
-		const code = base32Encode(randomBytes(5)).toLowerCase();
-		return `${code.slice(0, 4)}-${code.slice(4, 8)}`;
+		const code = base32Encode(randomBytes(10)).toLowerCase();
+		return `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8, 12)}-${code.slice(12)}`;
 	});
 }
 

@@ -12,8 +12,12 @@ export class CacheManagerDriver implements cache.CacheDriver {
 	 * Creates a driver around one configured Cache Manager instance.
 	 *
 	 * @param manager - Cache Manager instance containing the selected Keyv store.
+	 * @param copyReads - Give each caller its own copy after memory lookup and coalescing.
 	 */
-	constructor(private readonly manager: ManagedCache) {}
+	constructor(
+		private readonly manager: ManagedCache,
+		private readonly copyReads = false,
+	) {}
 
 	/**
 	 * Retrieves a cached value from Cache Manager.
@@ -22,7 +26,7 @@ export class CacheManagerDriver implements cache.CacheDriver {
 	 * @returns Cached value or undefined after a miss.
 	 */
 	async get<TValue>(key: string): Promise<TValue | undefined> {
-		return this.manager.get<TValue>(key);
+		return this.copyResult(await this.manager.get<TValue>(key));
 	}
 
 	/**
@@ -54,7 +58,16 @@ export class CacheManagerDriver implements cache.CacheDriver {
 		factory: cache.CacheValueFactory<TValue>,
 		options: cache.CacheGetOrSetOptions<TValue> = {},
 	): Promise<TValue> {
-		return this.manager.wrap(key, factory, options);
+		const threshold = options.refreshThreshold;
+		if (this.copyReads && typeof threshold === 'function') {
+			options = { ...options, refreshThreshold: value => threshold(structuredClone(value)) };
+		}
+		return this.copyResult(await this.manager.wrap(key, factory, options));
+	}
+
+	/** Detaches the result after Cache Manager has finished sharing one factory. */
+	private copyResult<TValue>(value: TValue): TValue {
+		return this.copyReads ? structuredClone(value) : value;
 	}
 
 	/**

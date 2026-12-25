@@ -1,0 +1,14 @@
+{
+	"version": 1,
+	"table": "notes_auth_factors",
+	"identity": {
+		"name": "Notes authenticator owner",
+		"email": "notes-factor-owner@example.test",
+		"password": "notes-authenticator-test-password"
+	},
+	"otherIdentity": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+	"issuer": "Notes local fixture",
+	"labels": { "pending": "  setup requested  ", "confirmed": "  authenticator enrolled  " },
+	"wrongProof": "invalid-fixture-proof",
+	"recoveryCodeCount": 10
+}

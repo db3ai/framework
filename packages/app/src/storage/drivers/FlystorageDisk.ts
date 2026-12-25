@@ -146,7 +146,12 @@ export class FlystorageDisk implements StorageDisk {
 	 * @returns Readable stream for the stored file.
 	 */
 	async read(path: string): Promise<Readable> {
-		return this.storage.read(normalizeStoragePath(path));
+		const controller = new AbortController();
+		const stream = await this.storage.read(normalizeStoragePath(path), { abortSignal: controller.signal });
+		stream.once('close', () => {
+			if (!stream.readableEnded) controller.abort();
+		});
+		return stream;
 	}
 
 	/**
@@ -197,7 +202,7 @@ export class FlystorageDisk implements StorageDisk {
 	 * Deletes a file from this disk.
 	 *
 	 * @param path - Relative storage path to delete.
-	 * @returns True when a file was removed.
+	 * @returns Whether the disk observed the file before the provider confirmed deletion.
 	 */
 	async delete(path: string): Promise<boolean> {
 		const normalized = normalizeStoragePath(path);

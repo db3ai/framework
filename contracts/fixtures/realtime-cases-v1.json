@@ -1,0 +1,69 @@
+{
+	"format": 1,
+	"section": "realtime",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Publish a committed application event": "Application events",
+		"Watch Notes changes": "Notes realtime"
+	},
+	"cases": [
+		{
+			"id": "realtime.channels.v1",
+			"runner": "test-notes-realtime.mjs",
+			"args": ["--browser"],
+			"profile": "database",
+			"topics": ["Publish a committed application event", "Watch Notes changes", "Connect a browser client", "Watch local session presence", "Collaborate in a room", "Connect a machine client", "Read and update the inbox"]
+		},
+		{
+			"id": "realtime.websocket-limits.v1",
+			"runner": "test-notes-realtime.mjs",
+			"args": ["--socket-limits"],
+			"profile": "database",
+			"topics": ["Bound WebSocket resources"]
+		},
+		{
+			"id": "realtime.redis-handoff.v1",
+			"runner": "test-notes-realtime.mjs",
+			"args": ["--redis"],
+			"requires": "redis",
+			"profile": "redis-realtime",
+			"topics": ["Push results from a separate worker"]
+		},
+		{
+			"id": "realtime.redis-preview-drain.v1",
+			"runner": "test-notes-realtime.mjs",
+			"args": ["--redis-drain"],
+			"requires": "redis",
+			"profile": "redis-realtime",
+			"topics": ["Push results from a separate worker"]
+		},
+		{
+			"id": "realtime.notifications.v1",
+			"runner": "test-notes-notifications.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Deliver while a notice is unread"]
+		},
+		{
+			"id": "realtime.notifications-combined-shutdown.v1",
+			"runner": "test-notes-notifications.mjs",
+			"args": ["--combined-shutdown"],
+			"profile": "database",
+			"topics": ["Deliver while a notice is unread"]
+		},
+		{
+			"id": "realtime.web-push.v1",
+			"runner": "test-notes-push.mjs",
+			"args": ["--browser"],
+			"profile": "web-push-browser",
+			"topics": ["Send a Web Push notification"]
+		},
+		{
+			"id": "realtime.intercom-notifications.v1",
+			"runner": "test-notes-intercom.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Send an Intercom notification"]
+		}
+	]
+}

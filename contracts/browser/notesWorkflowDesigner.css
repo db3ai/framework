@@ -1,0 +1,30 @@
+html {
+	min-width: 320px;
+	min-height: 100%;
+}
+
+body {
+	margin: 0;
+	background: #f6f7fb;
+	color: #0f172a;
+	font-family: system-ui, sans-serif;
+}
+
+.notes-workflow-header {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	min-height: 3rem;
+	padding: 0 1rem;
+}
+
+.notes-workflow-header a {
+	color: inherit;
+}
+
+#workflow-editor {
+	box-sizing: border-box;
+	min-height: 35rem;
+	height: calc(100vh - 3rem);
+	padding: 0 1rem 1rem;
+}

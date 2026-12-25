@@ -1,0 +1,24 @@
+{
+	"maxEntries": 2,
+	"selectedStore": "notes-memory",
+	"requestedStore": "\ufeff\tnotes-memory\u2029",
+	"rejectedStore": "\u0085notes-memory",
+	"inactiveStore": "shared",
+	"missingStore": "missing",
+	"operations": [
+		{ "op": "set", "key": " notes:alice ", "value": { "count": 1 } },
+		{ "op": "set", "key": "notes:bob", "value": null },
+		{ "op": "get", "key": "notes:bob", "hit": true, "value": null },
+		{ "op": "get", "key": "notes:alice", "hit": true, "value": { "count": 1 } },
+		{ "op": "set", "key": "notes:carol", "value": 0 },
+		{ "op": "get", "key": "notes:bob", "hit": false },
+		{ "op": "forget", "key": "notes:alice" },
+		{ "op": "get", "key": "notes:alice", "hit": false },
+		{ "op": "get", "key": "notes:carol", "hit": true, "value": 0 },
+		{ "op": "set", "key": "notes:bob", "value": false },
+		{ "op": "get", "key": "notes:bob", "hit": true, "value": false },
+		{ "op": "clear" },
+		{ "op": "get", "key": "notes:bob", "hit": false },
+		{ "op": "get", "key": "notes:carol", "hit": false }
+	]
+}

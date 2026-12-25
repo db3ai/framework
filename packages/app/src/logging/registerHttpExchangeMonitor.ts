@@ -35,7 +35,8 @@ export function registerHttpExchangeMonitor(server: FastifyInstance, options: lo
 	if (!isInteractiveDevelopmentEnvironment(environment)) {
 		if (!options.requestBodies) return;
 		server.addHook('onSend', (request, _reply, payload, done) => {
-			if (request.body !== undefined && request.body !== null && request.body !== '' && !options.exclude?.(request)) {
+			const hiddenOnly = options.logHiddenRequestBodies && hiddenBodies.has(request);
+			if (request.body !== undefined && request.body !== null && request.body !== '' && (hiddenOnly || !options.exclude?.(request))) {
 				request.log.info({ requestHeaders: redactHeaders(request.headers), requestBody: requestBody(request) }, 'request body');
 			}
 			done(null, payload);

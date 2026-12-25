@@ -1,0 +1,335 @@
+{
+	"format": 1,
+	"cases": [
+		{
+			"name": "release config",
+			"lines": [
+				"# Configuration from a local Notes release",
+				"http {",
+				"  upstream notes_active { server notes.notes.svc:3000; server notes.notes.svc:3001 backup; server unix:/run/notes.sock; server [2001:db8::7]:8080; }",
+				"  upstream notes-previous { server prior:3000; }",
+				"  types { proxy_pass http://ignored:80; }",
+				"  server {",
+				"    listen 0.0.0.0:8080 default_server; listen [::]:8080 ipv6only=on;",
+				"    server_name notes.test notes-preview.test;",
+				"    location / { proxy_pass http://notes_active/; error_page 502 503 = @previous; error_page 504 = @other; }",
+				"    location @previous { proxy_pass https://notes-previous; }",
+				"    location = /health { return 200 \"Notes ready #1; state {ok}\"; }",
+				"    location ^~ /assets/ { root /app/public; }",
+				"    location /dynamic { proxy_pass http://$destination:3000; }",
+				"    location /nested { if ($request_method = GET) { proxy_pass https://worker.notes.svc:9080/private; } }",
+				"    location /outside { proxy_pass https://media.example.test:443/files; }",
+				"  }",
+				"  server { listen 9000; server_name secondary.test; location /health { return 204; } }",
+				"}"
+			],
+			"result": {
+				"routes": {
+					"upstreams": {
+						"notes_active": [
+							"notes.notes.svc",
+							"[2001:db8::7]"
+						],
+						"notes-previous": [
+							"prior"
+						]
+					},
+					"proxyPasses": [
+						"notes_active",
+						"notes-previous",
+						"worker.notes.svc",
+						"media.example.test"
+					],
+					"servers": [
+						{
+							"listen": [
+								"0.0.0.0:8080 default_server",
+								"[::]:8080 ipv6only=on"
+							],
+							"names": [
+								"notes.test",
+								"notes-preview.test"
+							],
+							"locations": [
+								{
+									"path": "/",
+									"proxyPass": "notes_active",
+									"returns": null,
+									"fallback": "@previous"
+								},
+								{
+									"path": "@previous",
+									"proxyPass": "notes-previous",
+									"returns": null,
+									"fallback": null
+								},
+								{
+									"path": "= /health",
+									"proxyPass": null,
+									"returns": "200 Notes ready #1; state {ok}",
+									"fallback": null
+								},
+								{
+									"path": "^~ /assets/",
+									"proxyPass": null,
+									"returns": null,
+									"fallback": null
+								},
+								{
+									"path": "/dynamic",
+									"proxyPass": "$destination",
+									"returns": null,
+									"fallback": null
+								},
+								{
+									"path": "/nested",
+									"proxyPass": null,
+									"returns": null,
+									"fallback": null
+								},
+								{
+									"path": "/outside",
+									"proxyPass": "media.example.test",
+									"returns": null,
+									"fallback": null
+								}
+							]
+						},
+						{
+							"listen": [
+								"9000"
+							],
+							"names": [
+								"secondary.test"
+							],
+							"locations": [
+								{
+									"path": "/health",
+									"proxyPass": null,
+									"returns": "204",
+									"fallback": null
+								}
+							]
+						}
+					]
+				},
+				"roles": {
+					"notes_active": "active",
+					"notes-previous": "previous"
+				}
+			}
+		},
+		{
+			"name": "duplicate definitions and a truncated snapshot",
+			"lines": [
+				"upstream docs_live { server earlier:80; }",
+				"upstream docs_live { server current:80; server current:81 backup; }",
+				"upstream docs_backup {}",
+				"upstream inactive {}",
+				"server { listen 8080; server_name secondary.test; location / {",
+				"  proxy_pass http://unix:/var/run/unused.sock; proxy_pass http://reachable:9000;",
+				"  error_page 404 /missing; error_page 500 = @fallback;",
+				"  return 503 'waiting; still here'; return 501;",
+				"}"
+			],
+			"result": {
+				"routes": {
+					"upstreams": {
+						"docs_live": [
+							"current"
+						],
+						"docs_backup": [],
+						"inactive": []
+					},
+					"proxyPasses": [
+						"reachable"
+					],
+					"servers": [
+						{
+							"listen": [
+								"8080"
+							],
+							"names": [
+								"secondary.test"
+							],
+							"locations": [
+								{
+									"path": "/",
+									"proxyPass": null,
+									"returns": "503 waiting; still here",
+									"fallback": "@fallback"
+								}
+							]
+						}
+					]
+				},
+				"roles": {
+					"docs_live": "active",
+					"docs_backup": "previous",
+					"inactive": "direct"
+				}
+			}
+		},
+		{
+			"name": "quoted text and whitespace",
+			"lines": [
+				"﻿server {",
+				"  server_name notes.test;",
+				"  location /images/ { proxy_pass http://[2001:db8::1]:8787/v1; }",
+				"  location /caption { return 200 \"a \\\"quoted\\\" note; # retained\"; }",
+				"  location /stream/ { proxy_pass grpc://opaque-backend; }",
+				"}"
+			],
+			"result": {
+				"routes": {
+					"upstreams": {},
+					"proxyPasses": [
+						"[2001:db8::1]"
+					],
+					"servers": [
+						{
+							"listen": [],
+							"names": [
+								"notes.test"
+							],
+							"locations": [
+								{
+									"path": "/images/",
+									"proxyPass": "[2001:db8::1]",
+									"returns": null,
+									"fallback": null
+								},
+								{
+									"path": "/caption",
+									"proxyPass": null,
+									"returns": "200 a \\\"quoted\\\" note; # retained",
+									"fallback": null
+								},
+								{
+									"path": "/stream/",
+									"proxyPass": null,
+									"returns": null,
+									"fallback": null
+								}
+							]
+						}
+					]
+				},
+				"roles": {}
+			}
+		},
+		{
+			"name": "empty inventory",
+			"lines": [
+				"# No routes in this config"
+			],
+			"result": {
+				"routes": {
+					"upstreams": {},
+					"proxyPasses": [],
+					"servers": []
+				},
+				"roles": {}
+			}
+		},
+		{
+			"name": "release suffixes",
+			"lines": [
+				"upstream current {} upstream docs_standby {} upstream docs_old {} upstream docs-ACTIVE {} upstream applications {}"
+			],
+			"result": {
+				"routes": {
+					"upstreams": {
+						"current": [],
+						"docs_standby": [],
+						"docs_old": [],
+						"docs-ACTIVE": [],
+						"applications": []
+					},
+					"proxyPasses": [],
+					"servers": []
+				},
+				"roles": {
+					"current": "active",
+					"docs_standby": "previous",
+					"docs_old": "previous",
+					"docs-ACTIVE": "direct",
+					"applications": "direct"
+				}
+			}
+		}
+	],
+	"cloud": {
+		"processes": [
+			{
+				"name": "web",
+				"kind": "web",
+				"port": 8080
+			},
+			{
+				"name": "notes",
+				"kind": "web",
+				"port": 3000
+			},
+			{
+				"name": "prior",
+				"kind": "web",
+				"port": 3000
+			},
+			{
+				"name": "worker",
+				"kind": "worker",
+				"port": 9080
+			}
+		],
+		"result": [
+			{
+				"process": "web",
+				"to": [
+					"notes",
+					"prior",
+					"worker"
+				],
+				"rules": [
+					{
+						"path": "/",
+						"to": [
+							"notes"
+						],
+						"action": "proxy notes_active"
+					},
+					{
+						"path": "= /health",
+						"to": [],
+						"action": "return 200 Notes ready #1; state {ok}"
+					},
+					{
+						"path": "^~ /assets/",
+						"to": [],
+						"action": "files"
+					},
+					{
+						"path": "/dynamic",
+						"to": [],
+						"action": "proxy $destination"
+					},
+					{
+						"path": "/nested",
+						"to": [],
+						"action": "files"
+					},
+					{
+						"path": "/outside",
+						"to": [],
+						"action": "proxy media.example.test"
+					},
+					{
+						"path": "/health",
+						"to": [],
+						"action": "return 204"
+					}
+				]
+			}
+		]
+	}
+}

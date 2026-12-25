@@ -17,6 +17,20 @@ const OPENAI_QUOTA_ERROR_CODES = new Set([
 	'insufficient_quota',
 ]);
 
+/** Public recovery code retained after a provider rejects the input context. */
+export const AI_CONTEXT_LIMIT_EXCEEDED = 'context_length_exceeded';
+
+/** Carries the recovery signal through SDK wrapping without including the provider's explanation. */
+export class AIContextLimitError extends Error {
+	readonly code = AI_CONTEXT_LIMIT_EXCEEDED;
+
+	/** Gives callers a safe terminal explanation. */
+	constructor() {
+		super('The agent could not complete this run.');
+		this.name = 'AIContextLimitError';
+	}
+}
+
 /**
  * Extracts stable OpenAI failure fields from SDK errors or response payloads.
  *
@@ -59,6 +73,12 @@ export function isOpenAIQuotaError(value: unknown): boolean {
 	const code = openAIProviderError(value).code;
 
 	return (code !== null && OPENAI_QUOTA_ERROR_CODES.has(code)) || /\b(?:you have )?no credits remaining\b/i.test(openAIProviderError(value).message);
+}
+
+/** Recognizes the provider code or the legacy explanation when the response supplies no code. */
+export function isOpenAIContextLimitError(value: unknown): boolean {
+	const { code, message } = openAIProviderError(value);
+	return code === AI_CONTEXT_LIMIT_EXCEEDED || code === null && /exceeds the context window|context_length_exceeded/i.test(message);
 }
 
 /**

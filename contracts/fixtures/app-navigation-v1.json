@@ -1,0 +1,26 @@
+{
+	"format": 1,
+	"appId": "note_labels",
+	"name": "Note Labels",
+	"icon": "◎",
+	"items": [
+		{ "id": "overview", "label": "Labels overview", "path": "" },
+		{ "id": "history", "label": "Label history", "path": "history" }
+	],
+	"viewers": [
+		{ "name": "owner", "mode": "live", "count": 2, "visible": true, "unavailable": false },
+		{ "name": "other", "mode": "live", "count": 0, "visible": true, "unavailable": false },
+		{ "name": "declared", "mode": "declared", "count": 0, "visible": true, "unavailable": false },
+		{ "name": "hidden", "mode": "hidden", "count": 0, "visible": false, "unavailable": false },
+		{ "name": "failing", "mode": "failing", "count": 0, "visible": false, "unavailable": true },
+		{ "name": "invalid", "mode": "live", "count": 9007199254740992, "visible": false, "unavailable": true }
+	],
+	"workspace": {
+		"appId": "workspace_notes",
+		"name": "Planning",
+		"otherName": "Research",
+		"foreignName": "Separate workspace",
+		"memo": "Keep the planning notes inside this workspace.",
+		"navigation": { "id": "memo", "label": "Memo", "path": "" }
+	}
+}

@@ -98,16 +98,16 @@ export class AgentStreamRecorder {
 	 * A retry must never see a new continuation without the finalized marker. The same
 	 * conversation lock keeps the sequence watermark and queued-followup exclusions atomic.
 	 */
-	async checkpoint(save: () => Promise<unknown>, history?: { model: string; input: agent.AgentModelInput }): Promise<void> {
+	async checkpoint(save: () => Promise<unknown>, history?: { model: string; account: string | null; input: agent.AgentModelInput }): Promise<void> {
 		await this.#serialize(() => this.#write(async conversation => {
 			await save();
-			if (!history) return;
+			if (!history?.account) return;
 			let index = history.input.length - 1;
 			while (index >= 0 && history.input[index]?.type !== 'compaction') index -= 1;
 			if (index < 0) return;
 			const latest = await app().ai.models.message.where('conversation', conversation.id).orderBy('sequence', 'desc').first();
 			conversation.streamState!.contextCheckpoint = {
-				model: history.model, input: history.input.slice(index), throughSequence: latest?.sequence ?? 0,
+				model: history.model, account: history.account, input: history.input.slice(index), throughSequence: latest?.sequence ?? 0,
 				excludedRequestIds: [...conversation.streamState!.pending ?? []],
 			};
 		}));

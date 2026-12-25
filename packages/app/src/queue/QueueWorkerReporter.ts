@@ -28,9 +28,9 @@ export class QueueWorkerReporter {
 	#dirty = false;
 
 	/** Creates an identity unique to this worker, including multiple workers in the same process. */
-	constructor(selection: QueueSelection, private readonly publish: (snapshot: QueueWorkerSnapshot) => Promise<void>, private readonly logger?: QueueLogger) {
+	constructor(selection: QueueSelection, private readonly publish: (snapshot: QueueWorkerSnapshot) => Promise<void>, private readonly logger?: QueueLogger, name?: string) {
 		const now = new Date().toISOString();
-		this.#snapshot = { id: ulid(), name: process.env.QUEUE_WORKER_NAME || 'queue-worker', hostname: hostname(), pid: process.pid, selection, status: 'stopped', currentQueue: null, currentJobId: null, busy: 0, slots: 0, processed: 0, failed: 0, lastJobAt: null, startedAt: now, heartbeatAt: now };
+		this.#snapshot = { id: ulid(), name: (name?.trim() || process.env.QUEUE_WORKER_NAME?.trim() || 'queue-worker').slice(0, 255), hostname: hostname(), pid: process.pid, selection, status: 'stopped', currentQueue: null, currentJobId: null, busy: 0, slots: 0, processed: 0, failed: 0, lastJobAt: null, startedAt: now, heartbeatAt: now };
 	}
 
 	/** Adds an execution slot whose state is folded into this worker's single row. */

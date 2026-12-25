@@ -1,0 +1,13 @@
+{
+	"file": "AGENTS.md",
+	"start": "<!-- @db3.ai/app:start -->",
+	"end": "<!-- @db3.ai/app:end -->",
+	"prefix": "\ufeff# Application-owned guidance\r\n\r\nKeep the workflow local.  \r\n  ",
+	"suffix": "\r\n\r\n## Review\r\nRun the application's tests.  \r\n",
+	"oldBlock": "Older framework wording.",
+	"editionTitles": {
+		"typescript": "## @db3.ai/app framework",
+		"go": "## db3 Framework for Go",
+		"rust": "## db3 Framework for Rust"
+	}
+}

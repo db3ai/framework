@@ -1,0 +1,16 @@
+{
+	"format": 2,
+	"uploadPath": "/api/apps/workspace_notes/workspaces/{workspace}/storage/file",
+	"filename": "export+summary.bin",
+	"defaultPath": "/export+summary.bin",
+	"disk": "archive",
+	"destination": "/exports/July report.bin",
+	"parts": ["AAECA/8=", "c2Vjb25kAA=="],
+	"maxBytes": 1048576,
+	"import": {
+		"path": "/api/apps/workspace_notes/workspaces/{workspace}/storage/import",
+		"defaultLimit": 65536,
+		"pdfLimit": 131072,
+		"filename": "review.pdf"
+	}
+}

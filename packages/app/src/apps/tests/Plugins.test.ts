@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { App } from '@db3.ai/app/server';
 import { defineSubApp, AppRouteError, PluginChanged, type SubAppDefinition, type PluginScope } from '@db3.ai/app/apps';
@@ -9,9 +10,17 @@ let database: GeneratedTestDatabase;
 const hosts: App[] = [];
 const calls: string[] = [];
 
-const org: PluginScope = { type: 'organization', id: 'o1' };
-const app1: PluginScope = { type: 'app', id: 'a1' };
-const actor = { id: 'person' };
+const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/app-plugins-v1.json', import.meta.url), 'utf8')) as {
+	organization: PluginScope;
+	otherOrganization: PluginScope;
+	app: PluginScope;
+	sibling: PluginScope;
+	parents: Record<string, string>;
+	actorId: string;
+};
+const org = fixture.organization;
+const app1 = fixture.app;
+const actor = { id: fixture.actorId };
 
 /** Security: one activation per organization, active unless someone deactivates it. */
 function security(): SubAppDefinition<{ id: string }> {
@@ -42,7 +51,7 @@ async function host(apps: Record<string, SubAppDefinition<any>>) {
 	hosts.push(application);
 	for (const id of Object.keys(apps)) await application.apps.install(id);
 	await application.apps.boot();
-	application.apps.plugins.parent('app', id => (id === 'a1' || id === 'a2' ? org : undefined));
+	application.apps.plugins.parent('app', id => fixture.parents[id] ? { type: org.type, id: fixture.parents[id] } : undefined);
 	return application;
 }
 
@@ -70,7 +79,7 @@ describe('plugins: sub apps each scope activates', () => {
 		expect(await application.apps.plugins.activate('security_ai', app1, actor)).toEqual({ appId: 'security_ai', scope: app1, active: true });
 		expect(await application.apps.plugins.activate('security_ai', app1, actor)).toEqual({ appId: 'security_ai', scope: app1, active: true });
 		expect(await application.apps.plugins.isActive('security_ai', app1)).toBe(true);
-		expect(await application.apps.plugins.isActive('security_ai', { type: 'app', id: 'a2' })).toBe(false);
+		expect(await application.apps.plugins.isActive('security_ai', fixture.sibling)).toBe(false);
 		expect(calls).toEqual(['ai on a1']);
 		expect(events).toHaveLength(1);
 		expect(events[0]).toMatchObject({ appId: 'security_ai', scope: app1, active: true, actorId: 'person' });
@@ -105,6 +114,7 @@ describe('plugins: sub apps each scope activates', () => {
 		await expect(application.apps.plugins.deactivate('scanner', org, actor)).rejects.toThrow('Deactivate AI security first.');
 		await application.apps.plugins.deactivate('security_ai', app1, actor);
 		await application.apps.plugins.deactivate('scanner', org, actor);
+		expect(await application.apps.plugins.isActive('scanner', fixture.otherOrganization)).toBe(true);
 		await expect(application.apps.plugins.activate('security_ai', app1, actor)).rejects.toThrow('Activate Security first.');
 	});
 

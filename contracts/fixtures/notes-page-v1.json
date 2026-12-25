@@ -1,0 +1,19 @@
+{
+	"version": 1,
+	"bounds": { "from": "2026-11-09", "before": "2026-11-11" },
+	"existingCreatedAt": "2026-11-12 00:00:00",
+	"rows": [
+		{ "key": "tieA", "title": "First note at the same time", "createdAt": "2026-11-10 10:30:00" },
+		{ "key": "end", "title": "At the exclusive boundary", "createdAt": "2026-11-11 00:00:00" },
+		{ "key": "tieB", "title": "Second note at the same time", "createdAt": "2026-11-10 10:30:00" },
+		{ "key": "start", "title": "At the inclusive boundary", "createdAt": "2026-11-09 00:00:00" },
+		{ "key": "old", "title": "Older imported note with a newer ID", "createdAt": "2026-11-08 23:59:59" },
+		{ "key": "foreign", "title": "Another account's example", "createdAt": "2026-11-10 10:30:00" }
+	],
+	"invalid": [
+		"limit=", "limit=-1", "limit=101", "limit=1.5", "limit=3%0A", "limit=1&limit=2",
+		"offset=-1", "offset=%2B1", "offset=9007199254740992", "offset=1&offset=2",
+		"from=2026-02-30", "before=2026-11-9", "before=2026-11-11T00%3A00%3A00Z",
+		"from=2026-11-09&from=2026-11-10"
+	]
+}

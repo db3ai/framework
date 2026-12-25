@@ -1,0 +1,32 @@
+{
+	"bucket": "bucket",
+	"prefix": "workspace/note-files",
+	"source": "incoming/report space%#.bin",
+	"companion": "incoming/follow-up.bin",
+	"contentHex": "00017f80ff0a",
+	"previous": "previous file",
+	"publicBase": "https://assets.example.test/disk/{uri}",
+	"publicURL": "https://assets.example.test/disk/workspace/note-files/incoming/report%20space%25%23.bin",
+	"moves": [
+		{
+			"destination": "archive/rejected.bin",
+			"ok": false,
+			"response": "<?xml version=\"1.0\"?><Error><Code>AccessDenied</Code><Message>fixture copy refused</Message></Error>"
+		},
+		{
+			"destination": "archive/unconfirmed.bin",
+			"ok": false,
+			"response": "<CopyObjectResult><ETag>&quot;copy&quot;</ETag></CopyObjectResult>"
+		},
+		{
+			"destination": "archive/truncated.bin",
+			"ok": false,
+			"response": "<CopyObjectResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><LastModified>2026-11-10T12:00:00Z</LastModified><ETag>&quot;copied&quot;</ETag>"
+		},
+		{
+			"destination": "archive/saved.bin",
+			"ok": true,
+			"response": "<CopyObjectResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><LastModified>2026-11-10T12:00:00Z</LastModified><ETag>&quot;copied&quot;</ETag></CopyObjectResult>"
+		}
+	]
+}

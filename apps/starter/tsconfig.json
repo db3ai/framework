@@ -17,6 +17,8 @@
 		"client/**/*.ts",
 		"client/**/*.vue",
 		"tests/**/*.ts",
+		"scripts/browser-check.ts",
+		"scripts/browser-check-agent.ts",
 		"vite.config.ts",
 		"apps/*/App.ts",
 		"apps/*/server/**/*.ts",

@@ -1,5 +1,6 @@
 /// <reference path="./sdkNodeCompatibility.d.ts" preserve="true" />
 import { providerBudgetFetch } from './providerBudgetFetch.js';
+import { AIProviderBudgetDeniedError } from './AIProviderBudgetDeniedError';
 import { creditsProviderBudget } from './creditsProviderBudget';
 import type { AIProviderBudgetInput } from './contracts/AIProviderBudget.js';
 import { AgentConversations } from './AgentConversations';
@@ -2058,6 +2059,7 @@ function tokenUsage(payload: TextResponsePayloadWithUsage | null): TokenUsage {
 		reasoningTokens: integerValue(outputDetails?.reasoning_tokens),
 		cachedTokens: integerValue(inputDetails?.cached_tokens),
 		cacheWriteTokens: integerValue(inputDetails?.cache_write_tokens),
+		cacheWrite12hTokens: integerValue(inputDetails?.cache_write_12h_tokens),
 	};
 }
 
@@ -2279,11 +2281,13 @@ function scopeRecordId(scope: AIRecordIdentity | string | null): string | null {
 
 /** Retains safe provider diagnostics for admission failures in the existing audit trail. */
 function providerFailureResponse(error: unknown): null | { error: { code: string | null; message: string } } {
+	if (error instanceof AIProviderBudgetDeniedError) return { error: { code: error.code, message: error.message } };
 	return error instanceof AIProviderStoppedError ? { error: { code: error.providerCode ?? error.code, message: error.message } } : null;
 }
 
 /** Distinguishes actual provider rejection from blocked-before-provider work. */
 function providerFailureStarted(error: unknown, fallback: boolean): boolean {
+	if (error instanceof AIProviderBudgetDeniedError) return false;
 	return error instanceof AIProviderStoppedError || error instanceof AIProviderRetryError ? error.providerStarted : fallback;
 }
 

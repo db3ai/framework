@@ -1,4 +1,20 @@
-# 0.1 Developer Preview guides
+# Versioned framework guides
+
+## 0.2.0
+
+The shared walkthrough in `guides-0.2.0.json` stores the versioned Markdown
+and SHA-256 digest of each guide. Use the TypeScript starter README from
+`framework-v0.2.0`, the Go README from `v0.2.0` and the Rust
+`docs/EDITION.md` from `v0.2.0`. Retain the original line endings when
+comparing each digest with its source. Check the three files before publishing
+the website. An API reference snapshot is a separate step, described below.
+
+When adding a version, capture all three documents together, register the version
+in the guide generator and reader, and extend navigation and runtime tests.
+Keep previous files unchanged so that existing links continue to resolve.
+Verify both HTML and Markdown for the selected release.
+
+## 0.1 Developer Preview guides
 
 The Go and Rust snapshots use the published v0.1.0 guides from
 [Go](https://github.com/db3ai/framework-go/blob/1b9dd8a6189c3fe05b63815be6faa661fd058dcb/README.md)

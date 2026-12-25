@@ -14,16 +14,20 @@ cp -R node_modules/@db3.ai/app/src/validation/examples/. examples/
 npx tsx examples/runNoteValidation.ts
 ```
 
-Expect two errors for the first request (blank title and excessive priority). The repaired request returns exactly `{ title: "First note", priority: 2 }`. The example selects writable fields explicitly and never returns submitted secrets, extra properties or an attacker-supplied owner. It does not persist anything or require a database.
+The lab reports a blank title and excessive priority, then returns
+`{ title: "First note", priority: 2 }` for repaired input. It selects writable
+fields in memory and uses public failure messages.
 
-[`validateNoteInput.ts`](./examples/validateNoteInput.ts) is the application-owned boundary; [`runNoteValidation.ts`](./examples/runNoteValidation.ts) exercises failure and recovery. The [website walkthrough](https://db3.ai/docs/validation#testing) renders the exact test. Save it as `tests/validation/runNoteValidation.test.ts` and run:
+Copy the [walkthrough test](https://db3.ai/docs/validation#testing) to
+`tests/validation/runNoteValidation.test.ts` and run it with the example.
 
 ```sh
 npx vitest run tests/validation/runNoteValidation.test.ts
 npx tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --types node --skipLibCheck examples/*.ts
 ```
 
-Request validation is not authorization. Before writing data, use authenticated ownership and an explicit input policy. When writing an ActiveRecord model, let its fields own conversion rather than copying DB conversion into the route.
+Before writing data, check ownership and select writable fields. Let the
+model's fields convert accepted values.
 
 ```ts
 import { validate } from '@db3.ai/app/validation';
@@ -44,58 +48,14 @@ if (!result.valid) {
 
 ### `validate(data, rules)`
 
-Validates a plain object and returns a result object.
-
-```ts
-const result = validate(data, rules);
-
-if (result.valid) {
-	// result.data is the original object typed as a record.
-}
-```
-
-Return shape:
-
-```ts
-interface ValidationResult<TData extends Record<string, unknown>> {
-	valid: boolean;
-	data: TData;
-	errors: ValidationFailure[];
-}
-```
-
-`validate()` does not coerce or transform `data`. For example, the `integer`
-rule accepts `"42"` as valid input, but `result.data.age` remains the string
-`"42"`. Model fields or request DTO code should still own conversion into app
-types.
-
-If `data` is not a plain object, validation runs against an empty object.
+Returns `{ valid, data, errors }` for a plain object. Use `errors` to inspect
+every failed rule. The `integer` rule accepts `"42"` and retains it as text
+in `data`. Nonobjects are checked as empty records.
 
 ### `assertValid(data, rules)`
 
-Validates data and returns the original record when valid. It throws
-`ValidationException` when validation fails.
-
-```ts
-import {
-	assertValid,
-	ValidationException,
-} from '@db3.ai/app/validation';
-
-try {
-	const data = assertValid(request.body, {
-		email: ['required', 'email'],
-	});
-} catch (error) {
-	if (error instanceof ValidationException) {
-		return reply.status(422).send({
-			errors: error.errors.map(({ field, rule, message }) => ({ field, rule, message })),
-		});
-	}
-
-	throw error;
-}
-```
+Returns the original record or throws `ValidationException` with the same
+`errors`. Use the public error fields shown in the route example.
 
 ## Rules
 
@@ -333,34 +293,10 @@ validate(data, {
 
 ## ActiveRecord Integration
 
-Models can generate request-level validation rules from their fields:
-
-```ts
-const rules = Website.validationRules();
-const result = validate(request.body, rules);
-```
-
-By default, generated model rules exclude:
-
-- primary-key fields
-- generated fields
-- hidden fields
-- fields blocked by `requestGuarded`
-- fields not listed in `requestFillable`, when `requestFillable` is defined
-
-You can override this per call:
-
-```ts
-const rules = Website.validationRules({
-	includePrimary: true,
-	includeGenerated: true,
-	includeHidden: true,
-	fillable: ['url', 'businessName'],
-	guarded: ['user'],
-});
-```
-
-Use this pattern at request boundaries:
+Generate rules with `Website.validationRules()`. Defaults exclude primary,
+generated and hidden fields and respect `requestFillable` and `requestGuarded`.
+Use `includePrimary`, `includeGenerated`, `includeHidden`, `fillable` and
+`guarded` to tailor the set for a particular request.
 
 ```ts
 const rules = Website.validationRules({
@@ -381,53 +317,16 @@ website.assign({ user: currentUser });
 await website.save();
 ```
 
-Field-level validation still runs during `record.validate()` and `record.save()`.
-Request-level validation is the earlier, plain-data check before a model is
-hydrated.
+Record validation still runs during `record.validate()` and `record.save()`.
 
 ## Coverage and limits
 
-The runnable note lab tests rejection/recovery, safe error output, explicit field selection, form-string conversion, optional/nullable values, length versus numeric size, custom messages and throwing validation. The [full API reference](https://db3.ai/docs/validation-api) contains all current exported rules and helper signatures.
-
-Errors contain the original `value` and optional rule `details`; do not return or log them blindly. The validator does not strip unknown keys, normalize values, traverse nested paths, validate array wildcards, run asynchronous uniqueness checks or enforce ownership. `in` also accepts values with equal string representations. Use explicit nested validation or field-owned structures and keep authorization in the application.
+Check only top-level keys. Use explicit nested validation, ownership checks
+and application-level uniqueness checks. `in` accepts equal string
+representations. Return only the three public fields from each failure.
+[Exported rules and signatures](https://db3.ai/docs/validation-api)
 
 ## Field-Generated Rules
 
-Fields publish reusable validation rules with `getValidationRules()`.
-
-```ts
-class StringField extends FieldType<string | null> {
-	override getValidationRules(ctx?: FieldContext): ValidationRule[] {
-		return [
-			...super.getValidationRules(ctx),
-			'string',
-			{
-				rule: 'maxLength',
-				value: this.config.maxLength,
-			},
-		];
-	}
-}
-```
-
-Custom fields should include rules that describe their public input contract.
-Keep domain or cross-field rules on the model or request object.
-
-## Boundaries
-
-Use validation for these jobs:
-
-- validating raw request data before filling a model
-- validating payloads for jobs, services, imports, or integrations
-- reusing model field rules without constructing a record
-- returning structured 422-style errors to API clients
-
-Use fields for these jobs:
-
-- normalising data into app memory
-- converting database values
-- converting display/API values
-- record persistence validation
-
-Validation answers "is this payload acceptable?". Fields answer "how does this
-value move through the app?".
+Custom fields extend `getValidationRules()` with request checks and own their
+stored and display values. Place cross-field rules on the model or request.

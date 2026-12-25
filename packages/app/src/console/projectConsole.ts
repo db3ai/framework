@@ -1,6 +1,4 @@
-import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { parse } from 'dotenv';
 import knex, { type Knex } from 'knex';
 import { resolveDatabaseDialect } from '../db/dialects';
 import { Storage } from '../storage/Storage';
@@ -9,7 +7,11 @@ import { ConsoleDatabase, knexExecutor, tableFilesIn } from './ConsoleDatabase';
 import { fileFlows } from './ConsoleFlows';
 import { ConsoleStorage } from './ConsoleStorage';
 import type { ConsoleServices } from './fastify';
-import { projectAgents } from './projectAgents';
+import { projectAgents, type ProjectAgentCommands } from './projectAgents';
+import { readProjectEnvironment } from './projectEnvironment';
+
+export { readProjectEnvironment };
+export type { ProjectAgentCommands };
 
 /** An app's console opened straight from its repo folder, and how to close its connection. */
 export interface ProjectConsole {
@@ -17,18 +19,22 @@ export interface ProjectConsole {
 	close(): Promise<void>;
 }
 
+/** Local app configuration selected by the console host. */
+export interface ProjectConsoleOptions {
+	name?: string;
+	/** App-owned commands selected by the host's local project profile. */
+	agentCommands?: ProjectAgentCommands;
+}
+
 /**
- * Opens the console for an app checked out on this machine, the way Dock does: its database from
- * the settings in its `.env`, its local storage under `storage/app` (plus any disks listed in
- * `DB3_STORAGE_DISKS`), its definitions in `db3/tables`, `db3/flows` and `db3/agents`, and its
- * own `db3` command for agents written in code. The app serves nothing, so it works whether or
- * not the app is running.
+ * Opens a checked-out project's console. Uses `.env`, `storage/app`, `DB3_STORAGE_DISKS`,
+ * `db3/` definitions and the project's own agent commands. The app may be stopped.
  *
  * @param directory - The app's folder.
- * @param options - Name shown in the console; defaults to the folder's name.
+ * @param options - Display name and optional project commands.
  */
-export async function openProjectConsole(directory: string, options: { name?: string } = {}): Promise<ProjectConsole> {
-	const env = await readEnv(directory);
+export async function openProjectConsole(directory: string, options: ProjectConsoleOptions = {}): Promise<ProjectConsole> {
+	const env = readProjectEnvironment(directory);
 	let connection: Knex | null = null;
 	let database: ConsoleServices['database'];
 	let logs: ConsoleAgentLogs | null = null;
@@ -41,6 +47,7 @@ export async function openProjectConsole(directory: string, options: { name?: st
 		database = { unavailable: error instanceof Error ? error.message : String(error) };
 	}
 	const storage = new Storage({ disks: { local: { driver: 'local', root: join(directory, 'storage', 'app') } }, environment: env });
+	const agents = projectAgents(directory, logs, { commands: options.agentCommands, environment: env });
 	return {
 		services: {
 			name: options.name ?? basename(directory),
@@ -48,20 +55,13 @@ export async function openProjectConsole(directory: string, options: { name?: st
 			database,
 			storage: new ConsoleStorage(storage),
 			flows: fileFlows(join(directory, 'db3', 'flows')),
-			agents: projectAgents(directory, logs),
+			agents,
 		},
-		close: async () => { await connection?.destroy(); },
+		/** Closes the console's children and database pool together. */
+		close: async () => {
+			await Promise.all([agents.close(), connection?.destroy()]);
+		},
 	};
-}
-
-/** The app's `.env` values, or none when it has no file. */
-async function readEnv(directory: string): Promise<Record<string, string>> {
-	try {
-		return parse(await readFile(join(directory, '.env'), 'utf8'));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-		throw error;
-	}
 }
 
 /** A small pool to the app's MariaDB or MySQL database, in UTC like the app's own connection. */

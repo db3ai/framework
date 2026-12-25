@@ -29,9 +29,12 @@ export function creditsProviderBudget(options: AICreditsOptions): AIProviderBudg
 		const credits = app().billing.credits;
 		const run = String(root);
 		const requestedTier = tierOf(input.request.service_tier);
-		// Saved attempts, plus this attempt's earlier calls, which are saved only when the attempt ends.
+		// Saved costs include child requests and queue checkpoints. Add only the active attempt's
+		// unrecorded model cost and uncertain dispatches that have no measured usage.
 		const saved = (await app().ai.models.request.runCostSummary(run))?.totalCostUSD ?? 0;
-		const spent = credits.forCost(wallet.bucket, (saved + (state.creditAttemptCostUSD ?? 0)) * 100);
+		const checkpoint = Number(state.aiRequest?.knownCostUSD ?? state.aiRequest?.costUSD ?? 0);
+		const unpublished = Math.max(0, (state.creditAttemptCostUSD ?? 0) - checkpoint);
+		const spent = credits.forCost(wallet.bucket, (saved + unpublished + (state.creditUncertainCostUSD ?? 0)) * 100);
 		const inputTokens = Math.ceil(JSON.stringify(input.request).length / 4);
 		const field = Object.hasOwn(input.request, 'messages') ? 'max_completion_tokens' : 'max_output_tokens';
 		const requested = field === 'max_completion_tokens' ? input.request.max_completion_tokens : input.request.max_output_tokens;
@@ -52,9 +55,15 @@ export function creditsProviderBudget(options: AICreditsOptions): AIProviderBudg
 			...(request ? { request } : {}),
 			settle: async (result) => {
 				const usage = callUsage(result.payload);
-				// A call whose usage never arrived counts at its worst case, so the run cannot outspend its wallet.
-				const costUSD = usage ? calculateAIRequestCostUSD(input.model, { ...usage, ...(tierOf(result.payload?.service_tier) ?? requestedTier ? { serviceTier: tierOf(result.payload?.service_tier) ?? requestedTier } : {}) }) ?? worstUSD : result.status === null || result.uncertain ? worstUSD : 0;
-				state.creditAttemptCostUSD = (state.creditAttemptCostUSD ?? 0) + costUSD;
+				if (usage) {
+					// Child services persist their own measurements before returning to the tool.
+					if (input.aiRequest?.id && input.aiRequest.id !== state.aiRequest?.id) return;
+					const serviceTier = tierOf(result.payload?.service_tier) ?? requestedTier;
+					const costUSD = calculateAIRequestCostUSD(input.model, { ...usage, ...(serviceTier ? { serviceTier } : {}) }) ?? worstUSD;
+					state.creditAttemptCostUSD = (state.creditAttemptCostUSD ?? 0) + costUSD;
+				} else if (result.status === null || result.uncertain) {
+					state.creditUncertainCostUSD = (state.creditUncertainCostUSD ?? 0) + worstUSD;
+				}
 			},
 		};
 	};

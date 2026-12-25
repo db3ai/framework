@@ -1,0 +1,19 @@
+{
+	"version": 1,
+	"disk": "archives",
+	"folder": "exports",
+	"staged": "exports/staging/notes draft.json",
+	"retained": "exports/previous.gz",
+	"missing": "exports/staging/missing.json",
+	"mirror": "exports/mirror/copied.json",
+	"published": "exports/published/notes export.json",
+	"payload": "{\"notes\":[{\"title\":\"Release notes\"}]}\n",
+	"previousPayload": "{\"notes\":[]}\n",
+	"modified": "2026-12-01T12:00:00.000Z",
+	"deliveryBase": "https://files.example.test/private-exports",
+	"copyPermissions": [
+		{ "name": "public", "mode": "0644", "destinationMode": "0600" },
+		{ "name": "private", "mode": "0600", "destinationMode": "0644" },
+		{ "name": "group-read", "mode": "0640", "destinationMode": "0644" }
+	]
+}

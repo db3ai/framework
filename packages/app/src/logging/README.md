@@ -12,8 +12,8 @@ const log = app().log.child({ component: 'crawler', websiteId });
 log.info('Crawl started');
 ```
 
-Levels are `trace`, `debug`, `info`, `warn`, `error`, `fatal` and `silent`.
-The default is `info`, or `silent` in tests. Application boundaries must log exceptions explicitly.
+Use `trace`, `debug`, `info`, `warn`, `error`, `fatal` or `silent`.
+The default is `info`, or `silent` in tests.
 
 ## Configuration
 
@@ -42,23 +42,16 @@ Environment defaults: `PLATFORM_LOG_LEVEL`, `PLATFORM_LOG_SOURCE`, `PLATFORM_LOG
 `PLATFORM_DEVTOOLS_EVENTS_URL`, `PLATFORM_DEVTOOLS_HOST`, `PLATFORM_DEVTOOLS_API_PORT` (9998).
 Legacy `log.file` adds a file alongside stdout unless `console: false`.
 
-Terminals show pending requests and grouped exchanges; production/tests/pipes use JSON.
-`consoleFormat` overrides presentation. Files/devtools stay structured; test devtools
-requires opt-in. See [development logging](development/README.md).
+Development terminals group requests. Pipes, files and Devtools use JSON.
+[Development logging](development/README.md)
 
 ## Email
 
-Every matching record, including repeats, gets a separate submission through `app.mail`.
-Logging formats redacted primitive context and exception message/stack/cause as text and
-escaped HTML, excluding arbitrary nested payloads. Common credentials are masked.
-There is no grouping, deduplication, cooldown, retry or database dependency.
-Operation backoff remains the caller's responsibility.
-
-Ordered async mail: 100 pending (`maxPending`), 60 accepted/min (`maxPerMinute`)
-by default. Other logs retain excess; flush reports suppressed email counts to
-stderr. Flush/close drains accepted mail. Abrupt exits lose pending mail. Refusals go to stderr without recursive emails; later sends continue. Keep raw logs:
-acceptance is not inbox delivery. App supplies the lazy Mail resolver accepted by `Log`.
-Database, PostHog and OpenTelemetry transports are not included.
+Each matching record sends a separate email through `app.mail`, with redacted
+primitive fields and exception details in text and escaped HTML. Mail sends in
+order, with defaults of 100 pending and 60 accepted per minute. Flush and close
+drain accepted mail. Refusals and suppression counts go to stderr. Keep the raw
+log for audit and follow-up.
 
 ## Delivery and shutdown
 
@@ -78,9 +71,8 @@ Pino removes common credential, authorization and cookie paths. Add paths with `
 private prose or unfamiliar nested fields. Avoid sensitive messages, URL queries and bodies;
 log explicit safe fields and test application-specific redaction.
 
-Logs must not trigger application behavior. Database, queue and flow events keep their
-own typed contracts; correlate them using request/job/website/flow IDs and component fields.
-See the [API](https://db3.ai/docs/logging-api) for contracts.
+Correlate diagnostic records with database, queue and flow events using shared IDs.
+[Logging API](https://db3.ai/docs/logging-api)
 
 ## Custom transports
 

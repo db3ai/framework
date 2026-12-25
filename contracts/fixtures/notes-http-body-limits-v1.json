@@ -1,0 +1,12 @@
+{
+	"version": 1,
+	"bufferedDefaultBytes": 98304,
+	"importBytes": 8192,
+	"preferencesBytes": 32768,
+	"workspaceFileBytes": 6010000,
+	"attachmentBytes": 256,
+	"note": {
+		"title": "Café 🧩",
+		"body": "This note fits the request byte budget."
+	}
+}

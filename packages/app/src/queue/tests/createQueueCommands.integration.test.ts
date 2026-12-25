@@ -59,6 +59,19 @@ describe('shared queue CLI with SQL', () => {
 		await ActiveRecord.withDb(generated.db, async () => { expect(await QueuedJob.query().count()).toBe(0); });
 	});
 
+	it('refuses an unknown console job while allowing an explicit producer to address a remote handler', async () => {
+		await expect(runner().run(['queue:dispatch', 'reports.remote', '{}']))
+			.rejects.toThrow('Unknown or inactive queue job "reports.remote".');
+		await ActiveRecord.withDb(generated.db, async () => { expect(await QueuedJob.query().count()).toBe(0); });
+		const producer = new App({ db: generated.db, log: { level: 'silent' }, queue: { queueMonitor: false } });
+		try {
+			await producer.queue.dispatch('reports.remote', {});
+			await ActiveRecord.withDb(generated.db, async () => { expect(await QueuedJob.query().count()).toBe(1); });
+		} finally {
+			await producer.close();
+		}
+	});
+
 	/** Stop prevents another claim and leaves the app active until the in-flight job completes. */
 	it('drains an active SQL delivery before closing its app and leaves the next delivery queued', async () => {
 		await runner().run(['queue:dispatch', 'CliRecordingJob', '{"message":"active"}', '--queue=reports']);

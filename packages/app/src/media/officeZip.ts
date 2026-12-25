@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import yauzl, { type Entry, type ZipFile } from 'yauzl';
+import type { Entry, ZipFile } from 'yauzl';
 
 /** An Office file (.docx, .xlsx) opened for reading its parts one at a time. */
 export interface OfficeZip {
@@ -54,7 +54,8 @@ export async function readOfficeZip<T>(stream: Readable, kind: string, read: (zi
 }
 
 /** Opens a zip for reading entries by name. */
-function openZip(path: string): Promise<ZipFile> {
+async function openZip(path: string): Promise<ZipFile> {
+	const { default: yauzl } = await import('yauzl');
 	return new Promise((resolve, reject) => yauzl.open(path, { lazyEntries: true, autoClose: false }, (error, zip) => error ? reject(error) : resolve(zip!)));
 }
 

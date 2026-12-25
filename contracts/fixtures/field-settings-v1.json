@@ -1,0 +1,40 @@
+{
+	"contract": "db.field-settings",
+	"version": 1,
+	"models": {
+		"settings_owners": {
+			"display": ["display_name", "email"],
+			"fields": {
+				"id": {},
+				"display_name": { "label": "Full name" },
+				"email": { "type": "email" }
+			}
+		},
+		"settings_tasks": {
+			"display": ["title", "due_at", "owner_id", "stage", "site"],
+			"fields": {
+				"id": {},
+				"title": { "label": "Title" },
+				"notes": { "type": "longText" },
+				"site": { "type": "url" },
+				"done": { "type": "boolean" },
+				"count": { "type": "number" },
+				"price": { "type": "number" },
+				"due_at": { "type": "datetime" },
+				"stage": { "type": "choice", "choices": ["idea", "done"] },
+				"extra": { "type": "json" },
+				"owner_id": { "type": "link", "link": { "table": "settings_owners" } }
+			}
+		}
+	},
+	"notes": {
+		"display": ["title"],
+		"fields": {
+			"id": {},
+			"title": { "label": "Title" },
+			"body": { "label": "Note", "type": "longText" },
+			"created_at": { "type": "datetime" },
+			"updated_at": { "type": "datetime" }
+		}
+	}
+}

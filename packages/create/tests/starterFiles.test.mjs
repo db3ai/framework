@@ -31,6 +31,49 @@ test('selects source while excluding local credentials, installs and runtime art
 			await writeFile(join(root, path), 'fixture');
 		}
 		assert.deepEqual((await listStarterFiles(root)).sort(), ['.env.example', 'AGENTS.md', 'client/App.vue', 'package.json', 'plans/README.md', 'server/config.ts', 'server/storage/disk.ts', 'tests/app.test.ts']);
+		const browserFiles = [
+			'public/auth/merge.html', 'public/auth/merge.mjs', 'public/auth/recovery.css', 'public/auth/recovery.html', 'public/auth/recovery.mjs',
+			'public/auth/sessions.html', 'public/auth/sessions.mjs',
+			'public/notes/assistant.css', 'public/notes/assistant.html', 'public/notes/assistant.mjs',
+			'public/notes/push.html', 'public/notes/push.mjs',
+			'public/notes/rooms.css', 'public/notes/rooms.html', 'public/notes/rooms.mjs',
+			'public/notes/websocket-client.mjs',
+			'public/push-worker.js',
+		];
+		await mkdir(join(root, 'public/auth'), { recursive: true });
+		await mkdir(join(root, 'public/notes'), { recursive: true });
+		for (const file of browserFiles) await writeFile(join(root, file), 'fixture');
+		assert.deepEqual((await listStarterFiles(root)).filter(path => path.startsWith('public/')).sort(), browserFiles);
+		for (const unreviewed of ['public/auth/local.json', 'public/notes/local.json']) {
+			await writeFile(join(root, unreviewed), '{}');
+			await assert.rejects(listStarterFiles(root), /outside the reviewed app roots/);
+			await rm(join(root, unreviewed));
+		}
+		const agents = 'db3/agents/note-review';
+		await mkdir(join(root, agents), { recursive: true });
+		for (const file of ['agent.json', 'instructions.md']) await writeFile(join(root, agents, file), 'fixture');
+		await mkdir(join(root, 'db3/agents/.db3/note-review.lock'), { recursive: true });
+		await writeFile(join(root, 'db3/agents/.db3/note-review.json'), 'private edit journal');
+		await writeFile(join(root, 'db3/agents/.db3/note-review.lock/agent.json'), 'staged definition');
+		const designs = 'db3/tables';
+		await mkdir(join(root, designs));
+		await writeFile(join(root, designs, 'review_topics.json'), '{"version":1,"name":"review_topics","fields":[]}');
+		const flows = 'db3/flows';
+		await mkdir(join(root, flows));
+		await writeFile(join(root, flows, 'note-triage.flow.json'), '{"schemaVersion":2,"name":"note-triage"}');
+		await writeFile(join(root, 'db3/billing.json'), '{"currency":"usd","prices":{}}');
+		assert.deepEqual((await listStarterFiles(root)).filter(path => path.startsWith('db3/')).sort(), [
+			`${agents}/agent.json`, `${agents}/instructions.md`, 'db3/billing.json', `${flows}/note-triage.flow.json`, `${designs}/review_topics.json`,
+		]);
+		await writeFile(join(root, flows, 'local-settings.json'), '{}');
+		await assert.rejects(listStarterFiles(root), /outside the reviewed app roots/);
+		await rm(join(root, flows, 'local-settings.json'));
+		await writeFile(join(root, designs, 'db3_private.json'), '{}');
+		await assert.rejects(listStarterFiles(root), /outside the reviewed app roots/);
+		await rm(join(root, designs, 'db3_private.json'));
+		await writeFile(join(root, agents, 'local-config.json'), '{}');
+		await assert.rejects(listStarterFiles(root), /outside the reviewed app roots/);
+		await rm(join(root, agents, 'local-config.json'));
 		await symlink(join(root, '.env'), join(root, 'server/credentials.ts'));
 		await assert.rejects(listStarterFiles(root), /Symbolic links are forbidden/);
 		await rm(join(root, 'server/credentials.ts'));

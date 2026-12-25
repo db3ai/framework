@@ -10,6 +10,8 @@ export interface HttpExchangeMonitorOptions {
 	 * default; an app turns it on in its own server setup.
 	 */
 	requestBodies?: boolean;
+	/** In request-only mode, records the hidden-body marker for excluded routes that hid their input. */
+	logHiddenRequestBodies?: boolean;
 	/** Explicitly disables body capture independently of console presentation. */
 	enabled?: boolean;
 	/** Maximum bytes retained per body; defaults to 16 KiB, capped at 64 KiB. */

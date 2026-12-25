@@ -13,9 +13,7 @@ import { listStarterFiles } from './starterFiles.mjs';
  * @returns {Promise<string>} Absolute project directory.
  */
 export async function createProject(destination, options = {}) {
-	const target = resolve(destination);
-	const name = basename(target);
-	if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error('Use a project name starting with a lowercase letter, containing lowercase letters, numbers or hyphens.');
+	const { target, name } = projectDestination(destination);
 	const bundled = new URL('../template/', import.meta.url);
 	const template = fileURLToPath(existsSync(new URL('package.json', bundled)) ? bundled : new URL('../../../apps/starter/', import.meta.url));
 	const files = await listStarterFiles(template);
@@ -40,4 +38,12 @@ export async function createProject(destination, options = {}) {
 	await writeFile(join(target, '.env'), environment, { flag: 'wx', mode: 0o600 });
 	await writeFile(join(target, '.gitignore'), 'node_modules/\ndist/\ndist-server/\n.env\n.env.*\n!.env.example\ncoverage/\nstorage/\n');
 	return target;
+}
+
+/** Resolves the project path and validates the public application name. */
+export function projectDestination(destination) {
+	const target = resolve(destination);
+	const name = basename(target);
+	if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error('Use a project name starting with a lowercase letter, containing lowercase letters, numbers or hyphens.');
+	return { target, name };
 }

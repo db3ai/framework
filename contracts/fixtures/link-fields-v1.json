@@ -1,0 +1,8 @@
+{
+	"version": 1,
+	"primary": {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "name": "Release reviewer"},
+	"backup": {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "name": "Backup reviewer"},
+	"movedId": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+	"note": {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAY", "title": "Review decision"},
+	"other": {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAZ", "title": "Review timeline"}
+}

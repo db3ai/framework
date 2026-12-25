@@ -1,5 +1,5 @@
 import type { CliCommand, CliCommandContext, CliOption } from '../../cli';
-import { queueConsoleSelection, runQueueCommand, type QueueConsoleOptions, type ParsedQueueConsoleArgs } from '../console';
+import { queueConsoleOptionBoolean, queueConsoleSelections, runQueueCommand, type QueueConsoleOptions, type ParsedQueueConsoleArgs } from '../console';
 
 /** Long options accepted by both queue dispatch and retained-failure retry commands. */
 const dispatchOptions: readonly CliOption[] = [
@@ -8,7 +8,7 @@ const dispatchOptions: readonly CliOption[] = [
 	{ name: 'tries', type: 'number', integer: true, min: 1, description: 'Maximum attempts before terminal failure.' },
 ];
 
-/** Builds framework worker/dispatch/retry commands from application-owned pool configuration. */
+/** Builds framework queue commands from application-owned pool configuration. */
 export function createQueueCommands(configuration: Pick<QueueConsoleOptions, 'workers'> = {}): CliCommand[] {
 	return [
 		{ name: 'queue:work', aliases: ['queue'], description: 'Run a queue worker until stopped, or check once with --once.', execution: 'worker',
@@ -18,7 +18,7 @@ export function createQueueCommands(configuration: Pick<QueueConsoleOptions, 'wo
 				{ name: 'exclude-queues', type: 'string', description: 'Comma-separated queues this worker must not claim.' },
 				{ name: 'pool', type: 'string', description: 'Use an application-defined pool and its admission settings.' },
 				{ name: 'once', type: 'boolean', description: 'Process at most one available job, then exit.' },
-				{ name: 'interval', type: 'number', integer: true, min: 1, description: 'Polling/backoff interval in milliseconds.' },
+				{ name: 'interval', type: 'number', integer: true, min: 1, max: 2_147_483_647, description: 'Worker interval in milliseconds.' },
 				{ name: 'max-jobs', type: 'number', integer: true, min: 1, description: 'Maximum jobs processed per worker tick.' },
 				{ name: 'name', type: 'string', description: 'Process title for the worker.' },
 				{ name: 'verbose', type: 'boolean', description: 'Include idle and job lifecycle diagnostics.' },
@@ -34,6 +34,12 @@ export function createQueueCommands(configuration: Pick<QueueConsoleOptions, 'wo
 			/** Replays through the configured transport without changing the historical failure. */
 			async run(context) { await executeQueueCommand('queue:retry', configuration, context); },
 		},
+		{ name: 'queue:failed', description: 'List recent terminal queue failures as JSON.', options: [
+			{ name: 'limit', type: 'number', integer: true, min: 1, max: 500, description: 'Number of failures to return. Defaults to 100.' },
+		],
+			/** Lists failures from the selected transport using the standard application lifecycle. */
+			async run(context) { await executeQueueCommand('queue:failed', configuration, context); },
+		},
 	];
 }
 
@@ -41,7 +47,10 @@ export function createQueueCommands(configuration: Pick<QueueConsoleOptions, 'wo
 async function executeQueueCommand(command: string, configuration: Pick<QueueConsoleOptions, 'workers'>, context: CliCommandContext): Promise<void> {
 	const parsed: ParsedQueueConsoleArgs = { command, args: [...context.args], options: {} };
 	for (const [key, value] of Object.entries(context.options)) if (value !== undefined) parsed.options[key] = typeof value === 'boolean' ? value : String(value);
-	if (command === 'queue:work') queueConsoleSelection(parsed, configuration.workers);
+	if (command === 'queue:work') {
+		const selections = queueConsoleSelections(parsed, configuration.workers);
+		if (queueConsoleOptionBoolean(parsed, 'once') && selections.length > 1) throw new Error('--once works one pool at a time.');
+	}
 	const application = await context.prepareApp();
 	const title = process.title;
 	try { await runQueueCommand({ ...configuration, app: () => application, closeApp: false, signal: context.signal }, parsed); }

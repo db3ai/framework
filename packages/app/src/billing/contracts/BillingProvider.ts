@@ -71,12 +71,26 @@ export type BillingProviderEvent = { readonly eventId: string; readonly customer
 	| { readonly type: 'ignored'; readonly providerType: string }
 );
 
+/** A verified event ID with provider lookups deferred until a receipt is needed. */
+export interface AuthenticatedBillingWebhook {
+	readonly eventId: string;
+	resolve(): BillingProviderEvent | Promise<BillingProviderEvent>;
+}
+
+/** Authenticates raw delivery bytes and maps an event before any billing transaction starts. */
+export type BillingWebhookVerifier = ((rawBody: Buffer, signature: string) => BillingProviderEvent | Promise<BillingProviderEvent>) & {
+	/** Authenticates the ID while deferring provider object lookups on redelivery. */
+	readonly authenticate?: (rawBody: Buffer, signature: string) => AuthenticatedBillingWebhook;
+};
+
 /**
  * The only code that talks to a payment provider. `@db3.ai/billing-stripe`
  * implements it; tests use a fake. Every write takes an idempotency key, and the
  * billing service never calls it inside a database transaction.
  */
 export interface BillingProvider {
+	/** Optionally separates signature verification from lookups for reusable webhook receipts. */
+	authenticateWebhook?(rawBody: Buffer, signature: string): AuthenticatedBillingWebhook;
 	createCustomer(input: { accountId: string; name: string; email: string; idempotencyKey: string }): Promise<{ customerId: string }>;
 	/** Hosted page that saves a card with 3DS and no charge. */
 	cardSetupUrl(input: { customerId: string; returnUrl: string; idempotencyKey: string }): Promise<{ url: string }>;
@@ -119,6 +133,10 @@ export interface BillingProvider {
 		description: string;
 		idempotencyKey: string;
 		risk: BillingRiskContext;
+		/** The saved provider reference when a draft or pending payment is resumed. */
+		providerId?: string;
+		/** Saves a new provider draft before the adapter attaches lines or requests payment. */
+		bindDraft?: (providerId: string) => Promise<void>;
 	}): Promise<BillingChargeResult>;
 	/** Charges the saved card once, for a credit pack or other one-time purchase. */
 	chargeOnce(input: {
@@ -128,6 +146,10 @@ export interface BillingProvider {
 		description: string;
 		idempotencyKey: string;
 		risk: BillingRiskContext;
+		/** The provider draft already bound to this purchase, if any. */
+		providerId?: string;
+		/** Saves a new draft before the adapter attaches the item or requests payment. */
+		bindDraft?: (providerId: string) => Promise<void>;
 	}): Promise<BillingChargeResult>;
 	/**
 	 * Verifies the signature and maps the payload; throws `BillingWebhookSignatureError` on a bad signature. May

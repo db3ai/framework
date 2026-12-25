@@ -5,9 +5,13 @@ const pretty = process.env.PLATFORM_LOG_FORMAT === 'pretty' || (!process.env.PLA
 const { DevelopmentConsole } = pretty ? await import('@db3.ai/app/logging') : {};
 const output = DevelopmentConsole ? new DevelopmentConsole() : undefined;
 const options = { stdio: output ? ['inherit', 'pipe', 'pipe'] : 'inherit', env: output ? { ...process.env, PLATFORM_LOG_FORMAT: 'json' } : process.env };
+// Studio forwards one preview port. Vite owns it and proxies the API on a separate loopback port.
+const previewPort = process.env.DB3_ENVIRONMENT_MODE === 'development' ? process.env.PORT : undefined;
+const apiOptions = previewPort ? { ...options, env: { ...options.env, PORT: process.env.DB3_DEV_API_PORT || '3001' } } : options;
+const viteArgs = ['exec', '--', 'vite', '--configLoader', 'runner', ...(previewPort ? ['--port', previewPort] : [])];
 const children = [
-	spawn(npm, ['exec', '--', 'tsx', 'watch', 'server/index.ts'], options),
-	spawn(npm, ['exec', '--', 'vite', '--configLoader', 'runner'], options),
+	spawn(npm, ['exec', '--', 'tsx', 'watch', 'server/index.ts'], apiOptions),
+	spawn(npm, viteArgs, options),
 ];
 let stopping = false;
 let remaining = children.length;

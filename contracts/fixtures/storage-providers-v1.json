@@ -1,0 +1,18 @@
+{
+	"version": 1,
+	"driver": "fixture-archive",
+	"default": "archive",
+	"later": "late",
+	"extra": "manual",
+	"names": ["archive", "late"],
+	"configured": {
+		"archive": {"driver": "fixture-archive", "directory": "app-archive"},
+		"late": {"driver": "fixture-archive", "directory": "app-late"}
+	},
+	"provided": {"archive": {"driver": "fixture-archive", "directory": "host-archive"}},
+	"hostDirectory": "host-archive",
+	"replacementDirectory": "replacement",
+	"key": "export.json",
+	"payload": "retained archive",
+	"replacement": "replacement archive"
+}

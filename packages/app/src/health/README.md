@@ -1,12 +1,7 @@
 # Health
 
-`@db3.ai/app/health` provides a small application health registry. It owns the
-safe aggregate result while concrete HTTP adapters expose it to load balancers,
-deployment gates and uptime monitors.
-
-Every `App` has an `app().health` service with an `application` check, so a new
-application can expose `/health` without defining custom checks. Applications
-extend the report with stable names:
+`app().health` has a built-in `application` check. Register other components
+under stable names:
 
 ```ts
 import { databaseHealthCheck } from '@db3.ai/app/health';
@@ -19,9 +14,8 @@ application.health
 	}));
 ```
 
-Checks run concurrently with a three-second per-check timeout by default. A thrown value becomes a generic unhealthy result and
-does not leak its error message through the public endpoint. Log private details
-inside the application check when an operator needs them.
+Checks run concurrently with a three-second default deadline each. Thrown
+errors produce a generic unhealthy result. Log private details inside the check.
 
 ## Fastify
 
@@ -37,10 +31,5 @@ registerHealthRoute(server, {
 });
 ```
 
-The endpoint returns `200` for `ok` and `degraded`, `503` for `unhealthy`, and
-always sends `Cache-Control: no-store`. `/health` is the recommended public path;
-aliases exist only for compatibility with existing infrastructure.
-
-Health is deliberately narrower than telemetry. It answers whether this process
-should receive traffic now. Metrics, traces and logs explain performance and
-incidents over time.
+The endpoint returns `200` for `ok` or `degraded`, `503` for `unhealthy`, and
+sends `Cache-Control: no-store`. Use aliases for existing monitors.

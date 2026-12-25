@@ -2,6 +2,20 @@
 
 ## Current release process
 
+For a local cross-edition review, set `DB3_GO_CHECKOUT`,
+`DB3_RUST_CHECKOUT` and `DB3_CLOUD_CHECKOUT` to the candidate source
+directories. Configure disposable loopback MariaDB and Redis with
+`DB3_TEST_DATABASE_URL` and `DB3_TEST_REDIS_URL`. Install Playwright Chromium
+and supply the preceding verified native release bundle.
+
+```sh
+npm run framework:compatibility:release -- --peer-release /path/to/preceding-release --report /path/to/new-evidence
+```
+
+The combined report keeps all selected source and package identities. The
+TypeScript Actions workflows retain the change and release case lists as
+planning artifacts. Local cross-edition results provide the execution evidence.
+
 Publishing a GitHub release in `db3ai/framework` runs
 `.github/workflows/framework-publish.yml`. It tests the tagged source before
 publishing `@db3.ai/pure`, `@db3.ai/app` and `@db3.ai/create`, in that order,

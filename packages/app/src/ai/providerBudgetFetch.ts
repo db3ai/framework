@@ -17,20 +17,32 @@ export async function providerBudgetFetch(transport: typeof fetch, url: Paramete
 	// The run deadline can be a day or more away. Its timer is cleared at settlement: a pending timer keeps
 	// the calling job's async context, and so the whole job, in memory until it fires.
 	const deadline = reserved.deadline ? new AbortController() : null;
-	const timer = reserved.deadline ? setTimeout(() => deadline!.abort(new DOMException('The AI run deadline passed.', 'TimeoutError')), Math.max(1, Math.min(2_147_483_647, reserved.deadline.getTime() - Date.now()))) : null;
-	timer?.unref();
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	const reservation: AIProviderBudgetReservation = { ...reserved, settle: result => { if (timer) clearTimeout(timer); return reserved.settle(result); } };
-	const signals = [init.signal, deadline?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
 	let response: Response;
-	const cancelled = signals.find(signal => signal.aborted);
-	if (cancelled) {
-		await settleProviderBudget(reservation, { status: 499, payload: { error: 'Cancelled before provider dispatch.' }, uncertain: false }, onSettlementError);
-		cancelled.throwIfAborted();
-	}
+	let dispatched = false;
 	try {
-		response = await transport(url, { ...init, ...(reservation.request ? { body: JSON.stringify(reservation.request) } : {}), ...(signals.length ? { signal: AbortSignal.any(signals) } : {}) });
+		const replacement = reservation.request ? { body: JSON.stringify(reservation.request) } : {};
+		const signals = [init.signal, deadline?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
+		const signal = signals.length ? AbortSignal.any(signals) : undefined;
+		const outgoing = { ...init, ...replacement, ...(signal ? { signal } : {}) };
+		if (deadline && reservation.deadline) {
+			const remaining = reservation.deadline.getTime() - Date.now();
+			/** Enforces the reservation deadline even when it has already passed at admission. */
+			const expire = () => deadline.abort(new DOMException('The AI run deadline passed.', 'TimeoutError'));
+			if (!Number.isFinite(remaining) || remaining <= 0) expire();
+			else {
+				timer = setTimeout(expire, Math.min(2_147_483_647, remaining));
+				timer.unref();
+			}
+		}
+		signal?.throwIfAborted();
+		dispatched = true;
+		response = await transport(url, outgoing);
 	} catch (error) {
-		await settleProviderBudget(reservation, { status: null, payload: null, uncertain: true }, onSettlementError);
+		await settleProviderBudget(reservation, dispatched
+			? { status: null, payload: null, uncertain: true }
+			: { status: 499, payload: { error: 'Cancelled before provider dispatch.' }, uncertain: false, beforeDispatch: true }, onSettlementError);
 		throw error;
 	}
 	if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) return observeBudgetStream(response, reservation, onSettlementError);

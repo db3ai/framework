@@ -1,13 +1,11 @@
 # Cache
 
-`@db3.ai/app/cache` provides the application cache exposed through
-`app().cache`. The framework owns the public API, config resolution, validation, and
-shutdown lifecycle. Cache Manager currently supplies TTL storage and
-process-local request coalescing.
+`app().cache` selects one named store. Cache Manager supplies TTL and
+process-local factory coalescing.
 
 ## Run a note-summary cache
 
-From an independent application prepared using [Installation](https://db3.ai/docs/installation):
+Run from an [installed application](https://db3.ai/docs/installation).
 
 ```sh
 mkdir -p examples
@@ -15,46 +13,33 @@ cp -R node_modules/@db3.ai/app/src/cache/examples/. examples/
 npx tsx examples/runNoteCache.ts
 ```
 
-The real memory-store lab returns `firstLoads: 1` for two concurrent reads and `refreshed: { count: 2 }` after invalidation. A second owner keeps their own value. A failed factory is retried explicitly, an undefined value is rejected, and the isolated store is cleared and closed. No Redis, SQL or network is needed.
+The lab tests coalescing, owner isolation, invalidation, recovery and shutdown.
 
-Copy the exact test from the [Cache guide](https://db3.ai/docs/cache#testing) to `tests/cache/runNoteCache.test.ts`, then run:
+Copy the test from the [Cache guide](https://db3.ai/docs/cache#testing).
 
 ```sh
 npx vitest run tests/cache/runNoteCache.test.ts
 npx tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --types node --skipLibCheck examples/*.ts
 ```
 
-Tests exercise the real store and control only the clock for deterministic expiry. The [complete API](https://db3.ai/docs/cache-api) covers service, driver, store and operation contracts.
+The tests use the real store with a controlled clock. [Cache API](https://db3.ai/docs/cache-api)
 
 ## Get Or Set
 
-Use `getOrSet(...)` when a value is expensive to compute:
+Concurrent misses share one `getOrSet` factory per cache instance.
+Authorize private data first and include the owner and operation in the key.
+
+Durations are milliseconds. The TTL can use the factory result and zero
+disables expiry. The threshold can use the cached value and start a refresh
+while the caller receives that value.
 
 ```ts
-const myValue = await app().cache.getOrSet('the_key', async () => {
-	const complexFunctionResult = await myComplexFunction();
-
-	return complexFunctionResult;
-}, {
-	ttl: 300_000,
-});
-```
-
-The factory runs only after a cache miss. Concurrent misses for the same key in
-one process share a single in-flight factory execution.
-
-Coalescing belongs to one cache instance, not a distributed lock. Authorize private data before using an owner-scoped key. Include operation, owner, arguments and a version in the key; the cache never enforces ownership itself. Invalidate affected keys after the source write commits. Do not cache live models or connections.
-
-TTL values are milliseconds. `refreshThreshold` can refresh an expiring entry
-in the background while returning its current value:
-
-```ts
-const website = await app().cache.getOrSet(
-	`website:${websiteId}`,
-	() => loadWebsite(websiteId),
+const stats = await app().cache.getOrSet(
+	`notes:v1:${ownerId}:count`,
+	() => loadNoteCount(ownerId),
 	{
-		ttl: 300_000,
-		refreshThreshold: 30_000,
+		ttl: ({ count }) => count === 0 ? 5_000 : 30_000,
+		refreshThreshold: ({ count }) => count === 0 ? 0 : 2_000,
 	},
 );
 ```
@@ -72,66 +57,51 @@ await app().cache.forget('feature:enabled');
 await app().cache.clear();
 ```
 
-`undefined` represents a cache miss and cannot be stored. `null`, `false`, zero,
-empty strings, arrays, and objects remain valid values. Prefer values that can
-be cloned and serialized consistently across memory and Redis stores.
+`forget` acknowledges an absent key too. An accepted factory can refill the
+key. Store JSON values such as `null` and `false`. `undefined` means a miss.
+Keys use JavaScript `trim()`, including removal of U+FEFF at the ends.
+U+0085 remains part of the key. A key must be nonempty after trimming.
 
 ## Configuration
 
-Cache stores are configured under the application config:
+The selected store name, Redis URL and namespace use JavaScript `trim()`.
 
 ```ts
-const config = {
-	cache: {
-		default: 'memory',
-		stores: {
-			memory: {
-				driver: 'memory',
-				ttl: 300_000,
-				maxEntries: 1000,
-			},
-		},
-	},
+const cache = {
+	default: 'memory',
+	stores: { memory: { driver: 'memory', ttl: 300_000, maxEntries: 1000 } },
 };
 ```
 
-The memory driver uses CacheableMemory behind Cache Manager. It is process-local
-and bounded with least-recently-used eviction. Separate API, queue-worker, and
-scheduler processes do not share memory cache entries.
+Memory stores evict least-recently-used entries and copy values by default.
+`clone: false` shares an object within a process until its key is replaced.
 
 Redis uses the official `@keyv/redis` adapter:
 
 ```ts
-const config = {
-	cache: {
-		default: 'redis',
-		stores: {
-			redis: {
-				driver: 'redis',
-				url: 'redis://127.0.0.1:6379',
-				namespace: 'my-app:cache',
-				ttl: 300_000,
-				connectionTimeoutMs: 5000,
-				clearBatchSize: 1000,
-				throwOnConnectError: true,
-				throwOnErrors: true,
-			},
+const cache = {
+	default: 'redis',
+	stores: {
+		redis: {
+			driver: 'redis',
+			url: 'redis://127.0.0.1:6379',
+			namespace: 'my-app-cache',
+			ttl: 300_000,
+			connectionTimeoutMs: 5000,
+			clearBatchSize: 1000,
+			throwOnConnectError: true,
+			throwOnErrors: true,
 		},
 	},
 };
 ```
 
-Redis namespaces are mandatory. `clear()` scans and unlinks only keys inside
-that namespace; the framework never enables a broad Redis database flush.
-
-One configured store is selected; named stores do not mean tiering or automatic failover. The local walkthrough tests memory only. Redis delivery and failure handling need real infrastructure tests before release; a Redis configuration example is not proof of a successful connection.
+Use a distinct Redis namespace of letters, digits, underscores or hyphens.
+`clear()` scans and unlinks only its own prefix. Set both flags to `false`
+to use the source during Redis failures. Reads miss, clearing is best effort
+and later operations can reconnect.
 
 ## Lifecycle And Boundaries
 
-`App.close()` disconnects the configured cache store. Applications should use
-the normal framework shutdown lifecycle so Redis connections close cleanly.
-
-Cache is an optimization, not durable storage. Do not rely on it as the only
-copy of application state. Cache Manager read misses and refresh behavior follow
-the selected Keyv store; write, clear, factory, and strict Redis failures reject
-their calling operation.
+`App.close()` disconnects the store. Keep authoritative values in the source
+of record. Factory failures and reported store errors reject the operation.

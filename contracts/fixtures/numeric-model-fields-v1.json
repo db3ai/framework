@@ -1,0 +1,44 @@
+{
+	"version": 1,
+	"defaults": { "enabled": false, "count": 2, "cursor": 0, "legacyFlag": true, "legacyCount": 9 },
+	"defaultRow": "01ARZ3NDEKTSV4RRFFQ69G5FB1",
+	"legacyRow": { "id": "01ARZ3NDEKTSV4RRFFQ69G5FB2", "count": 32, "filter": "32.9" },
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+			"input": { "enabled": "\ufeff YES ", "count": "3.9", "cursor": "0x100", "legacyFlag": null, "legacyCount": null },
+			"output": { "enabled": true, "count": 3, "cursor": 256, "legacyFlag": true, "legacyCount": 9 },
+			"storage": { "is_enabled": 1, "review_count": 3, "delivery_cursor": 256, "legacy_flag": null, "legacy_count": null }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+			"input": { "enabled": "OFF", "count": "0b1010", "cursor": "9007199254740991", "legacyFlag": "maybe", "legacyCount": "1_000" },
+			"output": { "enabled": false, "count": 10, "cursor": 9007199254740991, "legacyFlag": true, "legacyCount": 9 },
+			"storage": { "is_enabled": 0, "review_count": 10, "delivery_cursor": 9007199254740991, "legacy_flag": null, "legacy_count": null }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+			"input": { "enabled": -2, "count": " 00013 ", "cursor": "4294967297", "legacyFlag": 0, "legacyCount": -1.9 },
+			"output": { "enabled": true, "count": 13, "cursor": 4294967297, "legacyFlag": false, "legacyCount": -1 },
+			"storage": { "is_enabled": 1, "review_count": 13, "delivery_cursor": 4294967297, "legacy_flag": 0, "legacy_count": -1 }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAY",
+			"input": { "enabled": " No ", "count": " \t ", "cursor": "0o777", "legacyFlag": "on", "legacyCount": "1.99e1" },
+			"output": { "enabled": false, "count": 0, "cursor": 511, "legacyFlag": true, "legacyCount": 19 },
+			"storage": { "is_enabled": 0, "review_count": 0, "delivery_cursor": 511, "legacy_flag": 1, "legacy_count": 19 }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAZ",
+			"input": { "enabled": "1", "count": "1e-234", "cursor": "1e1", "legacyFlag": "on", "legacyCount": "\u0085" },
+			"output": { "enabled": true, "count": 0, "cursor": 10, "legacyFlag": true, "legacyCount": 9 },
+			"storage": { "is_enabled": 1, "review_count": 0, "delivery_cursor": 10, "legacy_flag": 1, "legacy_count": null }
+		}
+	],
+	"rejected": [
+		{ "field": "enabled", "input": "maybe", "code": "required" },
+		{ "field": "count", "input": "", "code": "required" },
+		{ "field": "count", "input": -1.2, "code": "min" },
+		{ "field": "count", "input": "2.1e1", "code": "max" }
+	]
+}

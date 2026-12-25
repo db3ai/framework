@@ -1,0 +1,44 @@
+{
+	"version": 1,
+	"model": "workspace-file-fixture",
+	"file": "reports/review.md",
+	"first": {
+		"prompt": "Write the first workspace review and share its link.",
+		"fill": "a",
+		"repeat": 65535,
+		"tail": "€ for review\n"
+	},
+	"second": {
+		"prompt": "Revise the review, compare it with the first draft, and check the file list.",
+		"fill": "b",
+		"repeat": 199999,
+		"tail": "📝 more"
+	},
+	"delete": "Please delete the workspace review and its older drafts.",
+	"maximum": {
+		"prompt": "Write the offset test file at the supported text limit.",
+		"path": "reports/maximum.txt",
+		"fill": "€",
+		"repeat": 1000000
+	},
+	"concurrent": {
+		"prompt": "Save a draft of the concurrent workspace file.",
+		"path": "reports/concurrent.md",
+		"agent": "Agent draft for the same path.",
+		"web": "Web draft for the same path."
+	},
+	"interruption": {
+		"prompt": "Save a draft that can be restored after an interrupted worker.",
+		"path": "reports/recovery.md",
+		"draft": "Worker wrote this original draft.",
+		"replacement": "The web editor replaced the original draft."
+	},
+	"retirement": {
+		"prompt": "Write a new draft at the released workspace path.",
+		"path": "reports/retired.md",
+		"first": "The original bytes awaiting storage cleanup.",
+		"latest": "The last draft under the old link.",
+		"replacement": "A new file with an independent lifetime."
+	},
+	"foreign": { "path": "private.txt", "content": "Separate workspace fixture content." }
+}

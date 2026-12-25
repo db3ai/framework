@@ -224,7 +224,19 @@ export class DatabaseMigrationManager {
 
 	/** Runs the latest committed migration's own down function. The caller must quiesce consumers first. */
 	async rollback(): Promise<RollbackResult> {
-		const [batch, names] = await this.#options.db.migrate.down(this.#knexConfig());
+		const [batch, names] = await this.#options.db.migrate.down({
+			...this.#knexConfig(),
+			/** Checks the actual selected migration while Knex owns the ledger lock. */
+			beforeEach: async (connection, [migration]) => {
+				if (!await this.#baselineSchema(connection).hasTable(this.#baselineTableName())) return;
+				if (!migration || typeof migration !== 'object' || !('file' in migration) || typeof migration.file !== 'string') {
+					throw new Error('Could not verify the migration selected for reversal.');
+				}
+				if (await this.#baselineQuery(connection).where('name', migration.file).first('name')) {
+					throw new Error('Adopted migrations are forward-only.');
+				}
+			},
+		});
 		return { reverted: names.map(String), batch: typeof batch === 'number' ? batch : null };
 	}
 
@@ -325,9 +337,10 @@ export class DatabaseMigrationManager {
 		desired: SchemaSnapshot,
 	): Promise<MakeMigrationResult> {
 		const name = migrationName(options.name ?? (removal.retired ? 'retire_schema' : removal.dropsRetired ? 'drop_retired_schema' : undefined), plan);
+		const timestamp = nextMigrationTimestamp(this.#options.now(), await this.#readMigrationFiles());
 		const file = join(
 			this.#options.migrationsDirectory,
-			`${formatMigrationTimestamp(this.#options.now())}_${name}${this.#options.migrationExtension}`,
+			`${timestamp}_${name}${this.#options.migrationExtension}`,
 		);
 		const source = renderKnexMigration(plan, this.#options.migrationExtension === '.mjs' ? 'javascript' : 'typescript', removal);
 
@@ -545,19 +558,57 @@ export class DatabaseMigrationManager {
 			throw new DatabaseMigrationBaselineError(plan);
 		}
 
+		const namespace = this.#options.migrationSchemaName;
+		const marker = this.#baselineTableName();
+		await this.#options.db.raw(`CREATE TABLE IF NOT EXISTS ${namespace ? '??.??' : '??'} (
+			name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY
+		) ENGINE=InnoDB`, namespace ? [namespace, marker] : [marker]);
 		const {
 			directory: _directory,
 			loadExtensions: _loadExtensions,
 			...baselineConfig
 		} = this.#knexConfig();
 
-		await this.#options.db.migrate.latest({
+		const [, names] = await this.#options.db.migrate.latest({
 			...baselineConfig,
-			migrationSource: new NoopMigrationSource(state.pending),
+			// The baseline only writes metadata. Each fence and Knex receipt can
+			// commit together in one transaction, unlike ordinary MariaDB DDL.
+			disableTransactions: false,
+			/** Revalidates the schema and first-install state after owning the ledger lock. */
+			beforeAll: async (connection, pending) => {
+				if (pending.length === 0) return;
+				if ((await this.#readCompletedMigrations(connection)).length > 0) {
+					throw new Error('The migration ledger changed while preparing the baseline. Retry migration.');
+				}
+				const live = await inspectDatabaseSchema(connection, snapshot, this.#options.dialect);
+				const changes = diffSchemaSnapshots(live, snapshot);
+				if (planHasChanges(changes)) throw new DatabaseMigrationBaselineError(changes);
+			},
+			migrationSource: new NoopMigrationSource(state.pending, async (connection, name) => {
+				await this.#baselineQuery(connection).insert({ name });
+			}),
 		});
 		await this.#recordPhases();
 
-		return [...state.pending];
+		return (names as unknown[]).map(String);
+	}
+
+	/** Names the durable rollback fences alongside the migration ledger. */
+	#baselineTableName(): string {
+		return `${this.#options.migrationTableName}_baselines`;
+	}
+
+	/** Selects the ledger's optional database namespace on the active connection. */
+	#baselineSchema(connection: Knex): Knex.SchemaBuilder {
+		const namespace = this.#options.migrationSchemaName;
+		return namespace ? connection.schema.withSchema(namespace) : connection.schema;
+	}
+
+	/** Uses the active migration transaction for every baseline marker read and write. */
+	#baselineQuery(connection: Knex): Knex.QueryBuilder<{ name: string }> {
+		const table = this.#baselineTableName();
+		const namespace = this.#options.migrationSchemaName;
+		return namespace ? connection.withSchema(namespace).from(table) : connection(table);
 	}
 
 	/**
@@ -588,19 +639,19 @@ export class DatabaseMigrationManager {
 	 *
 	 * @returns Ordered completed migration names.
 	 */
-	async #readCompletedMigrations(): Promise<string[]> {
+	async #readCompletedMigrations(db = this.#options.db): Promise<string[]> {
 		const schema = this.#options.migrationSchemaName
-			? this.#options.db.schema.withSchema(this.#options.migrationSchemaName)
-			: this.#options.db.schema;
+			? db.schema.withSchema(this.#options.migrationSchemaName)
+			: db.schema;
 		const exists = await schema.hasTable(this.#options.migrationTableName);
 
 		if (!exists) return [];
 
 		const query = this.#options.migrationSchemaName
-			? this.#options.db
+			? db
 				.withSchema(this.#options.migrationSchemaName)
 				.from<{ name: unknown }>(this.#options.migrationTableName)
-			: this.#options.db<{ name: unknown }>(this.#options.migrationTableName);
+			: db<{ name: unknown }>(this.#options.migrationTableName);
 		const rows = await query.select('name').orderBy('id');
 
 		return rows.map(row => String(row.name));
@@ -685,7 +736,7 @@ class NoopMigrationSource implements Knex.MigrationSource<string> {
 	 *
 	 * @param migrationNames - Permanent migration filenames to record as complete.
 	 */
-	constructor(migrationNames: readonly string[]) {
+	constructor(migrationNames: readonly string[], private readonly record: (connection: Knex, name: string) => Promise<void>) {
 		this.#migrationNames = [...migrationNames];
 	}
 
@@ -713,14 +764,12 @@ class NoopMigrationSource implements Knex.MigrationSource<string> {
 	 *
 	 * @returns Knex-compatible migration implementation.
 	 */
-	async getMigration(): Promise<Knex.Migration> {
+	async getMigration(name: string): Promise<Knex.Migration> {
 		return {
 			/**
-			 * Records the baseline without repeating already-installed DDL.
-			 *
-			 * @returns Already-resolved promise.
+			 * Stores the rollback fence in the same transaction as the application ledger.
 			 */
-			async up(): Promise<void> {},
+			up: connection => this.record(connection, name),
 
 			/**
 			 * Refuses rollback of an adopted database baseline.
@@ -877,6 +926,23 @@ function formatMigrationTimestamp(date: Date): string {
 	}
 
 	return date.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+}
+
+/** Appends new generated migrations after their predecessors even when the generation clock repeats. */
+function nextMigrationTimestamp(now: Date, migrations: readonly string[]): string {
+	const timestamp = formatMigrationTimestamp(now);
+	let latest = '';
+	for (const file of migrations) {
+		const candidate = /^([0-9]{14})_/.exec(file)?.[1];
+		if (candidate && candidate > latest) latest = candidate;
+	}
+	if (timestamp > latest) return timestamp;
+	const [year, month, day, hour, minute, second] = [latest.slice(0, 4), ...latest.slice(4).match(/../g)!];
+	const date = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
+	if (!Number.isFinite(date.getTime()) || formatMigrationTimestamp(date) !== latest) {
+		throw new Error(`Invalid timestamp prefix on migration ${latest}.`);
+	}
+	return formatMigrationTimestamp(new Date(date.getTime() + 1000));
 }
 
 /**

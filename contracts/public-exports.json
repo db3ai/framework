@@ -1,0 +1,141 @@
+{
+	"@db3.ai/account": {
+		"exports": [
+			".",
+			"./account.css"
+		],
+		"commands": []
+	},
+	"@db3.ai/app": {
+		"exports": [
+			".",
+			"./agent-instructions",
+			"./ai",
+			"./ai/client",
+			"./apps",
+			"./apps/commands",
+			"./apps/contracts",
+			"./apps/fastify",
+			"./apps/vite",
+			"./auth",
+			"./auth/password-hash",
+			"./auth/test/passkey",
+			"./billing",
+			"./cache",
+			"./cli",
+			"./config",
+			"./console",
+			"./console/fastify",
+			"./console/project",
+			"./db",
+			"./db/ActiveProjection",
+			"./db/ActiveQueryBuilder",
+			"./db/ActiveRecord",
+			"./db/Database",
+			"./db/FieldType",
+			"./db/commands",
+			"./db/connection",
+			"./db/dialects",
+			"./db/fields",
+			"./db/fields/*",
+			"./db/migrations",
+			"./db/queryMonitor",
+			"./db/test/db",
+			"./events",
+			"./flows",
+			"./flows/blocks",
+			"./flows/fastify",
+			"./health",
+			"./health/fastify",
+			"./in-app",
+			"./in-app/contracts",
+			"./logging",
+			"./mail",
+			"./media",
+			"./media/image",
+			"./media/upload-client",
+			"./media/upload-types",
+			"./network",
+			"./network/playwright",
+			"./notifications",
+			"./notifications/contracts",
+			"./push",
+			"./push/client",
+			"./push/contracts",
+			"./queue",
+			"./queue/commands",
+			"./scheduler",
+			"./scheduler/commands",
+			"./security",
+			"./serialization",
+			"./server",
+			"./server/browser-json",
+			"./ssr",
+			"./ssr/fastify",
+			"./ssr/vite",
+			"./storage",
+			"./storage/fastify",
+			"./url",
+			"./validation",
+			"./views",
+			"./websocket",
+			"./websocket/client",
+			"./websocket/contracts",
+			"./websocket/fastify"
+		],
+		"commands": [
+			"db3",
+			"db3-agents"
+		]
+	},
+	"@db3.ai/billing-stripe": {
+		"exports": [
+			"."
+		],
+		"commands": []
+	},
+	"@db3.ai/console": {
+		"exports": [
+			".",
+			"./console.css",
+			"./markdown"
+		],
+		"commands": []
+	},
+	"@db3.ai/create": {
+		"exports": [],
+		"commands": [
+			"create-db3"
+		]
+	},
+	"@db3.ai/flow-designer": {
+		"exports": [
+			".",
+			"./editor.css"
+		],
+		"commands": []
+	},
+	"@db3.ai/notifications-intercom": {
+		"exports": [
+			"."
+		],
+		"commands": []
+	},
+	"@db3.ai/pure": {
+		"exports": [
+			".",
+			"./ai",
+			"./auth",
+			"./collections",
+			"./dates",
+			"./errors",
+			"./http",
+			"./nginx",
+			"./records",
+			"./strings",
+			"./ulid",
+			"./urls"
+		],
+		"commands": []
+	}
+}

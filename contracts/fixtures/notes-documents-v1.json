@@ -1,0 +1,21 @@
+{
+	"note": { "title": "Release handoff", "body": "Check the source before confirming the release." },
+	"file": {
+		"name": "release-checks.csv",
+		"mimeType": "text/csv",
+		"contents": "stage,status\nrestore,ready\n"
+	},
+	"image": {
+		"name": "release.png",
+		"mimeType": "image/png",
+		"bytes": [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,4,0,0,0,3,8,6,0,0,0,180,244,174,198,0,0,0,9,112,72,89,115,0,0,3,232,0,0,3,232,1,181,123,82,107,0,0,0,18,73,68,65,84,8,153,99,208,136,218,242,31,25,51,16,20,0,0,146,113,26,125,143,231,75,70,0,0,0,0,73,69,78,68,174,66,96,130]
+	},
+	"first": { "message": "Read the attached release checks.", "reply": "The restore check is ready." },
+	"queued": { "message": "Which status did the document give?", "reply": "The document says ready." },
+	"rowRead": {
+		"input": { "sheet": null, "from": 2, "count": 1 },
+		"want": { "file": "release-checks.csv", "rows": [[2, "restore", "ready"]], "more": false }
+	},
+	"rotated": { "message": "Check that file again.", "reply": "The restore status is ready." },
+	"removed": { "message": "Can you still open the file?", "reply": "The attachment is unavailable." }
+}

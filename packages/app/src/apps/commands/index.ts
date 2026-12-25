@@ -12,7 +12,11 @@ export { listApps, installApp, enableApp, disableApp, uninstallApp, makeAppMigra
 
 /** CLI adapters for the same app-management operations used by programmatic and visual clients. */
 export const appsCommands = [
-	defineCommand({ name: 'apps:list', description: 'Inspect app definitions and installation state.', handle: listApps }),
+	defineCommand({
+		name: 'apps:list', description: 'Inspect app definitions and installation state.',
+		options: [{ name: 'json', type: 'boolean', description: 'Print the portable JSON catalogue.' }],
+		handle: listApps,
+	}),
 	defineCommand({
 		name: 'apps:check', description: 'Check that apps reach each other only through their contracts, and that ARCHITECTURE.md still describes them. Starts nothing.', needsApp: false,
 		options: [

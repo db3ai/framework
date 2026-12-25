@@ -5,7 +5,7 @@ import { UserIdentity } from '@db3.ai/app/auth';
 import { InAppRecord } from '@db3.ai/app/in-app';
 import { QueuedJob } from '@db3.ai/app/queue';
 import { NotificationFollowUpJob, NotificationRecord, NotificationPreference, PushMessage } from '@db3.ai/app/notifications';
-import { PushSubscriptionRecord } from '@db3.ai/app/push';
+import { InvalidPushSubscription, PushSubscriptionRecord } from '@db3.ai/app/push';
 import { Security } from '@db3.ai/app/security';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { vapidKeysFromSeed } from '../webPushCrypto';
@@ -85,6 +85,10 @@ describe('web push', () => {
 		await expect(application.push.subscribe('user-1', { ...keys.subscription, endpoint: 'https://internal.example.test/hook' })).rejects.toThrow('Invalid push subscription');
 		await expect(application.push.subscribe('user-1', { ...keys.subscription, endpoint: 'http://fcm.googleapis.com/x' })).rejects.toThrow('Invalid push subscription');
 		await expect(application.push.subscribe('user-1', { ...keys.subscription, keys: { ...keys.subscription.keys, auth: 'short' } })).rejects.toThrow('Invalid push subscription');
+		const offCurve = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString('base64url');
+		await expect(application.push.subscribe('user-1', {
+			...keys.subscription, keys: { ...keys.subscription.keys, p256dh: offCurve },
+		})).rejects.toBeInstanceOf(InvalidPushSubscription);
 		await application.push.subscribe('user-1', keys.subscription);
 		await application.push.subscribe('user-2', keys.subscription);
 		expect(await application.push.devices('user-1')).toEqual([]);

@@ -1,0 +1,56 @@
+{
+	"version": 1,
+	"invalid": [
+		{
+			"id": "positive-overflow",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"value\":1e400}}",
+			"code": "invalid_payload", "path": "$.state.value"
+		},
+		{
+			"id": "negative-overflow-after-record",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"note\":{\"$platform\":\"active-record\",\"model\":\"contract.note\",\"id\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\"},\"nested.key\":[0,-1.7976931348623159e308]}}",
+			"code": "invalid_payload", "path": "$.state[\"nested.key\"][1]"
+		},
+		{
+			"id": "numeric-property-order",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"other\":1e400,\"10\":1e400,\"2\":1e99999999999999999999}}",
+			"code": "invalid_payload", "path": "$.state[\"2\"]"
+		},
+		{
+			"id": "first-invalid-field-before-overflow",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"z\":-0,\"a\":1e400}}",
+			"code": "invalid_payload", "path": "$.state.z"
+		},
+		{
+			"id": "overflowing-model-key",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"$platform\":\"active-record\",\"model\":\"contract.note\",\"id\":1e400}}",
+			"code": "invalid_payload", "path": "$.state.id"
+		},
+		{
+			"id": "overflowing-envelope-version",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1e400,\"name\":\"contract.request\",\"state\":{\"value\":1e400}}",
+			"code": "unsupported_version", "path": "$.version"
+		},
+		{
+			"id": "unknown-root-before-overflow",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.unknown\",\"state\":1e400}",
+			"code": "unregistered_class", "path": "$.name"
+		}
+	],
+	"valid": [
+		{
+			"id": "overwritten-overflow-and-literal-text",
+			"wire": "{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":{\"value\":1e400,\"text\":\"\\\"1e400\\\"\\\\\",\"value\":3.25}}",
+			"state": { "value": 3.25, "text": "\"1e400\"\\" }
+		},
+		{
+			"id": "overwritten-version",
+			"wire": "{\"version\":1e400,\"format\":\"platform.serialized-object\",\"name\":\"contract.request\",\"version\":1,\"state\":{\"1e400\":1.7976931348623157e308}}",
+			"state": { "1e400": 1.7976931348623157e308 }
+		}
+	],
+	"malformed": [
+		"{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":[1e400,01e400]}",
+		"{\"format\":\"platform.serialized-object\",\"version\":1,\"name\":\"contract.request\",\"state\":1e+}"
+	]
+}

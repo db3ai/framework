@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Knex } from 'knex';
 import { isRecord, recordFromUnknown } from '@db3.ai/pure';
+import { isUlid } from '@db3.ai/pure/ulid';
 
 import { databaseDialectForConnection } from './dialects';
 import {
@@ -23,6 +24,8 @@ import {
 } from './FieldType';
 import { ActiveQueryBuilder } from './ActiveQueryBuilder';
 import { db as defaultDb } from './connection';
+import { BigIncrementsField } from './fields/IntegerField';
+import { UlidField } from './fields/UlidField';
 import { resolveModelFields } from './fields/resolveFields';
 import {
 	getAutomaticUpdateTimestampFieldNames,
@@ -345,6 +348,9 @@ export abstract class ActiveRecord {
 
 	/** Whether the record currently represents an existing database row. */
 	protected $persisted = false;
+
+	/** Retains an acknowledged insert error when the driver could not supply a usable key. */
+	private $generatedIdError?: Error;
 
 	/** Optional instance-level database connection/session. */
 	protected $db?: Knex;
@@ -813,11 +819,12 @@ export abstract class ActiveRecord {
 	}
 
 	/**
-	 * Validates fields and stores field errors on each field state.
+	 * Validates assigned and hydrated fields and records errors for the current scope.
 	 */
 	async validate(options: { onlyDirty?: boolean } = {}): Promise<boolean> {
 		for (const field of Object.values(this.$fields)) {
-			if (options.onlyDirty && !field.dirty) {
+			if (options.onlyDirty ? !field.dirty : this.$persisted && !field.loaded) {
+				field.clearErrors();
 				continue;
 			}
 
@@ -877,6 +884,7 @@ export abstract class ActiveRecord {
 			isInsert: options.isInsert ?? !this.$persisted,
 			onlyDirty: options.onlyDirty ?? false,
 			valueOptions: options.valueOptions,
+			afterWrite: options.afterWrite,
 		};
 
 		const row: DbWriteData = {};
@@ -897,8 +905,12 @@ export abstract class ActiveRecord {
 	 * `RecordValidationError` containing all field errors.
 	 */
 	async save(): Promise<this> {
+		if (this.$generatedIdError) {
+			throw this.$generatedIdError;
+		}
 		const Model = this.$model();
 		const connection = this.$db ?? Model.getDb();
+		const dialect = databaseDialectForConnection(connection);
 
 		const isInsert = !this.$persisted;
 		const valid = await this.validate({ onlyDirty: false });
@@ -907,25 +919,45 @@ export abstract class ActiveRecord {
 			throw new RecordValidationError(this.getErrors());
 		}
 
+		const identity = isInsert ? undefined : this.$primaryKeyWhere();
+		const fieldCommits: Array<() => void> = [];
 		const row = await this.getDataForDb({
 			isInsert,
 			onlyDirty: !isInsert,
+			afterWrite: apply => { fieldCommits.push(apply); },
 			valueOptions: {
 				db: connection,
-				dialect: databaseDialectForConnection(connection),
+				dialect,
 			},
 		});
 
 		if (isInsert) {
 			const query = connection(Model.table).insert(row);
-			const result = shouldUseReturningRows(Model, connection)
-				? await query.returning('*')
-				: await query;
+			const generatedUlids = Object.values(this.$fields).filter(field =>
+				field instanceof UlidField && field.config.generated === 'db' && !Object.hasOwn(row, field.column),
+			);
+			const result = generatedUlids.length
+				? await insertReturningUlids(Model, connection, query)
+				: shouldUseReturningRows(Model, connection)
+					? await query.returning('*')
+					: await query;
 
 			const createdRow = Array.isArray(result) ? result[0] : undefined;
 
+			if (generatedUlids.length && (!createdRow || generatedUlids.some(field => {
+				const value = createdRow[field.column];
+				return value === null ? field.config.required || field.config.primary : !isUlid(value);
+			}))) {
+				this.$persisted = true;
+				this.$generatedIdError = new Error('The insert did not return a valid database-generated ULID.');
+				throw this.$generatedIdError;
+			}
+
 			if (createdRow && typeof createdRow === 'object') {
 				this.$hydrateFromDb(createdRow as DbRow);
+			} else {
+				if (dialect.knexClient === 'mysql2') this.$adoptGeneratedNumericKey(row, createdRow);
+				for (const apply of fieldCommits) apply();
 			}
 
 			this.$persisted = true;
@@ -939,7 +971,7 @@ export abstract class ActiveRecord {
 		}
 
 		const query = connection(Model.table)
-			.where(this.$primaryKeyWhere())
+			.where(identity!)
 			.update(row);
 
 		const result = shouldUseReturningRows(Model, connection)
@@ -950,6 +982,8 @@ export abstract class ActiveRecord {
 
 		if (updatedRow && typeof updatedRow === 'object') {
 			this.$hydrateFromDb(updatedRow as DbRow);
+		} else {
+			for (const apply of fieldCommits) apply();
 		}
 
 		this.$markClean();
@@ -1004,7 +1038,6 @@ export abstract class ActiveRecord {
 		if (restoredCount > 0) {
 			this.$setSoftDeleteFieldValues(null, updatedAt);
 			this.$persisted = true;
-			this.$markClean();
 		}
 
 		return restoredCount;
@@ -1114,17 +1147,49 @@ export abstract class ActiveRecord {
 		}
 	}
 
+	/** Adopts MySQL's insert identifier for an omitted or zero auto-increment key. */
+	private $adoptGeneratedNumericKey(row: DbWriteData, insertedId: unknown): void {
+		const field = this.$fields[this.$model().primaryKey];
+		if (!(field instanceof BigIncrementsField) || field.config.generated !== 'db') {
+			return;
+		}
+		const supplied = row[field.column];
+		if (supplied != null && supplied !== 0) {
+			return;
+		}
+		const id = typeof insertedId === 'string' && /^\d+$/.test(insertedId) ? Number(insertedId) : insertedId;
+		if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || (id === 0 && supplied !== 0)) {
+			this.$persisted = true;
+			this.$generatedIdError = new Error('The insert did not return a safe numeric primary key.');
+			throw this.$generatedIdError;
+		}
+		field.hydrate({ [field.column]: id });
+	}
+
 	/**
 	 * Returns a database where-clause object for the primary key.
 	 */
 	protected $primaryKeyWhere(): Record<string, unknown> {
+		if (this.$generatedIdError) {
+			throw this.$generatedIdError;
+		}
 		const Model = this.$model();
 		const pkName = Model.primaryKey;
 		const pkField = this.$field(pkName);
 		const pkValue = this.$get(pkName);
 
+		if (!pkField.loaded || pkValue == null || pkValue === '') {
+			throw new RecordValidationError([{
+				field: pkName,
+				code: 'required',
+				message: `${pkName} is required to identify this record`,
+			}]);
+		}
+
 		return {
-			[pkField.column]: pkField.getBoundQueryValue(pkValue),
+			[pkField.column]: pkField instanceof UlidField && !pkField.dirty
+				? pkValue
+				: pkField.getBoundQueryValue(pkValue),
 		};
 	}
 
@@ -1155,14 +1220,13 @@ export abstract class ActiveRecord {
 
 		if (deletedCount > 0) {
 			this.$setSoftDeleteFieldValues(deletedAt, deletedAt);
-			this.$markClean();
 		}
 
 		return deletedCount;
 	}
 
 	/**
-	 * Mirrors soft-delete timestamp writes into this record's live field state.
+	 * Adopts the acknowledged lifecycle timestamps and leaves pending application fields dirty.
 	 */
 	private $setSoftDeleteFieldValues(
 		deletedAt: Date | null,
@@ -1173,9 +1237,11 @@ export abstract class ActiveRecord {
 		const ignoredFieldNames = new Set([softDeleteField.fieldName]);
 
 		this.$set(softDeleteField.fieldName, deletedAt);
+		this.$field(softDeleteField.fieldName).markBoundClean();
 
 		for (const fieldName of getAutomaticUpdateTimestampFieldNames(Model, ignoredFieldNames)) {
 			this.$set(fieldName, updatedAt);
+			this.$field(fieldName).markBoundClean();
 		}
 	}
 
@@ -1251,6 +1317,26 @@ export abstract class ActiveRecord {
 	}
 }
 
+/** Returns omitted ULIDs from the insert itself using the caller's connection or transaction. */
+async function insertReturningUlids(
+	Model: ActiveRecordClass,
+	connection: Knex,
+	query: Knex.QueryBuilder,
+): Promise<DbRow[]> {
+	if (shouldUseReturningRows(Model, connection)) {
+		return await query.returning('*');
+	}
+	if (Model.returning === false || databaseDialectForConnection(connection).name !== 'mariadb') {
+		throw new Error('Database-generated ULIDs require insert returning support.');
+	}
+
+	// Knex's mysql2 compiler omits RETURNING. Its own SQL and bindings still describe the insert.
+	const { sql, bindings } = query.toSQL();
+	const [rows] = await connection.raw(sql + ' RETURNING *', bindings);
+	return rows;
+}
+
+/** Reports whether the model opts into the dialect's native Knex RETURNING support. */
 function shouldUseReturningRows(
 	Model: ActiveRecordClass,
 	connection: Knex,

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '../../db/test/db';
-import { MediaFile, MediaItem, MediaLibrary } from '@db3.ai/app/media';
+import { MediaFile, MediaItem, MediaLibrary, type MediaRows, type MediaRowsInput } from '@db3.ai/app/media';
 import { App } from '../../server';
 
 let database: GeneratedTestDatabase;
@@ -54,7 +54,8 @@ describe('reading spreadsheet rows', () => {
 	});
 
 	it('reads rows deep in an Excel sheet and other sheets by name', async () => {
-		const file = await store('rows.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', await readFile(new URL('./fixtures/rows.xlsx', import.meta.url)));
+		const bytes = await readFile(new URL('../../../../../contracts/fixtures/spreadsheet-rows-v1.xlsx', import.meta.url));
+		const file = await store('rows.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes);
 		const top = await app.media.readRows(file, { count: 3 });
 		expect(top).toEqual({ sheets: ['Sales', 'Costs'], sheet: 'Sales', more: true, rows: [
 			{ row: 1, cells: ['Name', 'Total', 'Paid', 'Note'] },
@@ -71,5 +72,23 @@ describe('reading spreadsheet rows', () => {
 	it('refuses files that are not spreadsheets', async () => {
 		const file = await store('a.pdf', 'application/pdf', '%PDF-1.7');
 		await expect(app.media.readRows(file, { count: 1 })).rejects.toThrow('a.pdf is not a CSV, TSV or Excel workbook.');
+	});
+
+	const contracts = process.env.DB3_CONTRACTS_DIR;
+	it.skipIf(!contracts)('matches the portable spreadsheet pages', async () => {
+		const fixture = JSON.parse(await readFile(join(contracts!, 'fixtures/spreadsheet-rows-v1.json'), 'utf8')) as {
+			files: Record<string, { mimeType: string; path?: string; text?: string }>;
+			cases: (MediaRowsInput & { file: string; want?: MediaRows; error?: string })[];
+		};
+		const files = new Map<string, MediaFile>();
+		for (const [id, file] of Object.entries(fixture.files)) {
+			const contents = file.path ? await readFile(join(contracts!, file.path)) : file.text!;
+			files.set(id, await store(`contract-${id}`, file.mimeType, contents));
+		}
+		for (const { file, want, error, ...input } of fixture.cases) {
+			const reading = app.media.readRows(files.get(file)!, input);
+			if (error) await expect(reading).rejects.toThrow(error);
+			else expect(await reading).toEqual(want);
+		}
 	});
 });

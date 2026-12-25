@@ -1,0 +1,25 @@
+{
+	"now": "2026-12-13T12:00:00.000Z",
+	"retention": {
+		"completedDays": 30,
+		"failedDays": 90,
+		"jobTypes": { "Tick": 7.5, "Review": 45 }
+	},
+	"cases": [
+		{ "name": "finished-parent", "jobType": "Report", "status": "completed", "ageDays": 31, "pruned": true },
+		{ "name": "active-child", "jobType": "Report", "status": "waiting", "ageDays": 31, "parent": "finished-parent", "pruned": false },
+		{ "name": "completed-cutoff", "jobType": "Report", "status": "completed", "ageDays": 30, "pruned": false },
+		{ "name": "cancelled-over-cutoff", "jobType": "Report", "status": "cancelled", "ageDays": 30, "extraMillis": 1, "pruned": true },
+		{ "name": "failed-cutoff", "jobType": "Report", "status": "failed", "ageDays": 90, "pruned": false },
+		{ "name": "old-failure", "jobType": "Report", "status": "failed", "ageDays": 91, "pruned": true },
+		{ "name": "old-waiting", "jobType": "Report", "status": "waiting", "ageDays": 400, "pruned": false },
+		{ "name": "old-running", "jobType": "Report", "status": "running", "ageDays": 400, "pruned": false },
+		{ "name": "old-blocked", "jobType": "Report", "status": "blocked", "ageDays": 400, "pruned": false },
+		{ "name": "fractional-cutoff", "jobType": "Tick", "status": "completed", "ageDays": 7.5, "pruned": false },
+		{ "name": "fractional-over-cutoff", "jobType": "Tick", "status": "cancelled", "ageDays": 7.5, "extraMillis": 1, "pruned": true },
+		{ "name": "override-failure", "jobType": "Tick", "status": "failed", "ageDays": 89, "pruned": false },
+		{ "name": "longer-override", "jobType": "Review", "status": "completed", "ageDays": 44, "pruned": false },
+		{ "name": "past-longer-override", "jobType": "Review", "status": "completed", "ageDays": 46, "pruned": true }
+	],
+	"bulkCount": 503
+}

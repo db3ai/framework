@@ -24,8 +24,8 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 					<a class="landing-secondary-action" :href="documentationPath('ai')" data-docs-navigation>Explore AI</a>
 					<a class="landing-secondary-action" href="/framework/learn" data-docs-navigation>Explore courses</a>
 				</div>
-				<nav aria-label="0.1 Developer Preview guides" class="mt-6 flex flex-wrap items-center gap-2">
-					<span class="text-muted-fg">0.1 Developer Preview guides</span>
+				<nav aria-label="Framework guides" class="mt-6 flex flex-wrap items-center gap-2">
+					<span class="text-muted-fg">Framework guides</span>
 					<a v-for="edition in editionLinks" :key="edition.language"
 						:href="editionPath(edition.language, edition.version, 'getting-started')"
 						class="landing-secondary-action">{{ edition.label }}</a>

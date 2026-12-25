@@ -14,6 +14,8 @@ export interface AgentContextState {
 /** Private provider checkpoint. Never include its opaque input in client projections. */
 export interface AgentContextCheckpoint {
 	model: string;
+	/** Digest of the originating Responses account, absent on legacy checkpoints. */
+	account?: string;
 	/** Server-owned SDK items; deliberately opaque to browser type consumers. */
 	input: unknown[];
 	throughSequence: number;

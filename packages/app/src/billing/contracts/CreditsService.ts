@@ -87,6 +87,8 @@ export interface CreditsService {
 	 * owed and taken from the next grant. A hold with the same key is released.
 	 */
 	spend(input: CreditWalletRef & { credits: number; key: string; source: string; overdraw?: boolean }): Promise<CreditBalance>;
+	/** Checks account standing and records a single admission debit. A matching receipt replays the original decision. */
+	spendForAdmission(input: CreditWalletRef & { credits: number; key: string; source: string }): Promise<CreditBalance>;
 	/**
 	 * Brings what `key` has spent up to `total`, for work whose cost grows as it runs (an AI run
 	 * that is stopped, retried or continued). Spends only the difference, always past zero, never
@@ -112,8 +114,8 @@ export interface CreditsService {
 	 */
 	forCost(bucket: string, cost: number): number;
 
-	/** Charges the saved card for a pack; its credits never expire and arrive when the charge is paid. */
-	buy(input: CreditWalletRef & { pack: string; ipAddress?: string }): Promise<{ status: 'paid' | 'pending' | 'failed'; payUrl?: string }>;
+	/** Charges a pack to the saved card. Reuse an owner-scoped key to resume the same purchase. */
+	buy(input: CreditWalletRef & { pack: string; key?: string; ipAddress?: string }): Promise<{ status: 'paid' | 'pending' | 'failed'; payUrl?: string }>;
 	/** Buys `pack` automatically when the wallet's bucket falls below the bucket's `autoTopUp.below`; `null` turns it off. */
 	setAutoTopUp(input: CreditWalletRef & { pack: string | null }): Promise<void>;
 	autoTopUps(ownerId: string): Promise<CreditAutoTopUp[]>;

@@ -1,0 +1,149 @@
+{
+	"format": 1,
+	"section": "auth-security",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Recover a password": "Notes password recovery",
+		"Manage sign-in providers": "Notes sign-in providers",
+		"Set up two-factor sign-in": "Notes two-factor sign-in",
+		"Register and use a passkey": "Notes passkeys"
+	},
+	"cases": [
+		{
+			"id": "auth.password-model-fields.v1",
+			"runner": "test-password-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store private password fields"]
+		},
+		{
+			"id": "auth.password-hash.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--password-hash"],
+			"packaged": true,
+			"topics": ["Use an application password verifier"]
+		},
+		{
+			"id": "auth.password-provider-driver.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--password-provider"],
+			"packaged": true,
+			"topics": ["Declare sign-in providers"]
+		},
+		{
+			"id": "auth.encrypted-model-fields.v1",
+			"runner": "test-encrypted-json.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store encrypted model settings"]
+		},
+		{
+			"id": "auth.application-key.v1",
+			"runner": "test-notes-application-key.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Prepare an application key"]
+		},
+		{
+			"id": "auth.workspace-feature-scope.v1",
+			"runner": "test-notes-workspaces.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Activate a workspace feature"]
+		},
+		{
+			"id": "auth.devices-and-expiry.v1",
+			"runner": "test-notes-sessions.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Extend the account model", "Manage signed-in devices"]
+		},
+		{
+			"id": "auth.request-scope.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--request-scope"],
+			"packaged": true,
+			"topics": ["Reuse bearer checks in a request"]
+		},
+		{
+			"id": "auth.password-suspension.v1",
+			"runner": "test-notes-password-suspension.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Limit failed password sign-ins", "Change a signed-in password"]
+		},
+		{
+			"id": "auth.password-recovery-mail.v1",
+			"runner": "test-notes-recovery-mail.mjs",
+			"args": ["--key-file"],
+			"profile": "database",
+			"topics": ["Recover a password", "Set a recovery link deadline", "Recover a password through mail"]
+		},
+		{
+			"id": "auth.provider-identity.v1",
+			"runner": "test-notes-google.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Manage sign-in providers", "Declare sign-in providers", "Configure Google sign-in", "Persist verified provider metadata", "Set up two-factor sign-in", "Merge two accounts"]
+		},
+		{
+			"id": "auth.notes-passkeys.v1",
+			"runner": "test-notes-passkeys.mjs",
+			"args": ["--browser"],
+			"profile": "passkeys-browser",
+			"sourceRunner": true,
+			"timeout": 300000,
+			"topics": ["Register and use a passkey"]
+		},
+		{
+			"id": "auth.session-and-recovery-deadlines.v1",
+			"runner": "test-auth-session-policy.mjs",
+			"args": [],
+			"packaged": true,
+			"sourceRunner": true,
+			"topics": ["Issue a session from verified authentication", "Manage signed-in devices", "Set a recovery link deadline"]
+		},
+		{
+			"id": "auth.app-owned-tables.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Extend the account model"]
+		},
+		{
+			"id": "auth.session-record-model.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--session-model"],
+			"packaged": true,
+			"topics": ["Extend the session model"]
+		},
+		{
+			"id": "auth.provider-record-model.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--provider-model"],
+			"packaged": true,
+			"topics": ["Extend the provider model"]
+		},
+		{
+			"id": "auth.recovery-record-model.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--recovery-model"],
+			"packaged": true,
+			"topics": ["Extend the recovery model"]
+		},
+		{
+			"id": "auth.two-factor-record-model.v1",
+			"runner": "test-auth-persistence.mjs",
+			"args": ["--two-factor-model"],
+			"packaged": true,
+			"topics": ["Extend the two-factor model"]
+		},
+		{
+			"id": "auth.workspace-credentials.v1",
+			"runner": "test-notes-workspace-integration.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Email a workspace memo"]
+		}
+	]
+}

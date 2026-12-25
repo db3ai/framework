@@ -84,6 +84,23 @@ export interface MediaStoreFileStreamInput extends Omit<MediaStoreFileInput, 'co
 	size?: number | null;
 }
 
+/** Publishes a streamed revision at a stable browser path within an authorized library. */
+export interface MediaStoreItemVersionInput extends Omit<MediaStoreFileStreamInput, 'name' | 'path'> {
+	/** Slash-prefixed browser path. The disk object uses its own immutable identity. */
+	path: string;
+
+	/** Optional SHA-256 key for one authorized writer operation. */
+	receipt?: string;
+}
+
+/** An acknowledged version and its stable browser item. */
+export interface MediaStoredItemVersion extends MediaStoredVisibleFile {
+	/** The operation originally created the stable item. */
+	created: boolean;
+	/** The version already committed during an earlier execution of the same operation. */
+	recovered: boolean;
+}
+
 /**
  * Input for showing an existing managed file in the browser tree.
  */
@@ -122,6 +139,9 @@ export interface MediaStoreVisibleFileInput extends MediaStoreFileInput {
  * Input for streaming a file and immediately placing it in the browser tree.
  */
 export interface MediaStoreVisibleFileStreamInput extends MediaStoreFileStreamInput {
+	/** Completed resumable session whose placement receipt should be replayable. */
+	uploadId?: string;
+
 	/** Slash-prefixed folder path for the browser item. Defaults to the library root. */
 	folderPath?: string | null;
 
@@ -144,6 +164,9 @@ export interface MediaStoreReconstructedVisibleImageStreamInput extends Omit<Med
  * Input for {@link MediaManager.storeUpload}: an untrusted file as it arrives.
  */
 export interface MediaStoreUploadInput {
+	/** Identity of the admitted resumable session, when the upload arrived in parts. */
+	uploadId?: string;
+
 	/** Library the file is stored in. */
 	library: MediaLibraryInput;
 

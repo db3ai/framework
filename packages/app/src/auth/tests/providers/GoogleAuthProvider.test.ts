@@ -8,6 +8,7 @@ import {
 	describe,
 	expect,
 	it,
+	vi,
 } from 'vitest';
 import {
 	GOOGLE_AUTH_PROVIDER,
@@ -117,6 +118,30 @@ describe('GoogleAuthProvider', () => {
 		await expect(provider.verify({
 			credential: idToken,
 		})).resolves.toBeNull();
+	});
+
+	it('shares key refreshes, observes remaining cache age and bounds the response', async () => {
+		let now = Date.UTC(2026, 0, 1);
+		const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+		const id = 'test-key';
+		const aud = 'fixture.apps.googleusercontent.com';
+		const credential = signedJwt({
+			header: { alg: 'RS256', kid: id },
+			payload: { iss: 'accounts.google.com', aud, exp: now / 1000 + 300, sub: 'fixture-subject' },
+			privateKey,
+		});
+		const fixture = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: id }] };
+		const fetcher = vi.fn(async () => Response.json(fixture, { headers: { 'Cache-Control': 'max-age=60', Age: '59' } }));
+		const provider = new GoogleAuthProvider({ clientId: aud, fetch: fetcher, now: () => now });
+		const results = await Promise.all([provider.verify({ credential }), provider.verify({ credential })]);
+		expect(results.every(profile => profile?.providerUserId === 'fixture-subject')).toBe(true);
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: 'error' }));
+		now += 1000;
+		fetcher.mockResolvedValueOnce(new Response(new Uint8Array(1024 * 1024 + 1)));
+		await expect(provider.verify({ credential })).rejects.toThrow('response size limit');
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		await expect(provider.verify({ credential })).resolves.toMatchObject({ providerUserId: 'fixture-subject' });
 	});
 });
 

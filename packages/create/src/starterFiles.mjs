@@ -5,9 +5,23 @@ import { extname, join } from 'node:path';
 export const STARTER_SOURCE_ENTRIES = new Set([
 	'.env.example', '.gitignore', 'AGENTS.md', 'README.md', 'db3.app.json', 'package.json', 'docker-compose.yml',
 	'index.html', 'tsconfig.json', 'vite.config.ts', 'vitest.config.ts',
-	'apps', 'client', 'scripts', 'server', 'tests', 'plans',
+	'apps', 'client', 'db3', 'public', 'scripts', 'server', 'tests', 'plans',
 ]);
 
+const agentSource = /^db3(?:\/agents(?:\/[a-z][a-z0-9-]{0,62}(?:\/(?:agent\.json|instructions\.md))?)?)?$/;
+const flowSource = /^db3\/flows(?:\/[a-z][a-z0-9-]*\.flow\.json)?$/;
+const tableSource = /^db3\/tables(?:\/(?!db3_)[a-z][a-z0-9_]{0,63}\.json)?$/;
+const publicSource = new Set([
+	'public', 'public/auth', 'public/notes',
+	'public/auth/recovery.html', 'public/auth/recovery.css', 'public/auth/recovery.mjs',
+	'public/auth/merge.html', 'public/auth/merge.mjs',
+	'public/auth/sessions.html', 'public/auth/sessions.mjs',
+	'public/notes/assistant.html', 'public/notes/assistant.css', 'public/notes/assistant.mjs',
+	'public/notes/push.html', 'public/notes/push.mjs', 'public/push-worker.js',
+	'public/notes/rooms.html', 'public/notes/rooms.css', 'public/notes/rooms.mjs',
+	'public/notes/workspaces.html', 'public/notes/workspaces.mjs', 'public/notes/workspace-memo.mjs',
+	'public/notes/websocket-client.mjs',
+]);
 const artifacts = new Set(['node_modules', 'dist', 'dist-server', 'coverage', '.git', '.cache', '.db3', '.vite', '.turbo', '.playwright-cli', 'output', 'playwright-report', 'test-results', '.DS_Store', '.npmrc', 'package-lock.json']);
 const extensions = new Set(['.ts', '.mjs', '.json', '.vue', '.css', '.html', '.svg', '.md', '.yml', '.yaml']);
 
@@ -41,10 +55,15 @@ export async function listStarterFiles(root) {
 			if (path.startsWith('plans/') && path !== 'plans/README.md') continue;
 			// The optional desktop experiment is not part of generated web applications.
 			if (path === 'storage' || path === 'electron' || artifacts.has(entry.name) || (entry.name.startsWith('.env') && path !== '.env.example') || /\.(?:log|tsbuildinfo)$/.test(entry.name)) continue;
-			if (!STARTER_SOURCE_ENTRIES.has(path.split('/')[0])) throw new Error(`Starter source path "${path}" is outside the reviewed app roots.`);
+			const section = path.split('/')[0];
+			const reviewedConfig = path === 'db3/billing.json' || agentSource.test(path) || flowSource.test(path) || tableSource.test(path);
+			if (!STARTER_SOURCE_ENTRIES.has(section) || (section === 'db3' && !reviewedConfig) || (section === 'public' && !publicSource.has(path))) {
+				throw new Error(`Starter source path "${path}" is outside the reviewed app roots.`);
+			}
 			if (entry.isSymbolicLink()) throw new Error(`Symbolic links are forbidden in starter source: "${path}".`);
 			if (entry.isDirectory()) await visit(path);
-			else if (entry.isFile() && (path === '.env.example' || path === '.gitignore' || extensions.has(extname(path)))) files.push(path);
+			else if (entry.isFile() && (path === '.env.example' || path === '.gitignore' ||
+				path === 'public/push-worker.js' || extensions.has(extname(path)))) files.push(path);
 			else throw new Error(`Unsupported starter source file: "${path}".`);
 		}
 	}

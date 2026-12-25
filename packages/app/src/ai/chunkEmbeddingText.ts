@@ -41,7 +41,7 @@ export function chunkEmbeddingText(text: string, options: EmbeddingTextChunkOpti
 		const heading = activeHeading ? boundedPrefix(activeHeading, contextBudget) : null;
 		const prefix = embeddingInput(context, heading, '');
 		const available = maximum - tokens(prefix) - 8;
-		let end = start + fittingPrefixLength(text.slice(start, start + maximum * 8), available);
+		let end = start + fittingPrefixLength(characterWindow(text, start, maximum * 8), available);
 		if (end < text.length) end = naturalBoundary(text, start, end, headings.map(item => item.start));
 		let input = embeddingInput(context, heading, text.slice(start, end));
 		// BPE merges across the prefix boundary are verified against the final input.
@@ -86,8 +86,15 @@ function fittingPrefixLength(text: string, maximum: number): number {
 function boundedPrefix(text: string, maximum: number): string {
 	// Context is optional evidence, so bound raw characters before invoking BPE.
 	// This generous window retains ordinary metadata without tokenizing hostile megabyte titles.
-	const candidate = text.slice(0, maximum * 8);
+	const candidate = characterWindow(text, 0, maximum * 8);
 	return candidate.slice(0, fittingPrefixLength(candidate, maximum)).trim();
+}
+
+/** Applies the raw UTF-16 window without leaving half of a supplementary character at its end. */
+function characterWindow(text: string, start: number, units: number): string {
+	let end = Math.min(text.length, start + units);
+	if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[end] ?? '')) end -= 1;
+	return text.slice(start, end);
 }
 
 /** Locates a bounded overlap suffix on Unicode code-point boundaries. */

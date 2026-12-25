@@ -1,0 +1,61 @@
+{
+	"version": 1,
+	"stages": ["Pending", "Approved", "Rejected", "İn Review", "ΟΣ"],
+	"modes": ["automatic", "scheduled", "manual"],
+	"channels": ["inbox", " web ", "digest"],
+	"formats": ["short", "🚀🚀🚀", "true", "2"],
+	"defaultStage": "pending",
+	"defaultDelivery": "Digest",
+	"approval": { "id": "01ARZ3NDEKTSV4RRFFQ69G5FD0", "input": "\ufeffAPPROVED\u00a0" },
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FD0",
+			"input": { "mode": "manual", "channel": " web ", "format": true },
+			"stored": { "stage": "Approved", "mode": "manual", "channel": " web ", "format": "true", "delivery": "Digest" },
+			"output": { "stage": "Approved", "mode": "manual", "channel": " web ", "format": "true", "delivery": "Digest" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FD1",
+			"input": { "stage": "i\u0307N REVIEW", "mode": "automatic", "channel": " web", "format": 2, "delivery": "retired" },
+			"stored": { "stage": "İn Review", "mode": "automatic", "channel": null, "format": "2", "delivery": null },
+			"output": { "stage": "İn Review", "mode": "automatic", "channel": null, "format": "2", "delivery": "Digest" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FD2",
+			"input": { "stage": "ος", "mode": "scheduled", "channel": "inbox", "format": "short" },
+			"stored": { "stage": "ΟΣ", "mode": "scheduled", "channel": "inbox", "format": "short", "delivery": "Digest" },
+			"output": { "stage": "ΟΣ", "mode": "scheduled", "channel": "inbox", "format": "short", "delivery": "Digest" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FD3",
+			"input": { "stage": "retired", "mode": "manual", "channel": "digest", "format": "short" },
+			"stored": { "stage": "Pending", "mode": "manual", "channel": "digest", "format": "short", "delivery": "Digest" },
+			"output": { "stage": "Pending", "mode": "manual", "channel": "digest", "format": "short", "delivery": "Digest" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FD4",
+			"input": { "mode": "manual", "channel": "inbox\u0085" },
+			"stored": { "stage": "pending", "mode": "manual", "channel": null, "format": null, "delivery": "Digest" },
+			"output": { "stage": "Pending", "mode": "manual", "channel": null, "format": null, "delivery": "Digest" }
+		}
+	],
+	"rejected": [
+		{ "field": "mode", "input": "MANUAL", "code": "required" },
+		{ "field": "format", "input": "🚀🚀🚀", "code": "maxLength" }
+	],
+	"legacy": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FD5",
+		"stored": { "stage": "retired", "mode": "manual", "channel": "outdated", "format": "🚀🚀🚀", "delivery": "obsolete" },
+		"output": { "stage": "Pending", "mode": "manual", "channel": null, "format": "🚀🚀🚀", "delivery": "Digest" }
+	},
+	"sqlDefaults": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FD6",
+		"stored": { "stage": "pending", "mode": "manual", "channel": null, "format": null, "delivery": null },
+		"output": { "stage": "Pending", "mode": "manual", "channel": null, "format": null, "delivery": "Digest" }
+	},
+	"legacyNull": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FD7",
+		"stored": { "stage": null, "mode": "manual", "channel": null, "format": null, "delivery": null },
+		"output": { "stage": "pending", "mode": "manual", "channel": null, "format": null, "delivery": "Digest" }
+	}
+}

@@ -15,7 +15,7 @@ export interface SubAppDescription {
 	routes: { method: string; path: string }[];
 	/** Stable durable job names owned by this app. */
 	jobs: string[];
-	/** Runtime declarations collected during boot; empty before the first boot. */
+	/** Public schedule declarations, including those retained from an earlier boot. */
 	schedules: ScheduledTaskDefinition[];
 }
 

@@ -5,8 +5,7 @@ import { FlowRun } from './FlowRun';
 const FLOW_TRIGGER_DELIVERY_UNIQUE = 'flow_trigger_deliveries_key_unique';
 
 /**
- * One webhook delivery sent with an `Idempotency-Key`, so a sender's retry returns the
- * first run instead of starting another.
+ * The accepted run for a keyed webhook or scheduled trigger delivery.
  */
 export class FlowTriggerDelivery extends ActiveRecord {
 	static override table = 'flow_trigger_deliveries';

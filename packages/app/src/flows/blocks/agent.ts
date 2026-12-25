@@ -6,6 +6,7 @@ export const AGENT_RUN_BLOCK_TYPE = 'agent.run';
 
 /** What one `returns` field may be: a value type, or a list of allowed words. */
 type ReturnField = 'string' | 'number' | 'boolean' | string[];
+const agentIdentityFields = new Set(['user', 'scope', 'conversationId', 'parentAiRequestId']);
 
 /**
  * Runs an agent from `db3/agents` with a message, and hands back its reply.
@@ -69,8 +70,20 @@ export const AgentRun: FlowBlockDefinition = {
 		}
 
 		const agentContext = (context.config.context && typeof context.config.context === 'object' && !Array.isArray(context.config.context) ? context.config.context : {}) as FlowValues;
-		const agent = new FlowStepAgent(String(context.config.agent), { ...agentContext, flowRunId: context.runId });
-		const result = await agent.run(String(input.message));
+		const placeholders = Object.fromEntries(Object.entries(agentContext).filter(([key]) => !agentIdentityFields.has(key)));
+		const name = String(context.config.agent);
+		let agent: FlowStepAgent;
+		try {
+			agent = new FlowStepAgent(name, { ...placeholders, scope: context.runId, flowRunId: context.runId });
+		} catch (cause) {
+			throw new Error('The selected workflow agent is unavailable.', { cause });
+		}
+		let result: Awaited<ReturnType<FlowStepAgent['run']>>;
+		try {
+			result = await agent.run(String(input.message));
+		} catch (cause) {
+			throw new Error('The workflow agent could not complete its reply.', { cause });
+		}
 		await context.log('info', `${String(context.config.agent)} answered.`, { conversationId: result.conversationId, costUSD: result.costUSD });
 
 		if (!returns) return { text: result.finalOutput };
@@ -79,10 +92,10 @@ export const AgentRun: FlowBlockDefinition = {
 		try {
 			values = JSON.parse(result.finalOutput) as FlowValues;
 		} catch {
-			throw new Error(`${String(context.config.agent)} did not answer with JSON.`);
+			throw new Error(`${name} did not answer with JSON.`);
 		}
 		for (const [name, field] of Object.entries(returns)) {
-			if (Array.isArray(field) && !field.includes(String(values[name]))) throw new Error(`${String(context.config.agent)} answered ${name} "${String(values[name])}", which is not one of ${field.join(', ')}.`);
+			if (Array.isArray(field) && !field.includes(String(values[name]))) throw new Error(`The answer for ${name} is not one of ${field.join(', ')}.`);
 		}
 		const exitOn = context.config.exitOn;
 		return typeof exitOn === 'string' ? exit(String(values[exitOn]), values) : values;

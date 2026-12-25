@@ -29,8 +29,8 @@ export interface AgentSpec {
 	context?: AgentContextField[];
 	/** The prompt, or a function that builds it for one run. `{{context.x}}` works in either. */
 	instructions?: string | ((input: AgentSpecInput<string>) => string | Promise<string>);
-	/** Tools made with `defineTool`, or a function that picks them for one run. */
-	tools?: FunctionTool[] | ((input: AgentSpecInput<FunctionTool[]>) => FunctionTool[]);
+	/** Registered function tools and runtime tools, or a function that chooses them for one run. */
+	tools?: (FunctionTool | AgentTool)[] | ((input: AgentSpecInput<FunctionTool[]>) => (FunctionTool | AgentTool)[]);
 }
 
 /** The class {@link defineAgent} returns: a normal agent class, plus what it was defined with. */
@@ -80,7 +80,7 @@ export function defineAgent(spec: AgentSpec): DefinedAgentClass {
 				if (spec.tools === undefined) return super.tools();
 				const base = this.definition.tools.map(reference => registeredAgentTool(reference.name)).filter((item): item is FunctionTool => item !== null);
 				const chosen = typeof spec.tools === 'function' ? spec.tools({ context: this.context, base }) : spec.tools;
-				return chosen.map(item => agentToolFor(item, this.context));
+				return runtimeTools(chosen, this.context);
 			}
 		};
 		return Extended as unknown as DefinedAgentClass;
@@ -98,10 +98,15 @@ export function defineAgent(spec: AgentSpec): DefinedAgentClass {
 		}
 		protected tools(): AgentTool[] {
 			const chosen = typeof spec.tools === 'function' ? spec.tools({ context: this.context, base: [] }) : spec.tools ?? [];
-			return chosen.map(item => agentToolFor(item, this.context));
+			return runtimeTools(chosen, this.context);
 		}
 	};
 	return Coded as unknown as DefinedAgentClass;
+}
+
+/** Binds declared function tools to this run and preserves native SDK tools. */
+function runtimeTools(items: (FunctionTool | AgentTool)[], context: DefinedAgentContext): AgentTool[] {
+	return items.map(item => 'kind' in item ? agentToolFor(item, context) : item);
 }
 
 /** The runtime settings a spec sets, under the names the agent engine reads. */

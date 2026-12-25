@@ -396,7 +396,9 @@ registerAppMcp(server, application.apps, {
 ```
 
 - `appOpenApi` makes an OpenAPI 3.1 document: every route with its summary,
-  `x-db3-risk`, `x-db3-tool`, parameters and body schema.
+  `x-db3-risk`, `x-db3-tool`, parameters and body schema. Upload operations
+  include `x-db3-upload` with the route's `accept` extensions and `maxBytes`
+  limit so a file chooser can use the same policy as the server.
 - `appReference` renders that document as Markdown tables, one per section, for
   people and agents alike.
 - `appTools` offers described routes of the allowed risks, `read` by default, as
@@ -701,10 +703,10 @@ read payloads that the previous version queued.
 inside an explicitly authorized **single-process** main app. It rejects new app HTTP
 requests while waiting for existing app requests, closes owned resources, applies
 the action and boots the remaining apps. The Starter exposes it only to the
-configured administrator, with session authentication and Origin protection.
-Development enables the single-process policy; production additionally requires
-`APPS_MANAGE_ONLINE=true`. Do not enable it when separate workers or replicas use
-these app services. Calls outside the route adapter must use `apps.run()` to
+configured administrator, with recent session authentication and Origin
+protection. Set `APPS_MANAGE_ONLINE=true` and `APP_ADMIN_USER_ID` to the ID of a
+provisioned, verified account. Use this option when one process runs these app
+services. Calls outside the route adapter must use `apps.run()` to
 participate in draining, and background resources must register cleanup.
 
 For multiple processes, stop all affected web/worker runtimes and use the CLI.

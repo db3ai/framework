@@ -28,17 +28,19 @@ export interface ProcessDefinition {
 	/** Added automatically for a job found running outside Dock; removed when that job ends. */
 	discovered?: boolean;
 	/**
-	 * Program and arguments to run instead of `npm run <script>`, for one-off
-	 * jobs such as installing a newly created app. `script` is empty then.
+	 * Program and literal arguments for profile processes or one-off jobs.
+	 * `script` is empty for these commands.
 	 */
 	command?: string[];
+	/** Load this profile command's project .env at launch. */
+	projectEnvironment?: boolean;
 }
 
-/** A project folder whose npm scripts the Dock runs. */
+/** A project folder whose local commands or npm scripts Dock runs. */
 export interface ProjectDefinition {
 	id: string;
 	name: string;
-	/** Absolute folder containing the project's package.json. */
+	/** Absolute app directory. */
 	path: string;
 	processes: ProcessDefinition[];
 }

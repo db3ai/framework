@@ -1,0 +1,58 @@
+{
+	"version": 1,
+	"ownerId": "notes-plan-owner",
+	"bucket": "ai",
+	"cases": [
+		{
+			"wallet": "website:calendar",
+			"steps": [
+				[{"op":"grant","at":"2026-11-16T12:00:00Z","key":"calendar:pack","source":"pack","credits":40},{"ok":true}],
+				[{"op":"set-allowance","at":"2026-11-16T12:00:00Z","allowance":{"credits":30}},{"ok":true}],
+				[{"op":"balance","at":"2026-11-16T12:00:00Z"},{"available":70,"extra":40,"held":0,"owed":0,"monthly":{"credits":30,"left":30,"endsAt":"2026-12-01T00:00:00.000Z"}}],
+				[{"op":"spend","at":"2026-11-17T00:00:00Z","key":"calendar:work","source":"notes","credits":12},{"available":58,"extra":40,"held":0,"owed":0,"monthly":{"credits":30,"left":18,"endsAt":"2026-12-01T00:00:00.000Z"}}],
+				[{"op":"balance","at":"2026-12-01T00:00:00Z"},{"available":70,"extra":40,"held":0,"owed":0,"monthly":{"credits":30,"left":30,"endsAt":"2027-01-01T00:00:00.000Z"}}],
+				[{"op":"end-allowance","at":"2026-12-02T00:00:00Z"},{"ok":true}],
+				[{"op":"set-allowance","at":"2026-12-03T00:00:00Z","allowance":{"credits":60}},{"ok":true}],
+				[{"op":"balance","at":"2026-12-03T00:00:00Z"},{"available":70,"extra":40,"held":0,"owed":0,"monthly":{"credits":30,"left":30,"endsAt":"2027-01-01T00:00:00.000Z"}}],
+				[{"op":"spend","at":"2026-12-04T00:00:00Z","key":"calendar:work-2","source":"notes","credits":30},{"available":40,"extra":40,"held":0,"owed":0}],
+				[{"op":"balance","at":"2026-12-25T00:00:00Z"},{"available":40,"extra":40,"held":0,"owed":0}],
+				[{"op":"balance","at":"2027-01-01T00:00:00Z"},{"available":100,"extra":40,"held":0,"owed":0,"monthly":{"credits":60,"left":60,"endsAt":"2027-02-01T00:00:00.000Z"}}]
+			]
+		},
+		{
+			"wallet": "website:anchored",
+			"steps": [
+				[{"op":"set-allowance","at":"2028-02-14T12:00:00Z","allowance":{"credits":290,"anchor":"2028-01-31T12:00:00Z","firstPeriod":"prorated"}},{"ok":true}],
+				[{"op":"balance","at":"2028-02-29T11:59:59Z"},{"available":150,"extra":0,"held":0,"owed":0,"monthly":{"credits":150,"left":150,"endsAt":"2028-02-29T12:00:00.000Z"}}],
+				[{"op":"balance","at":"2028-02-29T12:00:00Z"},{"available":290,"extra":0,"held":0,"owed":0,"monthly":{"credits":290,"left":290,"endsAt":"2028-03-31T12:00:00.000Z"}}],
+				[{"op":"balance","at":"2028-03-30T12:00:00Z"},{"available":290,"extra":0,"held":0,"owed":0,"monthly":{"credits":290,"left":290,"endsAt":"2028-03-31T12:00:00.000Z"}}]
+			]
+		},
+		{
+			"wallet": "website:paused",
+			"steps": [
+				[{"op":"set-allowance","at":"2026-11-16T00:00:00Z","allowance":{"credits":300}},{"ok":true}],
+				[{"op":"pause-allowance","at":"2026-11-20T00:00:00Z"},{"ok":true}],
+				[{"op":"balance","at":"2026-11-25T00:00:00Z"},{"available":300,"extra":0,"held":0,"owed":0,"monthly":{"credits":300,"left":300,"endsAt":"2026-12-01T00:00:00.000Z"}}],
+				[{"op":"balance","at":"2026-12-16T00:00:00Z"},{"available":0,"extra":0,"held":0,"owed":0}],
+				[{"op":"resume-allowance","at":"2026-12-16T00:00:00Z"},{"ok":true}],
+				[{"op":"balance","at":"2026-12-16T00:00:00Z"},{"available":154,"extra":0,"held":0,"owed":0,"monthly":{"credits":154,"left":154,"endsAt":"2027-01-01T00:00:00.000Z"}}],
+				[{"op":"pause-allowance","at":"2026-12-17T00:00:00Z"},{"ok":true}],
+				[{"op":"resume-allowance","at":"2026-12-18T00:00:00Z"},{"ok":true}],
+				[{"op":"balance","at":"2026-12-18T00:00:00Z"},{"available":154,"extra":0,"held":0,"owed":0,"monthly":{"credits":154,"left":154,"endsAt":"2027-01-01T00:00:00.000Z"}}],
+				[{"op":"balance","at":"2027-01-01T00:00:00Z"},{"available":300,"extra":0,"held":0,"owed":0,"monthly":{"credits":300,"left":300,"endsAt":"2027-02-01T00:00:00.000Z"}}]
+			]
+		},
+		{
+			"wallet": "website:debt",
+			"steps": [
+				[{"op":"settle","at":"2026-11-28T00:00:00Z","key":"allowance:overrun","source":"notes","total":3},{"spent":3,"balance":{"available":-3,"extra":0,"held":0,"owed":3}}],
+				[{"op":"set-allowance","at":"2026-11-29T00:00:00Z","allowance":{"credits":2}},{"ok":true}],
+				[{"op":"balance","at":"2026-11-29T00:00:00Z"},{"available":-1,"extra":0,"held":0,"owed":1}],
+				[{"op":"balance","at":"2026-12-01T00:00:00Z"},{"available":1,"extra":0,"held":0,"owed":0,"monthly":{"credits":2,"left":1,"endsAt":"2027-01-01T00:00:00.000Z"}}],
+				[{"op":"refund","at":"2026-12-02T00:00:00Z","key":"allowance:overrun"},{"ok":true}],
+				[{"op":"balance","at":"2026-12-02T00:00:00Z"},{"available":2,"extra":0,"held":0,"owed":0,"monthly":{"credits":2,"left":2,"endsAt":"2027-01-01T00:00:00.000Z"}}]
+			]
+		}
+	]
+}

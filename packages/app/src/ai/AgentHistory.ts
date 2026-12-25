@@ -27,6 +27,8 @@ export function agentConversationTimeline(
 	options: { activeRequestId?: string | null } = {},
 ): AgentConversationTimelineItem[] {
 	const timeline: AgentConversationTimelineItem[] = [];
+	// Link fields canonicalize request ULIDs to upper case when messages are restored.
+	const activeRequestId = options.activeRequestId?.toUpperCase();
 	const toolCalls = new Map<string, AgentConversationToolCall>();
 	const promptContextsByRequestId = promptContextsForRequests(requests);
 	const displayedPromptContextIds = new Set<string>();
@@ -43,7 +45,7 @@ export function agentConversationTimeline(
 
 		if (isReasoningSummaryMessage(message)) {
 			const summary = reasoningSummaryFromMessage(message);
-			if (summary.kind === 'reasoning_summary') summary.streaming = message.metadata?.streaming === true && options.activeRequestId === aiRequestId;
+			if (summary.kind === 'reasoning_summary') summary.streaming = message.metadata?.streaming === true && activeRequestId === aiRequestId;
 			timeline.push(summary);
 			continue;
 		}
@@ -57,7 +59,7 @@ export function agentConversationTimeline(
 				...message.role === AI_MESSAGE_ROLE.user && savedAgentFiles(message.metadata) ? { files: savedAgentFiles(message.metadata) } : {},
 				citations: citationsFromMessage(message),
 				createdAt: dateString(message.createdAt),
-				streaming: message.metadata?.streaming === true && options.activeRequestId === aiRequestId,
+				streaming: message.metadata?.streaming === true && activeRequestId === aiRequestId,
 			});
 			continue;
 		}
@@ -81,7 +83,11 @@ export function agentConversationTimeline(
 	}
 
 	const interrupted = unresolvedToolCallIds(messages);
-	for (const message of messages) if (entityRefId(message.aiRequest) === options.activeRequestId && message.toolCallId) interrupted.delete(message.toolCallId);
+	if (activeRequestId) {
+		for (const message of messages) {
+			if (entityRefId(message.aiRequest) === activeRequestId && message.toolCallId) interrupted.delete(message.toolCallId);
+		}
+	}
 	markInterruptedToolCalls(toolCalls, interrupted);
 
 	return timeline;

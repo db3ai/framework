@@ -1,0 +1,35 @@
+{
+	"format": 1,
+	"id": "note_labels",
+	"inventory": {
+		"description": "Labels and viewer settings for Notes.",
+		"model": { "name": "LabelNavigation", "table": "note_labels_navigation" },
+		"job": "note_labels.refresh",
+		"schedule": {
+			"owner": "note_labels",
+			"name": "note_labels.refresh",
+			"kind": "job",
+			"frequency": { "type": "hourly" },
+			"timezone": "UTC",
+			"jobName": "note_labels.refresh",
+			"timing": "Hourly"
+		},
+		"rustRoute": { "method": "GET", "path": "/note_labels/labels/about" }
+	},
+	"name": "Note Labels",
+	"apiVersion": 1,
+	"baseline": "1.0.0",
+	"upgrade": "1.1.0",
+	"label": "Needs review",
+	"colour": "teal",
+	"client": {
+		"entry": "dist/labels.mjs",
+		"styles": ["dist/labels.css"],
+		"files": ["dist/chunks/data.mjs", "dist/dot.png"],
+		"navigation": [
+			{ "id": "overview", "label": "Labels overview", "path": "" },
+			{ "id": "history", "label": "Label history", "path": "history" }
+		]
+	},
+	"accent": "rgb(17, 94, 89)"
+}

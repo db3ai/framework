@@ -1,0 +1,19 @@
+{
+	"key": "notes:v1:fixture-owner:count",
+	"value": null,
+	"acknowledged": true,
+	"timeoutMs": 4000,
+	"loads": [
+		{"key":"load:forget","operation":"forget","published":"older"},
+		{"key":"load:clear","operation":"clear","published":"after-clear"},
+		{"key":"load:set","operation":"set","replacement":"explicit","published":"after-set"}
+	],
+	"refresh": {
+		"key": "refresh:invalidate",
+		"cached": "cached",
+		"replacement": "newer-miss",
+		"published": "older-refresh",
+		"ttlMs": 10000,
+		"thresholdMs": 20000
+	}
+}

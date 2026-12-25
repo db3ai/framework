@@ -1,11 +1,13 @@
-import { GetObjectCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3';
+import { createRequire } from 'node:module';
+import type { S3Client, CompleteMultipartUploadCommandInput, CompleteMultipartUploadCommandOutput, CopyObjectCommandOutput, S3ClientConfig } from '@aws-sdk/client-s3';
 import type { Readable } from 'node:stream';
-import { AwsS3StorageAdapter } from '@flystorage/aws-s3';
 import { FileStorage } from '@flystorage/file-storage';
 
 import { normalizeStoragePath } from '../path';
 import type { S3StorageDiskConfig, StorageByteRange } from '../types';
 import { FlystorageDisk } from './FlystorageDisk';
+
+const loadStorageProvider = createRequire(import.meta.url);
 
 /**
  * S3-compatible object storage disk.
@@ -26,7 +28,42 @@ export class S3StorageDisk extends FlystorageDisk {
 	 */
 	constructor(name: string, config: S3StorageDiskConfig) {
 		const bucket = requiredS3Option(config.bucket, 'bucket');
-		const client = new S3Client(s3ClientConfig(config));
+		const options = s3ClientConfig(config);
+		const { S3Client, AbortMultipartUploadCommand } = loadStorageProvider('@aws-sdk/client-s3') as typeof import('@aws-sdk/client-s3');
+		const { AwsS3StorageAdapter } = loadStorageProvider('@flystorage/aws-s3') as typeof import('@flystorage/aws-s3');
+		const client = new S3Client(options);
+
+		client.middlewareStack.add((next, context) => async args => {
+			const result = await next(args);
+			if (context.commandName === 'CopyObjectCommand') {
+				requireCompletedCopy(result.output as CopyObjectCommandOutput);
+			}
+			return result;
+		}, { name: 'db3ConfirmS3Copy', step: 'initialize' });
+
+		client.middlewareStack.add((next, context) => async args => {
+			if (context.commandName !== 'CompleteMultipartUploadCommand') return next(args);
+			try {
+				const result = await next(args);
+				if (!(result.output as CompleteMultipartUploadCommandOutput).ETag?.trim()) {
+					throw new Error('S3 did not confirm a completed multipart upload.');
+				}
+				return result;
+			} catch (error) {
+				// The uploader handles part failures. Completion needs the same cleanup.
+				const { Bucket, Key, UploadId } = args.input as CompleteMultipartUploadCommandInput;
+				try {
+					await client.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId }), {
+						abortSignal: AbortSignal.timeout(5_000),
+					});
+				} catch (cleanup) {
+					if (!(cleanup instanceof Error) || cleanup.name !== 'NoSuchUpload') {
+						throw new AggregateError([error, cleanup], 'S3 multipart upload and cleanup failed.', { cause: error });
+					}
+				}
+				throw error;
+			}
+		}, { name: 'db3ConfirmS3Upload', step: 'initialize' });
 
 		super(name, new FileStorage(new AwsS3StorageAdapter(client, {
 			bucket,
@@ -34,7 +71,7 @@ export class S3StorageDisk extends FlystorageDisk {
 			region: config.region,
 			publicUrlOptions: {
 				baseUrl: publicUrlBase(config.url),
-				forcePathStyle: config.forcePathStyle,
+				forcePathStyle: config.url?.includes('{uri}') ? false : config.forcePathStyle,
 				region: config.region,
 			} as Record<string, unknown>,
 		})));
@@ -53,8 +90,20 @@ export class S3StorageDisk extends FlystorageDisk {
 	override async readStream(path: string, range?: StorageByteRange): Promise<Readable> {
 		if (!range) return super.readStream(path);
 		const key = [this.#prefix, normalizeStoragePath(path)].filter(Boolean).join('/');
+		const { GetObjectCommand } = loadStorageProvider('@aws-sdk/client-s3') as typeof import('@aws-sdk/client-s3');
 		const object = await this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: key, Range: `bytes=${range.start}-${range.end}` }));
 		return object.Body as Readable;
+	}
+}
+
+/**
+ * Requires a positive copy acknowledgement before Flystorage can remove the source.
+ * @param output - Response deserialized and checked for embedded errors by the AWS SDK.
+ */
+function requireCompletedCopy(output: CopyObjectCommandOutput): void {
+	const copy = output.CopyObjectResult;
+	if (!copy?.ETag?.trim() || !Number.isFinite(copy.LastModified?.getTime())) {
+		throw new Error('S3 did not confirm a completed copy.');
 	}
 }
 

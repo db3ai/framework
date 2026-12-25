@@ -1,0 +1,10 @@
+{
+	"version": 1,
+	"viewport": [640, 480],
+	"renderedBackground": [19, 87, 139],
+	"name": "page-capture.png",
+	"contentType": "image/png",
+	"target": "/rendered",
+	"outsideRedirect": "/redirect",
+	"cancelTarget": "/held"
+}

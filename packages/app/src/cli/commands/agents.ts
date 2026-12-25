@@ -69,21 +69,39 @@ export function createAgentsCommands(load: () => Promise<AppAgentsModule>): CliC
 			],
 			execution: 'once',
 			async run(context) {
-				const loaded = await load();
-				await context.prepareApp();
-				loaded.ai.registerAgentTools(loaded.tools);
+				/** Reports failures that occur before a durable run has an identity. */
+				function fail(code: string, message: string): 1 {
+					context.write(JSON.stringify({ type: 'run.error', conversationId: null, aiRequestId: null, traceId: null, error: { code, message } }));
+					return 1;
+				}
 				let values: Record<string, unknown> = {};
 				try { values = context.options.context ? JSON.parse(String(context.options.context)) as Record<string, unknown> : {}; }
-				catch { context.write(JSON.stringify({ type: 'run.error', error: { code: 'invalid_context', message: '--context must be JSON.' } })); return 1; }
+				catch { return fail('invalid_context', '--context must be JSON.'); }
 				if (!values || typeof values !== 'object' || Array.isArray(values)) values = {};
+				let loaded: AppAgentsModule;
+				try {
+					loaded = await load();
+					await context.prepareApp();
+					loaded.ai.registerAgentTools(loaded.tools);
+				} catch {
+					return fail('agent_startup_failed', 'The application could not start the agent.');
+				}
 				const runContext = { user: 'console', scope: 'console', ...values, ...(context.options.conversation ? { conversationId: String(context.options.conversation) } : {}) };
 				const name = context.args[0]!;
-				const agent = agentFor(name, runContext, loaded, context.directory);
+				let agent: aiModule.Agent;
+				try { agent = agentFor(name, runContext, loaded, context.directory); }
+				catch { return fail('agent_unavailable', 'The selected agent is unavailable.'); }
 				let failed = false;
-				await agent.stream(String(context.options.message), event => {
-					if (event.type === 'run.error') failed = true;
-					context.write(JSON.stringify(event));
-				});
+				let completed = false;
+				try {
+					await agent.stream(String(context.options.message), event => {
+						if (event.type === 'run.error') failed = true;
+						if (event.type === 'run.completed') completed = true;
+						context.write(JSON.stringify(event));
+					});
+				} catch {
+					if (!failed && !completed) return fail('agent_run_failed', 'The agent could not complete the request.');
+				}
 				return failed ? 1 : 0;
 			},
 		},
@@ -116,13 +134,13 @@ export function describeStoredAgent(stored: StoredAgentDefinition): AgentDescrip
 /** Describes every agent: files first, then code; a code agent built on files replaces that entry. */
 export async function describeAgents(directory: string, loaded: AppAgentsModule): Promise<AgentDescription[]> {
 	const store = new loaded.ai.FileAgentDefinitionStore(join(directory, 'db3', 'agents'));
-	const byName = new Map<string, AgentDescription>();
-	for (const stored of await store.list()) byName.set(stored.definition.name, describeStoredAgent(stored));
+	const sources = new Map((await store.list()).map(stored => [stored.definition.name, describeStoredAgent(stored)]));
+	const byName = new Map(sources);
 	for (const candidate of loaded.agents as AnyAgentClass[]) {
 		if (typeof candidate !== 'function') continue;
 		const spec = candidate.spec;
 		if (spec) {
-			const files = spec.from ? byName.get(spec.from) ?? null : null;
+			const files = spec.from ? sources.get(spec.from) ?? null : null;
 			const tools = typeof spec.tools === 'function' ? null : spec.tools?.map(item => item.name);
 			byName.set(spec.name, {
 				name: spec.name, kind: spec.from ? 'files+code' : 'code',
@@ -132,7 +150,7 @@ export async function describeAgents(directory: string, loaded: AppAgentsModule)
 				instructions: spec.instructions === undefined ? files?.instructions ?? null : typeof spec.instructions === 'string' ? spec.instructions : null,
 				overrides: [...(candidate.overrides ?? [])], path: files?.path ?? null, revision: files?.revision ?? null, className: candidate.name || null,
 			});
-			if (spec.from && spec.from !== spec.name) byName.delete(spec.from);
+			if (spec.from && spec.from !== spec.name && byName.get(spec.from)?.kind === 'files') byName.delete(spec.from);
 			continue;
 		}
 		// A class that needs real context to construct is still listed, by its static agentName or class name.

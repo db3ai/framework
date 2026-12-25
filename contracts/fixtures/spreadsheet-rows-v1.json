@@ -1,0 +1,28 @@
+{
+	"files": {
+		"csv": { "mimeType": "text/csv", "text": "\uFEFFname,note\r\n\"Ada, Countess\",\"said \"\"hi\"\"\nthen left\"\r\nGrace,\r\nLinus,last" },
+		"blank": { "mimeType": "text/csv", "text": "first\r\n\r\n\"\"" },
+		"tsv": { "mimeType": "text/tab-separated-values", "text": "name\tpriority\r\nAdèle\t3\r\n" },
+		"xlsx": { "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "path": "fixtures/spreadsheet-rows-v1.xlsx" },
+		"values": { "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "path": "fixtures/spreadsheet-values-v1.xlsx" },
+		"unsupported": { "mimeType": "application/pdf", "text": "%PDF-1.7" }
+	},
+	"cases": [
+		{ "file": "csv", "count": 2, "want": { "sheets": [], "sheet": null, "rows": [{ "row": 1, "cells": ["name", "note"] }, { "row": 2, "cells": ["Ada, Countess", "said \"hi\"\nthen left"] }], "more": true } },
+		{ "file": "csv", "from": 3, "count": 2, "want": { "sheets": [], "sheet": null, "rows": [{ "row": 3, "cells": ["Grace", ""] }, { "row": 4, "cells": ["Linus", "last"] }], "more": false } },
+		{ "file": "blank", "from": 2, "count": 2, "want": { "sheets": [], "sheet": null, "rows": [{ "row": 2, "cells": [""] }, { "row": 3, "cells": [""] }], "more": false } },
+		{ "file": "csv", "from": 9, "count": 1, "want": { "sheets": [], "sheet": null, "rows": [], "more": false } },
+		{ "file": "csv", "from": 2, "count": 0, "want": { "sheets": [], "sheet": null, "rows": [], "more": true } },
+		{ "file": "tsv", "sheet": "Ignored", "count": 5, "want": { "sheets": [], "sheet": null, "rows": [{ "row": 1, "cells": ["name", "priority"] }, { "row": 2, "cells": ["Adèle", "3"] }], "more": false } },
+		{ "file": "xlsx", "count": 3, "want": { "sheets": ["Sales", "Costs"], "sheet": "Sales", "rows": [{ "row": 1, "cells": ["Name", "Total", "Paid", "Note"] }, { "row": 2, "cells": ["Customer 1", "3", "FALSE"] }, { "row": 3, "cells": ["Customer 2", "6", "TRUE", "a < b & \"c\""] }], "more": true } },
+		{ "file": "xlsx", "from": 2999, "count": 10, "want": { "sheets": ["Sales", "Costs"], "sheet": "Sales", "rows": [{ "row": 2999, "cells": ["Customer 2998", "8994", "TRUE"] }, { "row": 3000, "cells": ["Customer 2999", "8997", "FALSE"] }, { "row": 3001, "cells": ["Customer 3000", "9000", "TRUE"] }], "more": false } },
+		{ "file": "xlsx", "sheet": "Costs", "count": 5, "want": { "sheets": ["Sales", "Costs"], "sheet": "Costs", "rows": [{ "row": 1, "cells": ["Rent", "", "1200"] }], "more": false } },
+		{ "file": "xlsx", "from": 3001, "count": 0, "want": { "sheets": ["Sales", "Costs"], "sheet": "Sales", "rows": [], "more": true } },
+		{ "file": "xlsx", "sheet": "Costs", "from": 2, "count": 3, "want": { "sheets": ["Sales", "Costs"], "sheet": "Costs", "rows": [], "more": false } },
+		{ "file": "values", "count": 2, "want": { "sheets": ["Sales", "Costs"], "sheet": "Sales", "rows": [{ "row": 1, "cells": ["Quarter total", "", "", "Approved"] }, { "row": 3, "cells": ["Invoice 003", "", "1250", "TRUE", "44800"] }], "more": true } },
+		{ "file": "values", "from": 4, "count": 2, "want": { "sheets": ["Sales", "Costs"], "sheet": "Sales", "rows": [{ "row": 5, "cells": [] }, { "row": 8, "cells": ["Adèle & Co."] }], "more": false } },
+		{ "file": "xlsx", "sheet": "Missing", "count": 1, "error": "There is no sheet named Missing. Sheets: Sales, Costs." },
+		{ "file": "xlsx", "sheet": "", "count": 1, "error": "There is no sheet named . Sheets: Sales, Costs." },
+		{ "file": "unsupported", "count": 1, "error": "not a CSV, TSV or Excel workbook" }
+	]
+}

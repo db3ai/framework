@@ -1,4 +1,4 @@
-import { createKeyv as createMemoryStore } from 'cacheable';
+import { createKeyv as createMemoryStore } from '@cacheable/memory';
 import { createCache } from 'cache-manager';
 import { createKeyv as createRedisStore } from '@keyv/redis';
 
@@ -55,18 +55,34 @@ function memoryCacheDriver(
 		options.maxEntries ?? defaultMemoryStore.maxEntries,
 		'Memory cache maxEntries',
 	);
+	// Cache Manager applies the default. Giving it to the underlying memory
+	// store as well would reapply it after Keyv translates an explicit zero.
 	const store = createMemoryStore({
-		ttl,
 		lruSize: maxEntries,
-		useClone: options.clone,
+		useClone: false,
 	});
+	const copyValues = options.clone !== false;
+	if (copyValues) {
+		store.hooks.on('error', rejectMemoryCacheWrite);
+		store.hooks.addHandler('preSet', copyMemoryCacheValue);
+	}
 
 	store.on('error', ignoreStoreError);
 
 	return new CacheManagerDriver(createCache({
 		stores: [store],
 		ttl,
-	}));
+	}), copyValues);
+}
+
+/** Detaches explicit writes and factory results before the memory store retains them. */
+function copyMemoryCacheValue(write: { value: unknown }): void {
+	write.value = structuredClone(write.value);
+}
+
+/** Stops the write when Keyv reports a failed clone in its pre-write hook. */
+function rejectMemoryCacheWrite(): never {
+	throw new TypeError('Memory cache values must be cloneable.');
 }
 
 /**
@@ -91,7 +107,15 @@ function redisCacheDriver(
 	const clearBatchSize = options.clearBatchSize === undefined
 		? undefined
 		: positiveInteger(options.clearBatchSize, 'Redis cache clearBatchSize');
-	const store = createRedisStore(url, {
+	const explicitPolicy = options.throwOnConnectError !== undefined || options.throwOnErrors !== undefined;
+	// Explicit policies settle work during an outage so the caller can use its
+	// source of record. The next operation can open a new connection.
+	const connection = explicitPolicy ? {
+		url,
+		disableOfflineQueue: true,
+		socket: { connectTimeout: connectionTimeout, reconnectStrategy: false as const },
+	} : url;
+	const store = createRedisStore(connection, {
 		namespace,
 		keyPrefixSeparator: ':',
 		connectionTimeout,

@@ -1,0 +1,29 @@
+{
+	"format": 1,
+	"protocol": {
+		"version": "1.0.0",
+		"partContentType": "application/offset+octet-stream"
+	},
+	"notes": {
+		"uploadPath": "/api/apps/workspace_notes/workspaces/{workspace}/files",
+		"maxBytes": 1048576,
+		"fileName": "review.txt",
+		"parts": ["A private workspace review\n", "with a second part.\n"],
+		"clientFileName": "client-resume.txt",
+		"clientFileBytes": 98304,
+		"clientPartBytes": 65536
+	},
+	"status": {
+		"started": 201,
+		"partAccepted": 204,
+		"offset": 200,
+		"finished": 201,
+		"replayed": 200,
+		"cancelled": 204,
+		"wrongOffset": 409,
+		"signedOut": 401,
+		"missing": 404,
+		"overLimit": 400
+	},
+	"clientMethodsAfterLostPartReply": ["POST", "PATCH", "HEAD", "PATCH"]
+}

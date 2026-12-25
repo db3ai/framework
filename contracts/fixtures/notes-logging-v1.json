@@ -1,0 +1,19 @@
+{
+	"recordSource": "notes-fixture-web",
+	"errorSource": "notes-fixture-errors",
+	"silentSource": "notes-fixture-silent",
+	"unavailableSource": "notes-fixture-devtools-unavailable",
+	"owner": {
+		"name": "Fixture Logging Owner",
+		"email": "logging-owner@example.test",
+		"password": "notes-logging-fixture-password"
+	},
+	"privateCode": "789514",
+	"ordinaryHeader": "notes-fixture-trace",
+	"messages": {
+		"incoming": "incoming request",
+		"exchange": "request exchange",
+		"completed": "request completed",
+		"error": "Request failed with server error"
+	}
+}

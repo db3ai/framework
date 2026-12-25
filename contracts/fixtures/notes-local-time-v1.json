@@ -1,0 +1,30 @@
+{
+	"format": 1,
+	"cases": [
+		{ "args": ["2026-07-10T09:00", "Europe/London"], "result": { "instant": "2026-07-10T08:00:00Z", "calendarDate": "2026-07-10" } },
+		{ "args": ["2026-12-10T09:00", "Europe/London"], "result": { "instant": "2026-12-10T09:00:00Z", "calendarDate": "2026-12-10" } },
+		{ "args": ["2026-11-01T01:30", "America/New_York"], "result": null },
+		{ "args": ["2026-11-01T01:30", "America/New_York", "earlier"], "result": { "instant": "2026-11-01T05:30:00Z", "calendarDate": "2026-11-01" } },
+		{ "args": ["2026-11-01T01:30", "America/New_York", "compatible"], "result": { "instant": "2026-11-01T05:30:00Z", "calendarDate": "2026-11-01" } },
+		{ "args": ["2026-11-01T01:30:00.123456789", "us/eastern", "later"], "result": { "instant": "2026-11-01T06:30:00.123456789Z", "calendarDate": "2026-11-01" } },
+		{ "args": ["2026-03-08T02:30", "America/New_York"], "result": null },
+		{ "args": ["2026-03-08T02:30", "America/New_York", "earlier"], "result": { "instant": "2026-03-08T06:30:00Z", "calendarDate": "2026-03-08" } },
+		{ "args": ["2026-03-08T02:30", "America/New_York", "later"], "result": { "instant": "2026-03-08T07:30:00Z", "calendarDate": "2026-03-08" } },
+		{ "args": ["2026-10-04T02:15", "Australia/Lord_Howe", "compatible"], "result": { "instant": "2026-10-03T15:45:00Z", "calendarDate": "2026-10-04" } },
+		{ "args": ["2011-12-30T09:00", "Pacific/Apia", "compatible"], "result": { "instant": "2011-12-30T19:00:00Z", "calendarDate": "2011-12-31" } },
+		{ "args": ["2011-12-30T09:00", "Pacific/Apia", "earlier"], "result": { "instant": "2011-12-29T19:00:00Z", "calendarDate": "2011-12-29" } },
+		{ "args": ["2026-01-01T00:00:01.123400000", "Asia/Kathmandu"], "result": { "instant": "2025-12-31T18:15:01.1234Z", "calendarDate": "2026-01-01" } },
+		{ "args": ["0000-01-01T00:00", "Etc/GMT-12"], "result": { "instant": "-000001-12-31T12:00:00Z", "calendarDate": "0000-01-01" } },
+		{ "args": ["9999-12-31T23:59:59.999999999", "Etc/GMT+12"], "result": { "instant": "+010000-01-01T11:59:59.999999999Z", "calendarDate": "9999-12-31" } },
+		{ "args": ["2026-03-08T02:30Z", "America/New_York"], "result": null },
+		{ "args": ["2026-02-30T02:30", "America/New_York"], "result": null },
+		{ "args": ["2026-10-10T24:00", "Europe/London"], "result": null },
+		{ "args": ["2026-12-31T23:59:60", "UTC"], "result": null },
+		{ "args": ["2026-03-08T02:30", "+05:30"], "result": null },
+		{ "args": ["2026-03-08T02:30", "Local"], "result": null },
+		{ "args": ["2026-03-08T02:30", "Aſia/Kathmandu"], "result": null },
+		{ "args": ["2026-03-08T02:30", "Mars/Olympus"], "result": null },
+		{ "args": ["2026-03-08T02:30", "America/New_York", "any"], "result": null },
+		{ "args": ["2026-03-08T02:30"], "result": null }
+	]
+}

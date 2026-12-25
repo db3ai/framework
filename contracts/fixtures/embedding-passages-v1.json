@@ -1,0 +1,1795 @@
+{
+	"cases": [
+		{
+			"name": "fits-whole",
+			"text": "# Restore rehearsal\n\nCheck storage and then sign in. 🔐",
+			"options": {
+				"context": "Title: Rehearsal"
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "# Restore rehearsal\n\nCheck storage and then sign in. 🔐",
+					"heading": null,
+					"input": "Title: Rehearsal\ncontent:\n# Restore rehearsal\n\nCheck storage and then sign in. 🔐",
+					"start": 0,
+					"end": 55,
+					"tokens": 22
+				}
+			]
+		},
+		{
+			"name": "sections-and-overlap",
+			"text": "# Guide\n\n## Maintenance\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\n## Delivery ###\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\n",
+			"options": {
+				"maxTokens": 128,
+				"overlapTokens": 20
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "# Guide\n\n## Maintenance\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\n",
+					"heading": "Guide",
+					"input": "section: Guide\ncontent:\n# Guide\n\n## Maintenance\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\nWood needs regular annual care.\n\n",
+					"start": 0,
+					"end": 421,
+					"tokens": 84
+				},
+				{
+					"index": 1,
+					"text": "Wood needs regular annual care.\n\n## Delivery ###\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\n",
+					"heading": "Guide > Delivery",
+					"input": "section: Guide > Delivery\ncontent:\nWood needs regular annual care.\n\n## Delivery ###\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\nDelivery is available nationwide.\n\n",
+					"start": 388,
+					"end": 1138,
+					"tokens": 118
+				}
+			]
+		},
+		{
+			"name": "fences-and-line-endings",
+			"text": "# Release\r\n ## Checks ###\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\n```text\n# Hidden\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\n~~~\n# Still hidden\n```\n## Final\r\nA closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. ",
+			"options": {
+				"maxTokens": 96,
+				"overlapTokens": 11
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "# Release\r\n ## Checks ###\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\n",
+					"heading": "Release",
+					"input": "section: Release\ncontent:\n# Release\r\n ## Checks ###\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\nFence notes before the block.\r\n",
+					"start": 0,
+					"end": 337,
+					"tokens": 85
+				},
+				{
+					"index": 1,
+					"text": " before the block.\r\nFence notes before the block.\r\n```text\n# Hidden\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\n~~~\n",
+					"heading": "Release > Checks",
+					"input": "section: Release > Checks\ncontent:\n before the block.\r\nFence notes before the block.\r\n```text\n# Hidden\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\nliteral data\r\n~~~\n",
+					"start": 286,
+					"end": 638,
+					"tokens": 87
+				},
+				{
+					"index": 2,
+					"text": "eral data\r\nliteral data\r\nliteral data\r\n~~~\n# Still hidden\n```\n## Final\r\nA closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. ",
+					"heading": "Release > Checks",
+					"input": "section: Release > Checks\ncontent:\neral data\r\nliteral data\r\nliteral data\r\n~~~\n# Still hidden\n```\n## Final\r\nA closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. ",
+					"start": 595,
+					"end": 947,
+					"tokens": 85
+				},
+				{
+					"index": 3,
+					"text": " sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. ",
+					"heading": "Release > Final",
+					"input": "section: Release > Final\ncontent:\n sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. A closing sentence. ",
+					"start": 896,
+					"end": 1227,
+					"tokens": 75
+				}
+			]
+		},
+		{
+			"name": "raw-window-emoji",
+			"text": "-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------🪵Z",
+			"options": {
+				"maxTokens": 64,
+				"overlapTokens": 0
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------",
+					"heading": null,
+					"input": "content:\n-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------",
+					"start": 0,
+					"end": 511,
+					"tokens": 11
+				},
+				{
+					"index": 1,
+					"text": "🪵Z",
+					"heading": null,
+					"input": "content:\n🪵Z",
+					"start": 511,
+					"end": 514,
+					"tokens": 6
+				}
+			]
+		},
+		{
+			"name": "raw-window-context",
+			"text": "---------------------------------------------------------------🪵Z",
+			"options": {
+				"maxTokens": 64,
+				"overlapTokens": 0,
+				"context": "          ---------------------------------------------------------------🔐 end"
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "---------------------------------------------------------------🪵Z",
+					"heading": null,
+					"input": "---------------------------------------------------------------\ncontent:\n---------------------------------------------------------------🪵Z",
+					"start": 0,
+					"end": 66,
+					"tokens": 10
+				}
+			]
+		},
+		{
+			"name": "new-unicode-and-numbers",
+			"text": "𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n",
+			"options": {
+				"maxTokens": 111,
+				"overlapTokens": 17,
+				"context": "Title: Unicode 17"
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 0,
+					"end": 60,
+					"tokens": 99
+				},
+				{
+					"index": 1,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 47,
+					"end": 95,
+					"tokens": 75
+				},
+				{
+					"index": 2,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 82,
+					"end": 130,
+					"tokens": 75
+				},
+				{
+					"index": 3,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 117,
+					"end": 165,
+					"tokens": 75
+				},
+				{
+					"index": 4,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 152,
+					"end": 200,
+					"tokens": 75
+				},
+				{
+					"index": 5,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 187,
+					"end": 235,
+					"tokens": 75
+				},
+				{
+					"index": 6,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 222,
+					"end": 270,
+					"tokens": 75
+				},
+				{
+					"index": 7,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 257,
+					"end": 305,
+					"tokens": 75
+				},
+				{
+					"index": 8,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 292,
+					"end": 340,
+					"tokens": 75
+				},
+				{
+					"index": 9,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 327,
+					"end": 375,
+					"tokens": 75
+				},
+				{
+					"index": 10,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 362,
+					"end": 410,
+					"tokens": 75
+				},
+				{
+					"index": 11,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 397,
+					"end": 445,
+					"tokens": 75
+				},
+				{
+					"index": 12,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 432,
+					"end": 480,
+					"tokens": 75
+				},
+				{
+					"index": 13,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 467,
+					"end": 515,
+					"tokens": 75
+				},
+				{
+					"index": 14,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 502,
+					"end": 550,
+					"tokens": 75
+				},
+				{
+					"index": 15,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 537,
+					"end": 585,
+					"tokens": 75
+				},
+				{
+					"index": 16,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 572,
+					"end": 620,
+					"tokens": 75
+				},
+				{
+					"index": 17,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 607,
+					"end": 655,
+					"tokens": 75
+				},
+				{
+					"index": 18,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 642,
+					"end": 690,
+					"tokens": 75
+				},
+				{
+					"index": 19,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 677,
+					"end": 725,
+					"tokens": 75
+				},
+				{
+					"index": 20,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 712,
+					"end": 760,
+					"tokens": 75
+				},
+				{
+					"index": 21,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 747,
+					"end": 795,
+					"tokens": 75
+				},
+				{
+					"index": 22,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 782,
+					"end": 830,
+					"tokens": 75
+				},
+				{
+					"index": 23,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 817,
+					"end": 865,
+					"tokens": 75
+				},
+				{
+					"index": 24,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 852,
+					"end": 900,
+					"tokens": 75
+				},
+				{
+					"index": 25,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 ",
+					"start": 887,
+					"end": 935,
+					"tokens": 75
+				},
+				{
+					"index": 26,
+					"text": " 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n",
+					"heading": null,
+					"input": "Title: Unicode 17\ncontent:\n 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n𖺠𖺡𐵀𐵁𐵂𐵃 🧑🏽‍💻 木材。 é́ Ⅶ①⑽123\n",
+					"start": 922,
+					"end": 980,
+					"tokens": 86
+				}
+			]
+		},
+		{
+			"name": "ecmascript-whitespace",
+			"text": "﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n",
+			"options": {
+				"maxTokens": 85
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 0,
+					"end": 59,
+					"tokens": 46
+				},
+				{
+					"index": 1,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 46,
+					"end": 145,
+					"tokens": 76
+				},
+				{
+					"index": 2,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 132,
+					"end": 231,
+					"tokens": 76
+				},
+				{
+					"index": 3,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 218,
+					"end": 317,
+					"tokens": 76
+				},
+				{
+					"index": 4,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 304,
+					"end": 403,
+					"tokens": 76
+				},
+				{
+					"index": 5,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 390,
+					"end": 489,
+					"tokens": 76
+				},
+				{
+					"index": 6,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 476,
+					"end": 575,
+					"tokens": 76
+				},
+				{
+					"index": 7,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 562,
+					"end": 661,
+					"tokens": 76
+				},
+				{
+					"index": 8,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 648,
+					"end": 747,
+					"tokens": 76
+				},
+				{
+					"index": 9,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 734,
+					"end": 833,
+					"tokens": 76
+				},
+				{
+					"index": 10,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 820,
+					"end": 919,
+					"tokens": 76
+				},
+				{
+					"index": 11,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 906,
+					"end": 1005,
+					"tokens": 76
+				},
+				{
+					"index": 12,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 992,
+					"end": 1091,
+					"tokens": 76
+				},
+				{
+					"index": 13,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 1078,
+					"end": 1177,
+					"tokens": 76
+				},
+				{
+					"index": 14,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 1164,
+					"end": 1263,
+					"tokens": 76
+				},
+				{
+					"index": 15,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 1250,
+					"end": 1349,
+					"tokens": 76
+				},
+				{
+					"index": 16,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n﻿ a  X 🧪b\t\r\n\r\n",
+					"start": 1336,
+					"end": 1435,
+					"tokens": 76
+				},
+				{
+					"index": 17,
+					"text": "  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n",
+					"heading": null,
+					"input": "content:\n  X 🧪b\t\r\n\r\n  👋     'S 'Re 'VE 'LL  \r\n",
+					"start": 1422,
+					"end": 1462,
+					"tokens": 32
+				}
+			]
+		},
+		{
+			"name": "literal-special-tokens",
+			"text": "<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+			"options": {
+				"maxTokens": 100,
+				"overlapTokens": 1
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> ",
+					"heading": null,
+					"input": "content:\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> ",
+					"start": 0,
+					"end": 209,
+					"tokens": 92
+				},
+				{
+					"index": 1,
+					"text": " <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"heading": null,
+					"input": "content:\n <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"start": 208,
+					"end": 419,
+					"tokens": 92
+				},
+				{
+					"index": 2,
+					"text": " <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"heading": null,
+					"input": "content:\n <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"start": 418,
+					"end": 630,
+					"tokens": 90
+				},
+				{
+					"index": 3,
+					"text": ">\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"heading": null,
+					"input": "content:\n>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"start": 628,
+					"end": 824,
+					"tokens": 87
+				},
+				{
+					"index": 4,
+					"text": " <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"heading": null,
+					"input": "content:\n <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"start": 823,
+					"end": 1035,
+					"tokens": 90
+				},
+				{
+					"index": 5,
+					"text": ">\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"heading": null,
+					"input": "content:\n>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> ",
+					"start": 1033,
+					"end": 1229,
+					"tokens": 87
+				},
+				{
+					"index": 6,
+					"text": " <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"heading": null,
+					"input": "content:\n <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"start": 1228,
+					"end": 1440,
+					"tokens": 90
+				},
+				{
+					"index": 7,
+					"text": ">\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"heading": null,
+					"input": "content:\n>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n<|endoftext|> <|fim_suffix|> <|endofprompt|>\n",
+					"start": 1438,
+					"end": 1575,
+					"tokens": 60
+				}
+			]
+		},
+		{
+			"name": "dense-byte-pairs",
+			"text": "aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_",
+			"options": {
+				"maxTokens": 99,
+				"overlapTokens": 0
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\naZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 0,
+					"end": 119,
+					"tokens": 91
+				},
+				{
+					"index": 1,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 119,
+					"end": 239,
+					"tokens": 91
+				},
+				{
+					"index": 2,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 239,
+					"end": 359,
+					"tokens": 91
+				},
+				{
+					"index": 3,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 359,
+					"end": 479,
+					"tokens": 91
+				},
+				{
+					"index": 4,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 479,
+					"end": 599,
+					"tokens": 91
+				},
+				{
+					"index": 5,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 599,
+					"end": 719,
+					"tokens": 91
+				},
+				{
+					"index": 6,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 719,
+					"end": 839,
+					"tokens": 91
+				},
+				{
+					"index": 7,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 839,
+					"end": 959,
+					"tokens": 91
+				},
+				{
+					"index": 8,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 959,
+					"end": 1079,
+					"tokens": 91
+				},
+				{
+					"index": 9,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1079,
+					"end": 1199,
+					"tokens": 91
+				},
+				{
+					"index": 10,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1199,
+					"end": 1319,
+					"tokens": 91
+				},
+				{
+					"index": 11,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1319,
+					"end": 1439,
+					"tokens": 91
+				},
+				{
+					"index": 12,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1439,
+					"end": 1559,
+					"tokens": 91
+				},
+				{
+					"index": 13,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1559,
+					"end": 1679,
+					"tokens": 91
+				},
+				{
+					"index": 14,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1679,
+					"end": 1799,
+					"tokens": 91
+				},
+				{
+					"index": 15,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1799,
+					"end": 1919,
+					"tokens": 91
+				},
+				{
+					"index": 16,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 1919,
+					"end": 2039,
+					"tokens": 91
+				},
+				{
+					"index": 17,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2039,
+					"end": 2159,
+					"tokens": 91
+				},
+				{
+					"index": 18,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2159,
+					"end": 2279,
+					"tokens": 91
+				},
+				{
+					"index": 19,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2279,
+					"end": 2399,
+					"tokens": 91
+				},
+				{
+					"index": 20,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2399,
+					"end": 2519,
+					"tokens": 91
+				},
+				{
+					"index": 21,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2519,
+					"end": 2639,
+					"tokens": 91
+				},
+				{
+					"index": 22,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=",
+					"start": 2639,
+					"end": 2759,
+					"tokens": 91
+				},
+				{
+					"index": 23,
+					"text": "_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_",
+					"heading": null,
+					"input": "content:\n_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_aZ09/+=_",
+					"start": 2759,
+					"end": 2800,
+					"tokens": 32
+				}
+			]
+		},
+		{
+			"name": "long-context-and-title",
+			"text": "# exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / \n\nA sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+			"options": {
+				"context": "source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description source title and description ",
+				"maxTokens": 76,
+				"overlapTokens": 14
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "# exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n# exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 0,
+					"end": 321,
+					"tokens": 68
+				},
+				{
+					"index": 1,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 231,
+					"end": 553,
+					"tokens": 68
+				},
+				{
+					"index": 2,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 463,
+					"end": 785,
+					"tokens": 68
+				},
+				{
+					"index": 3,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 695,
+					"end": 1017,
+					"tokens": 68
+				},
+				{
+					"index": 4,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 927,
+					"end": 1249,
+					"tokens": 68
+				},
+				{
+					"index": 5,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 1159,
+					"end": 1481,
+					"tokens": 68
+				},
+				{
+					"index": 6,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / ",
+					"start": 1391,
+					"end": 1713,
+					"tokens": 68
+				},
+				{
+					"index": 7,
+					"text": " / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / \n\nA sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n / exceptionally long heading / exceptionally long heading / exceptionally long heading / exceptionally long heading / \n\nA sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"start": 1623,
+					"end": 1846,
+					"tokens": 62
+				},
+				{
+					"index": 8,
+					"text": "ence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\nence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"start": 1784,
+					"end": 1982,
+					"tokens": 64
+				},
+				{
+					"index": 9,
+					"text": " sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"start": 1915,
+					"end": 2118,
+					"tokens": 64
+				},
+				{
+					"index": 10,
+					"text": "ence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\nence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"start": 2056,
+					"end": 2254,
+					"tokens": 64
+				},
+				{
+					"index": 11,
+					"text": " sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"heading": "exceptionally long heading / exceptionally long heading /",
+					"input": "source title and description source title and description sour\nsection: exceptionally long heading / exceptionally long heading /\ncontent:\n sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. A sentence with a second thought. ",
+					"start": 2187,
+					"end": 2356,
+					"tokens": 57
+				}
+			]
+		},
+		{
+			"name": "odd-budget",
+			"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+			"options": {
+				"maxTokens": 65,
+				"overlapTokens": 32
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 0,
+					"end": 204,
+					"tokens": 50
+				},
+				{
+					"index": 1,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 136,
+					"end": 340,
+					"tokens": 50
+				},
+				{
+					"index": 2,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 272,
+					"end": 476,
+					"tokens": 50
+				},
+				{
+					"index": 3,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 408,
+					"end": 612,
+					"tokens": 50
+				},
+				{
+					"index": 4,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 544,
+					"end": 748,
+					"tokens": 50
+				},
+				{
+					"index": 5,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 680,
+					"end": 884,
+					"tokens": 50
+				},
+				{
+					"index": 6,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 816,
+					"end": 1020,
+					"tokens": 50
+				},
+				{
+					"index": 7,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 952,
+					"end": 1156,
+					"tokens": 50
+				},
+				{
+					"index": 8,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 1088,
+					"end": 1292,
+					"tokens": 50
+				},
+				{
+					"index": 9,
+					"text": "An odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"heading": null,
+					"input": "content:\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\nAn odd budget accepts 32 tokens of overlap when its ceiling is 65.\n\n",
+					"start": 1224,
+					"end": 1360,
+					"tokens": 34
+				}
+			]
+		},
+		{
+			"name": "blank-source",
+			"text": "﻿  \n\r\t",
+			"options": {},
+			"chunks": []
+		},
+		{
+			"name": "invalid-ceiling",
+			"text": "text",
+			"options": {
+				"maxTokens": 8192
+			},
+			"error": "Embedding chunks require maxTokens between 64 and 8191."
+		},
+		{
+			"name": "invalid-overlap",
+			"text": "text",
+			"options": {
+				"maxTokens": 64,
+				"overlapTokens": 32
+			},
+			"error": "Embedding overlap must be non-negative and smaller than half the input budget."
+		},
+		{
+			"name": "mixed-1",
+			"text": "aℤ _  \r_😀́\t。﻿\r @́ℤ。́ A😀。  \t。\r。東京१२𐐀 A𐐀\r東京😀  @_﻿ A😀﻿\r 𐐀𐐀\t A\rℤ東京\t。 Aℤ𐐀\n\t。。😀𐐀﻿ A😀  १२ ́𐐀  \n A @_\r😀𐐀﻿ A\n  १२́ ﻿\t'lL A'lL東京𐐀́\t\n\r\n'lLℤ\n_ 😀'lL\r𐐀\n१२﻿aⅡ A﻿😀\n\r﻿a😀Ⅱ𐐀😀𐐀_😀a東京\n  𐐀﻿́。 😀 @。_ AⅡ_१२\r   १२𐐀\t😀。\n\t'lL東京ℤ́ A。𐐀﻿ℤ  。́ A_     AⅡ ﻿१२́\ŕ\tⅡ́'lL😀_東京😀。\n😀\n_Ⅱ ́\r  東京  。   ﻿\nⅡ 東京東京Ⅱ\t  'lL   @ @ℤ  😀_ℤ१२東京a @  Ⅱ \n_ℤⅡ'lL१२  ﻿ℤa。 A A😀東京 ℤ१२ℤ'lL_東京'lĹ A\t\ŕ Ⅱ'lL @ℤ﻿\n ℤ。́Ⅱ😀😀😀a東京\taa\r\r  ℤⅡa१२_\ta😀Ⅱ१२\t東京́́\n  AⅡ",
+			"options": {
+				"maxTokens": 64,
+				"overlapTokens": 1
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "aℤ _  \r_😀́\t。﻿\r @́ℤ。́ A😀。  \t。\r",
+					"heading": null,
+					"input": "content:\naℤ _  \r_😀́\t。﻿\r @́ℤ。́ A😀。  \t。\r",
+					"start": 0,
+					"end": 32,
+					"tokens": 35
+				},
+				{
+					"index": 1,
+					"text": "\r。東京१२𐐀 A𐐀\r東京😀  @_﻿ A😀﻿\r 𐐀𐐀\t A\r",
+					"heading": null,
+					"input": "content:\n\r。東京१२𐐀 A𐐀\r東京😀  @_﻿ A😀﻿\r 𐐀𐐀\t A\r",
+					"start": 31,
+					"end": 69,
+					"tokens": 50
+				},
+				{
+					"index": 2,
+					"text": "\rℤ東京\t。 Aℤ𐐀\n\t。。😀𐐀﻿ A😀  १२ ́𐐀  \n A @_\r",
+					"heading": null,
+					"input": "content:\n\rℤ東京\t。 Aℤ𐐀\n\t。。😀𐐀﻿ A😀  १२ ́𐐀  \n A @_\r",
+					"start": 68,
+					"end": 110,
+					"tokens": 50
+				},
+				{
+					"index": 3,
+					"text": "\r😀𐐀﻿ A\n  १२́ ﻿\t'lL A'lL東京𐐀́\t\n\r\n",
+					"heading": null,
+					"input": "content:\n\r😀𐐀﻿ A\n  १२́ ﻿\t'lL A'lL東京𐐀́\t\n\r\n",
+					"start": 109,
+					"end": 143,
+					"tokens": 36
+				},
+				{
+					"index": 4,
+					"text": "\r\n'lLℤ\n_ 😀'lL\r𐐀\n१२﻿aⅡ A﻿😀\n\r﻿",
+					"heading": null,
+					"input": "content:\n\r\n'lLℤ\n_ 😀'lL\r𐐀\n१२﻿aⅡ A﻿😀\n\r﻿",
+					"start": 141,
+					"end": 174,
+					"tokens": 41
+				},
+				{
+					"index": 5,
+					"text": "﻿a😀Ⅱ𐐀😀𐐀_😀a東京\n  𐐀﻿́。 ",
+					"heading": null,
+					"input": "content:\n﻿a😀Ⅱ𐐀😀𐐀_😀a東京\n  𐐀﻿́。 ",
+					"start": 173,
+					"end": 199,
+					"tokens": 36
+				},
+				{
+					"index": 6,
+					"text": " 😀 @。_ AⅡ_१२\r   १२𐐀\t😀。\n\t'lL東京ℤ́ A。𐐀﻿ℤ  。́ A_   ",
+					"heading": null,
+					"input": "content:\n 😀 @。_ AⅡ_१२\r   १२𐐀\t😀。\n\t'lL東京ℤ́ A。𐐀﻿ℤ  。́ A_   ",
+					"start": 198,
+					"end": 250,
+					"tokens": 55
+				},
+				{
+					"index": 7,
+					"text": "     AⅡ ﻿१२́\ŕ\tⅡ́'lL😀_東京😀。\n😀\n_Ⅱ ́\r  東京  。   ﻿\n",
+					"heading": null,
+					"input": "content:\n     AⅡ ﻿१२́\ŕ\tⅡ́'lL😀_東京😀。\n😀\n_Ⅱ ́\r  東京  。   ﻿\n",
+					"start": 247,
+					"end": 298,
+					"tokens": 55
+				},
+				{
+					"index": 8,
+					"text": "﻿\nⅡ 東京東京Ⅱ\t  'lL   @ @ℤ  😀_ℤ१२東京a @  Ⅱ \n",
+					"heading": null,
+					"input": "content:\n﻿\nⅡ 東京東京Ⅱ\t  'lL   @ @ℤ  😀_ℤ१२東京a @  Ⅱ \n",
+					"start": 296,
+					"end": 336,
+					"tokens": 46
+				},
+				{
+					"index": 9,
+					"text": "\n_ℤⅡ'lL१२  ﻿ℤa。 A A😀東京 ℤ१२ℤ'lL_東京'lĹ A\t\ŕ ",
+					"heading": null,
+					"input": "content:\n\n_ℤⅡ'lL१२  ﻿ℤa。 A A😀東京 ℤ१२ℤ'lL_東京'lĹ A\t\ŕ ",
+					"start": 335,
+					"end": 381,
+					"tokens": 55
+				},
+				{
+					"index": 10,
+					"text": "Ⅱ'lL @ℤ﻿\n ℤ。́Ⅱ😀😀😀a東京\taa\r\r  ℤⅡa१२_\ta😀Ⅱ१२\t",
+					"heading": null,
+					"input": "content:\nⅡ'lL @ℤ﻿\n ℤ。́Ⅱ😀😀😀a東京\taa\r\r  ℤⅡa१२_\ta😀Ⅱ१२\t",
+					"start": 381,
+					"end": 427,
+					"tokens": 55
+				},
+				{
+					"index": 11,
+					"text": "\t東京́́\n  AⅡ",
+					"heading": null,
+					"input": "content:\n\t東京́́\n  AⅡ",
+					"start": 426,
+					"end": 437,
+					"tokens": 14
+				}
+			]
+		},
+		{
+			"name": "mixed-2",
+			"text": "\n\n😀१२ A﻿ℤ﻿ @﻿。 𐐀﻿ℤ१२😀Ⅱ_ \na  𐐀 @東京'lL\r 。𐐀\t 東京東京\n😀 @𐐀́\r東京Ⅱ @\r😀﻿ℤ﻿a A @﻿Ⅱ東京१२。  _Ⅱ 😀。。東京_😀Ⅱ @😀\t。_a'lL𐐀ℤ१२_१२。'lL﻿_\t_\n\r𐐀 Aa__ A𐐀_﻿\n。́ℤⅡ_。 ﻿𐐀Ⅱ\r @a ﻿́東京 a\r\r'lLℤ﻿ \t A१२\n१२ @ℤ𐐀東京a @\n😀𐐀 𐐀\ŕ﻿  ﻿。'lLⅡ﻿a\t́१२ A_ Aℤ😀ℤ\t___    _  𐐀'lL'lL_  ﻿𐐀Ⅱ\t😀𐐀  १२\nℤ\n﻿😀 ́'lL  १२\r﻿ A﻿\t 'lL\t @ Aa'lL \r\rⅡ𐐀 @﻿𐐀_﻿ Ⅱ @  A東京﻿_東京Ⅱ A\r AⅡ東京\nⅡⅡ\rℤ𐐀東京\n  𐐀Ⅱ  𐐀'lLa \t́ A\n\n'lL\t\n  。a\t A東京́a﻿'lL😀\t 。﻿ℤ१२́'lLℤ A @ A𐐀東京́。 @😀 @𐐀。。 ﻿𐐀́_",
+			"options": {
+				"maxTokens": 77,
+				"overlapTokens": 2
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "\n\n😀१२ A﻿ℤ﻿ @﻿。 𐐀﻿ℤ१२😀Ⅱ_ \na  𐐀 @東京'lL\r 。𐐀\t 東京東京\n",
+					"heading": null,
+					"input": "content:\n\n\n😀१२ A﻿ℤ﻿ @﻿。 𐐀﻿ℤ१२😀Ⅱ_ \na  𐐀 @東京'lL\r 。𐐀\t 東京東京\n",
+					"start": 0,
+					"end": 54,
+					"tokens": 68
+				},
+				{
+					"index": 1,
+					"text": "京\n😀 @𐐀́\r東京Ⅱ @\r😀﻿ℤ﻿a A @﻿Ⅱ東京१२。  _Ⅱ 😀。。東京_😀Ⅱ @😀\t",
+					"heading": null,
+					"input": "content:\n京\n😀 @𐐀́\r東京Ⅱ @\r😀﻿ℤ﻿a A @﻿Ⅱ東京१२。  _Ⅱ 😀。。東京_😀Ⅱ @😀\t",
+					"start": 52,
+					"end": 108,
+					"tokens": 64
+				},
+				{
+					"index": 2,
+					"text": "\t。_a'lL𐐀ℤ१२_१२。'lL﻿_\t_\n\r𐐀 Aa__ A𐐀_﻿\n。́ℤⅡ_。 ﻿",
+					"heading": null,
+					"input": "content:\n\t。_a'lL𐐀ℤ१२_१२。'lL﻿_\t_\n\r𐐀 Aa__ A𐐀_﻿\n。́ℤⅡ_。 ﻿",
+					"start": 107,
+					"end": 156,
+					"tokens": 61
+				},
+				{
+					"index": 3,
+					"text": "﻿𐐀Ⅱ\r @a ﻿́東京 a\r\r'lLℤ﻿ \t A१२\n१२ @ℤ𐐀東京a @\n😀𐐀 𐐀\ŕ﻿ ",
+					"heading": null,
+					"input": "content:\n﻿𐐀Ⅱ\r @a ﻿́東京 a\r\r'lLℤ﻿ \t A१२\n१२ @ℤ𐐀東京a @\n😀𐐀 𐐀\ŕ﻿ ",
+					"start": 155,
+					"end": 208,
+					"tokens": 69
+				},
+				{
+					"index": 4,
+					"text": "  ﻿。'lLⅡ﻿a\t́१२ A_ Aℤ😀ℤ\t___    _  𐐀'lL'lL_  ﻿𐐀Ⅱ\t😀𐐀  १२\n",
+					"heading": null,
+					"input": "content:\n  ﻿。'lLⅡ﻿a\t́१२ A_ Aℤ😀ℤ\t___    _  𐐀'lL'lL_  ﻿𐐀Ⅱ\t😀𐐀  १२\n",
+					"start": 207,
+					"end": 267,
+					"tokens": 69
+				},
+				{
+					"index": 5,
+					"text": "\nℤ\n﻿😀 ́'lL  १२\r﻿ A﻿\t 'lL\t @ Aa'lL \r\rⅡ𐐀 @﻿𐐀_﻿ Ⅱ @  ",
+					"heading": null,
+					"input": "content:\n\nℤ\n﻿😀 ́'lL  १२\r﻿ A﻿\t 'lL\t @ Aa'lL \r\rⅡ𐐀 @﻿𐐀_﻿ Ⅱ @  ",
+					"start": 266,
+					"end": 324,
+					"tokens": 67
+				},
+				{
+					"index": 6,
+					"text": " A東京﻿_東京Ⅱ A\r AⅡ東京\nⅡⅡ\rℤ𐐀東京\n  𐐀Ⅱ  𐐀'lLa \t́ A\n\n",
+					"heading": null,
+					"input": "content:\n A東京﻿_東京Ⅱ A\r AⅡ東京\nⅡⅡ\rℤ𐐀東京\n  𐐀Ⅱ  𐐀'lLa \t́ A\n\n",
+					"start": 323,
+					"end": 375,
+					"tokens": 68
+				},
+				{
+					"index": 7,
+					"text": " A\n\n'lL\t\n  。a\t A東京́a﻿'lL😀\t 。﻿ℤ१२́'lLℤ A @ A𐐀東京́。 @😀 @𐐀。。 ﻿",
+					"heading": null,
+					"input": "content:\n A\n\n'lL\t\n  。a\t A東京́a﻿'lL😀\t 。﻿ℤ१२́'lLℤ A @ A𐐀東京́。 @😀 @𐐀。。 ﻿",
+					"start": 371,
+					"end": 436,
+					"tokens": 68
+				},
+				{
+					"index": 8,
+					"text": "。。 ﻿𐐀́_",
+					"heading": null,
+					"input": "content:\n。。 ﻿𐐀́_",
+					"start": 432,
+					"end": 440,
+					"tokens": 11
+				}
+			]
+		},
+		{
+			"name": "mixed-3",
+			"text": "aⅡ @ Á 𐐀 A'lL﻿\r\t१२\r𐐀ℤ𐐀𐐀́。。Ⅱ\t'lL१२ℤ @ \r   A 。 @Ⅱ\n१२ १२ _ _\n_。  😀ℤℤ A。ℤ́१२१२ A\n   @ℤ\r A  ﻿\nⅡ\taⅡ。東京 A\n A 'lL𐐀。😀東京東京aℤ   A  \t @ a\t﻿𐐀१२\t😀́ AⅡ_́ @ A  ́𐐀😀́ 𐐀१२😀 A﻿\t 東京東京東京'lLⅡ😀。😀 @́ \tℤ  _ℤ१२\t\r東京﻿。。 @Ⅱ\tⅡ﻿😀\r A ́\t१२a\t\n  \r﻿Ⅱ\n    \t१२\r\n_ \rℤ𐐀 'lL  a\nℤ\r﻿ @ Á A_ℤ😀Ⅱ﻿'lL  。   १२😀_  😀'lL @\n _\n_😀😀﻿ Á\n\n @𐐀  \r  ﻿'lL_﻿。\r @  東京\t'lL\n'lLℤ。 😀'lLℤ'lL😀𐐀東京Ⅱ😀𐐀ⅡⅡℤ\ra_ @१२ ́\r😀a 𐐀\rℤ東京﻿𐐀Ⅱ१२ @ @𐐀a\tⅡ  東京'lLℤ'lLa  __。\taaⅡ Aℤ Aℤ @a東京 @́ _Ⅱ",
+			"options": {
+				"maxTokens": 90,
+				"overlapTokens": 3
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "aⅡ @ Á 𐐀 A'lL﻿\r\t१२\r𐐀ℤ𐐀𐐀́。。Ⅱ\t'lL१२ℤ @ \r   A 。 ",
+					"heading": null,
+					"input": "content:\naⅡ @ Á 𐐀 A'lL﻿\r\t१२\r𐐀ℤ𐐀𐐀́。。Ⅱ\t'lL१२ℤ @ \r   A 。 ",
+					"start": 0,
+					"end": 52,
+					"tokens": 65
+				},
+				{
+					"index": 1,
+					"text": "。 @Ⅱ\n१२ १२ _ _\n_。  😀ℤℤ A。ℤ́१२१२ A\n   @ℤ\r A  ﻿\nⅡ\taⅡ。東京 A\n A ",
+					"heading": null,
+					"input": "content:\n。 @Ⅱ\n१२ १२ _ _\n_。  😀ℤℤ A。ℤ́१२१२ A\n   @ℤ\r A  ﻿\nⅡ\taⅡ。東京 A\n A ",
+					"start": 50,
+					"end": 112,
+					"tokens": 72
+				},
+				{
+					"index": 2,
+					"text": " A 'lL𐐀。😀東京東京aℤ   A  \t @ a\t﻿𐐀१२\t😀́ AⅡ_́ @ A  ́𐐀😀́ 𐐀१२😀 A﻿\t ",
+					"heading": null,
+					"input": "content:\n A 'lL𐐀。😀東京東京aℤ   A  \t @ a\t﻿𐐀१२\t😀́ AⅡ_́ @ A  ́𐐀😀́ 𐐀१२😀 A﻿\t ",
+					"start": 109,
+					"end": 177,
+					"tokens": 77
+				},
+				{
+					"index": 3,
+					"text": " A﻿\t 東京東京東京'lLⅡ😀。😀 @́ \tℤ  _ℤ१२\t\r東京﻿。。 ",
+					"heading": null,
+					"input": "content:\n A﻿\t 東京東京東京'lLⅡ😀。😀 @́ \tℤ  _ℤ१२\t\r東京﻿。。 ",
+					"start": 172,
+					"end": 213,
+					"tokens": 47
+				},
+				{
+					"index": 4,
+					"text": "﻿。。 @Ⅱ\tⅡ﻿😀\r A ́\t१२a\t\n  \r﻿Ⅱ\n    \t१२\r\n_ \rℤ𐐀 'lL  a\nℤ\r﻿ @ Á A_ℤ😀Ⅱ﻿'lL  。   ",
+					"heading": null,
+					"input": "content:\n﻿。。 @Ⅱ\tⅡ﻿😀\r A ́\t१२a\t\n  \r﻿Ⅱ\n    \t१२\r\n_ \rℤ𐐀 'lL  a\nℤ\r﻿ @ Á A_ℤ😀Ⅱ﻿'lL  。   ",
+					"start": 209,
+					"end": 287,
+					"tokens": 82
+				},
+				{
+					"index": 5,
+					"text": "。   १२😀_  😀'lL @\n _\n_😀😀﻿ Á\n\n @𐐀  \r  ﻿'lL_﻿。\r @  東京\t'lL\n'lLℤ。 ",
+					"heading": null,
+					"input": "content:\n。   १२😀_  😀'lL @\n _\n_😀😀﻿ Á\n\n @𐐀  \r  ﻿'lL_﻿。\r @  東京\t'lL\n'lLℤ。 ",
+					"start": 283,
+					"end": 351,
+					"tokens": 64
+				},
+				{
+					"index": 6,
+					"text": "。 😀'lLℤ'lL😀𐐀東京Ⅱ😀𐐀ⅡⅡℤ\ra_ @१२ ́\r😀a 𐐀\rℤ東京﻿𐐀Ⅱ१२ @ ",
+					"heading": null,
+					"input": "content:\n。 😀'lLℤ'lL😀𐐀東京Ⅱ😀𐐀ⅡⅡℤ\ra_ @१२ ́\r😀a 𐐀\rℤ東京﻿𐐀Ⅱ१२ @ ",
+					"start": 349,
+					"end": 405,
+					"tokens": 79
+				},
+				{
+					"index": 7,
+					"text": " @ @𐐀a\tⅡ  東京'lLℤ'lLa  __。\taaⅡ Aℤ Aℤ @a東京 @́ _Ⅱ",
+					"heading": null,
+					"input": "content:\n @ @𐐀a\tⅡ  東京'lLℤ'lLa  __。\taaⅡ Aℤ Aℤ @a東京 @́ _Ⅱ",
+					"start": 402,
+					"end": 450,
+					"tokens": 48
+				}
+			]
+		},
+		{
+			"name": "mixed-4",
+			"text": " ́Ⅱ𐐀\n १२́\t Aa𐐀१२Ⅱ\t'lL @́東京ℤ。 A。𐐀  ﻿_東京Ⅱ @Ⅱ AⅡℤ_東京東京𐐀﻿😀'lL_東京aℤa @́東京 A\t  A東京\t﻿_𐐀 𐐀\r😀́\r\nℤ \t﻿ℤ。'lĹ  @ 😀_'lL 'lL  \t。﻿\r東京'lL @ⅡaⅡⅡ\tⅡ́ AⅡ @。 東京\n𐐀aaℤ  'lLa。_Ⅱ。﻿東京  ́१२東京。 A१२ @́\ńⅡ東京\n\n _\n १२。́𐐀  😀﻿😀  ℤℤ Aa。́ @'lL'lL @ℤ\ŕ  ℤ @_ \t \n'lL😀́𐐀 @ℤ 東京'lL  a'lLⅡ東京  Ⅱℤ \t१२😀  ́_﻿ 東京東京 \r𐐀 Aa \n  ℤ𐐀。 A😀 A 𐐀\t  \n﻿\t́ℤ'lL﻿﻿。  Ⅱ\tⅡ。﻿_ Á\nⅡ @ @  @१२\r ℤ @。\ŕ \n\r😀  १२。_﻿१२ @\r\t_ℤ。\r _\r\n﻿'lL     'lL  ℤ𐐀'lL。。東京 \t𐐀東京😀१२१२ A😀१२१२東京a\t😀\r A_'lL A\ra ",
+			"options": {
+				"maxTokens": 103,
+				"overlapTokens": 4
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": " ́Ⅱ𐐀\n १२́\t Aa𐐀१२Ⅱ\t'lL @́東京ℤ。 A。𐐀  ﻿_東京Ⅱ @Ⅱ AⅡℤ_東京東京𐐀﻿😀'lL_東京aℤa ",
+					"heading": null,
+					"input": "content:\n ́Ⅱ𐐀\n १२́\t Aa𐐀१२Ⅱ\t'lL @́東京ℤ。 A。𐐀  ﻿_東京Ⅱ @Ⅱ AⅡℤ_東京東京𐐀﻿😀'lL_東京aℤa ",
+					"start": 0,
+					"end": 70,
+					"tokens": 91
+				},
+				{
+					"index": 1,
+					"text": "ℤa @́東京 A\t  A東京\t﻿_𐐀 𐐀\r😀́\r\nℤ \t﻿ℤ。'lĹ  @ 😀_'lL 'lL  \t。﻿\r東京'lL @ⅡaⅡⅡ\tⅡ́ AⅡ @。 ",
+					"heading": null,
+					"input": "content:\nℤa @́東京 A\t  A東京\t﻿_𐐀 𐐀\r😀́\r\nℤ \t﻿ℤ。'lĹ  @ 😀_'lL 'lL  \t。﻿\r東京'lL @ⅡaⅡⅡ\tⅡ́ AⅡ @。 ",
+					"start": 67,
+					"end": 149,
+					"tokens": 91
+				},
+				{
+					"index": 2,
+					"text": " @。 東京\n𐐀aaℤ  'lLa。_Ⅱ。﻿東京  ́१२東京。 A१२ @́\ńⅡ東京\n\n",
+					"heading": null,
+					"input": "content:\n @。 東京\n𐐀aaℤ  'lLa。_Ⅱ。﻿東京  ́१२東京。 A१२ @́\ńⅡ東京\n\n",
+					"start": 145,
+					"end": 193,
+					"tokens": 58
+				},
+				{
+					"index": 3,
+					"text": "東京\n\n _\n १२。́𐐀  😀﻿😀  ℤℤ Aa。́ @'lL'lL @ℤ\ŕ  ℤ @_ \t \n'lL😀́𐐀 @ℤ 東京'lL  a'lLⅡ東京  Ⅱℤ \t",
+					"heading": null,
+					"input": "content:\n東京\n\n _\n १२。́𐐀  😀﻿😀  ℤℤ Aa。́ @'lL'lL @ℤ\ŕ  ℤ @_ \t \n'lL😀́𐐀 @ℤ 東京'lL  a'lLⅡ東京  Ⅱℤ \t",
+					"start": 189,
+					"end": 274,
+					"tokens": 88
+				},
+				{
+					"index": 4,
+					"text": "ℤ \t१२😀  ́_﻿ 東京東京 \r𐐀 Aa \n  ℤ𐐀。 A😀 A 𐐀\t  \n﻿\t́ℤ'lL﻿﻿。  Ⅱ\tⅡ。﻿",
+					"heading": null,
+					"input": "content:\nℤ \t१२😀  ́_﻿ 東京東京 \r𐐀 Aa \n  ℤ𐐀。 A😀 A 𐐀\t  \n﻿\t́ℤ'lL﻿﻿。  Ⅱ\tⅡ。﻿",
+					"start": 271,
+					"end": 335,
+					"tokens": 80
+				},
+				{
+					"index": 5,
+					"text": "Ⅱ。﻿_ Á\nⅡ @ @  @१२\r ℤ @。\ŕ \n\r😀  १२。_﻿१२ @\r\t_ℤ。\r ",
+					"heading": null,
+					"input": "content:\nⅡ。﻿_ Á\nⅡ @ @  @१२\r ℤ @。\ŕ \n\r😀  १२。_﻿१२ @\r\t_ℤ。\r ",
+					"start": 332,
+					"end": 382,
+					"tokens": 58
+				},
+				{
+					"index": 6,
+					"text": "。\r _\r\n﻿'lL     'lL  ℤ𐐀'lL。。東京 \t𐐀東京😀१२१२ A😀१२१२東京a\t😀\r A_'lL A\ra ",
+					"heading": null,
+					"input": "content:\n。\r _\r\n﻿'lL     'lL  ℤ𐐀'lL。。東京 \t𐐀東京😀१२१२ A😀१२१२東京a\t😀\r A_'lL A\ra ",
+					"start": 379,
+					"end": 448,
+					"tokens": 77
+				}
+			]
+		},
+		{
+			"name": "mixed-5",
+			"text": "😀\r😀_१२﻿  東京Ⅱ́東京 😀१२́𐐀Ⅱ _。𐐀東京  A\ŕ\n'lL_ A @😀\na @ A\r\t😀𐐀。 'lL東京\r A😀   \r𐐀\n。́́\rℤa_東京﻿\rℤ  _﻿\taℤ\r﻿́  。😀'lĹ_😀Ⅱ१२😀́  ﻿   'lL _\r東京😀\ń\n १२  A A東京१२a\n\t😀﻿Ⅱ﻿ A\n @𐐀\ń @́१२  'lLℤ́ Aa東京Ⅱ 。'lL 😀१२ @  \n _'lL𐐀  ℤ\t﻿ A A。_́Ⅱ﻿ 𐐀\t東京  _ ́ A  १२  ́ 。́﻿𐐀\r\r  Ⅱ́𐐀。  ℤⅡ @   @東京a😀  A१२。東京\t१२﻿\t東京१२\t。𐐀東京\n Aaℤ\r。á\rⅡ A @ @_𐐀\n東京Ⅱ ́\n𐐀a ́東京Ⅱ_。 Ⅱ ﻿ A東京﻿ A @  @\r。東京  ́﻿。😀'lL𐐀१२    _a__😀  @१२ℤa﻿𐐀\t१२ Ⅱ東京 @。東京。́a。  A😀 ℤ\r   A﻿१२१२。\r\t @𐐀 Ⅱ",
+			"options": {
+				"maxTokens": 116,
+				"overlapTokens": 5
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "😀\r😀_१२﻿  東京Ⅱ́東京 😀१२́𐐀Ⅱ _。𐐀東京  A\ŕ\n'lL_ A @😀\na @ A\r\t😀𐐀。 ",
+					"heading": null,
+					"input": "content:\n😀\r😀_१२﻿  東京Ⅱ́東京 😀१२́𐐀Ⅱ _。𐐀東京  A\ŕ\n'lL_ A @😀\na @ A\r\t😀𐐀。 ",
+					"start": 0,
+					"end": 63,
+					"tokens": 76
+				},
+				{
+					"index": 1,
+					"text": "。 'lL東京\r A😀   \r𐐀\n。́́\rℤa_東京﻿\rℤ  _﻿\taℤ\r﻿́  。😀'lĹ_😀Ⅱ१२😀́  ﻿   'lL _\r東京😀\ń\n १२  A A東京१२a\n\t",
+					"heading": null,
+					"input": "content:\n。 'lL東京\r A😀   \r𐐀\n。́́\rℤa_東京﻿\rℤ  _﻿\taℤ\r﻿́  。😀'lĹ_😀Ⅱ१२😀́  ﻿   'lL _\r東京😀\ń\n १२  A A東京१२a\n\t",
+					"start": 61,
+					"end": 156,
+					"tokens": 108
+				},
+				{
+					"index": 2,
+					"text": "२a\n\t😀﻿Ⅱ﻿ A\n @𐐀\ń @́१२  'lLℤ́ Aa東京Ⅱ 。'lL 😀१२ @  \n _'lL𐐀  ℤ\t﻿ A A。_́Ⅱ﻿ 𐐀\t東京  _ ́ A  १२  ́ ",
+					"heading": null,
+					"input": "content:\n२a\n\t😀﻿Ⅱ﻿ A\n @𐐀\ń @́१२  'lLℤ́ Aa東京Ⅱ 。'lL 😀१२ @  \n _'lL𐐀  ℤ\t﻿ A A。_́Ⅱ﻿ 𐐀\t東京  _ ́ A  १२  ́ ",
+					"start": 152,
+					"end": 248,
+					"tokens": 107
+				},
+				{
+					"index": 3,
+					"text": "  ́ 。́﻿𐐀\r\r  Ⅱ́𐐀。  ℤⅡ @   @東京a😀  A१२。東京\t१२﻿\t東京१२\t。𐐀東京\n Aaℤ\r。á\rⅡ A @ @_𐐀\n東京Ⅱ ́\n",
+					"heading": null,
+					"input": "content:\n  ́ 。́﻿𐐀\r\r  Ⅱ́𐐀。  ℤⅡ @   @東京a😀  A१२。東京\t१२﻿\t東京१२\t。𐐀東京\n Aaℤ\r。á\rⅡ A @ @_𐐀\n東京Ⅱ ́\n",
+					"start": 244,
+					"end": 330,
+					"tokens": 108
+				},
+				{
+					"index": 4,
+					"text": " ́\n𐐀a ́東京Ⅱ_。 Ⅱ ﻿ A東京﻿ A @  @\r。東京  ́﻿。😀'lL𐐀१२    _a__😀  @१२ℤa﻿𐐀\t१२ Ⅱ東京 @。東京。́a。  ",
+					"heading": null,
+					"input": "content:\n ́\n𐐀a ́東京Ⅱ_。 Ⅱ ﻿ A東京﻿ A @  @\r。東京  ́﻿。😀'lL𐐀१२    _a__😀  @१२ℤa﻿𐐀\t१२ Ⅱ東京 @。東京。́a。  ",
+					"start": 327,
+					"end": 414,
+					"tokens": 108
+				},
+				{
+					"index": 5,
+					"text": "a。  A😀 ℤ\r   A﻿१२१२。\r\t @𐐀 Ⅱ",
+					"heading": null,
+					"input": "content:\na。  A😀 ℤ\r   A﻿१२१२。\r\t @𐐀 Ⅱ",
+					"start": 409,
+					"end": 438,
+					"tokens": 38
+				}
+			]
+		},
+		{
+			"name": "mixed-6",
+			"text": "\r東京 Aℤ'lL  𐐀😀 @ A ́Ⅱ\r A\t\nⅡℤ_́\n東京१२_。\ra\t_ 。\t_ A﻿\r\n ́東京_\t१२東京́́१२ A     ﻿﻿東京東京。。 'lL東京\rⅡ @\taaⅡ \n﻿\ná'lL東京東京'lL१२\t  _𐐀😀Ⅱ😀Ⅱ\r。﻿१२ ℤ\n\n Aℤ'lL  AⅡ   😀𐐀  @Ⅱ \n  a_१२'lL\t\r'lL_'lL१२。\r𐐀Ⅱ\n\r 。𐐀\r 😀 १२東京﻿東京a\n\t\r\t。 _'lL A_\n😀﻿東京﻿_́'lL 😀  𐐀ℤ\t́。Ⅱ。 A。 A。ℤ_Ⅱ\t \n﻿😀'lLⅡ @́'lL'lL東京\t_ @́  Ⅱ१२_\t\t\n😀  A\rⅡℤ @\r_東京。́ 'lLⅡℤ \r。'lL😀'lL\r_'lL😀́ १२́東京 १२ @😀 Aa'lLa😀'lL Á﻿'lL﻿東京Ⅱ﻿ A  \n東京𐐀𐐀Ⅱℤ́́́́'lLáa東京́ @ A東京 A。ℤ\t१२東京Ⅱ  Ⅱ東京ℤ'lL   @﻿ ́_\r😀\r\n  @    ",
+			"options": {
+				"maxTokens": 129,
+				"overlapTokens": 6
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "\r東京 Aℤ'lL  𐐀😀 @ A ́Ⅱ\r A\t\nⅡℤ_́\n東京१२_。\ra\t_ 。\t_ A﻿\r\n ́東京_\t१२東京́́१२ A     ﻿﻿東京東京。。 'lL東京\rⅡ @\taaⅡ \n﻿\n",
+					"heading": null,
+					"input": "content:\n\r東京 Aℤ'lL  𐐀😀 @ A ́Ⅱ\r A\t\nⅡℤ_́\n東京१२_。\ra\t_ 。\t_ A﻿\r\n ́東京_\t१२東京́́१२ A     ﻿﻿東京東京。。 'lL東京\rⅡ @\taaⅡ \n﻿\n",
+					"start": 0,
+					"end": 100,
+					"tokens": 111
+				},
+				{
+					"index": 1,
+					"text": "Ⅱ \n﻿\ná'lL東京東京'lL१२\t  _𐐀😀Ⅱ😀Ⅱ\r。﻿१२ ℤ\n\n Aℤ'lL  AⅡ   😀𐐀  @Ⅱ \n  a_१२'lL\t\r'lL_'lL१२。\r",
+					"heading": null,
+					"input": "content:\nⅡ \n﻿\ná'lL東京東京'lL१२\t  _𐐀😀Ⅱ😀Ⅱ\r。﻿१२ ℤ\n\n Aℤ'lL  AⅡ   😀𐐀  @Ⅱ \n  a_१२'lL\t\r'lL_'lL१२。\r",
+					"start": 95,
+					"end": 184,
+					"tokens": 106
+				},
+				{
+					"index": 2,
+					"text": "१२。\r𐐀Ⅱ\n\r 。𐐀\r 😀 १२東京﻿東京a\n\t\r\t。 _'lL A_\n😀﻿東京﻿_́'lL 😀  𐐀ℤ\t́。Ⅱ。 A。 ",
+					"heading": null,
+					"input": "content:\n१२。\r𐐀Ⅱ\n\r 。𐐀\r 😀 १२東京﻿東京a\n\t\r\t。 _'lL A_\n😀﻿東京﻿_́'lL 😀  𐐀ℤ\t́。Ⅱ。 A。 ",
+					"start": 180,
+					"end": 248,
+					"tokens": 84
+				},
+				{
+					"index": 3,
+					"text": "Ⅱ。 A。 A。ℤ_Ⅱ\t \n﻿😀'lLⅡ @́'lL'lL東京\t_ @́  Ⅱ१२_\t\t\n😀  A\rⅡℤ @\r_東京。́ 'lLⅡℤ \r。'lL😀'lL\r_'lL😀́ १२́東京 १२ ",
+					"heading": null,
+					"input": "content:\nⅡ。 A。 A。ℤ_Ⅱ\t \n﻿😀'lLⅡ @́'lL'lL東京\t_ @́  Ⅱ१२_\t\t\n😀  A\rⅡℤ @\r_東京。́ 'lLⅡℤ \r。'lL😀'lL\r_'lL😀́ १२́東京 १२ ",
+					"start": 242,
+					"end": 345,
+					"tokens": 121
+				},
+				{
+					"index": 4,
+					"text": "१२ @😀 Aa'lLa😀'lL Á﻿'lL﻿東京Ⅱ﻿ A  \n東京𐐀𐐀Ⅱℤ́́́́'lLáa東京́ @ A東京 A。ℤ\t१२東京Ⅱ  Ⅱ東京ℤ'lL   @﻿ ́_\r😀\r\n  @    ",
+					"heading": null,
+					"input": "content:\n१२ @😀 Aa'lLa😀'lL Á﻿'lL﻿東京Ⅱ﻿ A  \n東京𐐀𐐀Ⅱℤ́́́́'lLáa東京́ @ A東京 A。ℤ\t१२東京Ⅱ  Ⅱ東京ℤ'lL   @﻿ ́_\r😀\r\n  @    ",
+					"start": 342,
+					"end": 446,
+					"tokens": 115
+				}
+			]
+		},
+		{
+			"name": "mixed-7",
+			"text": "१२Ⅱ﻿a @\t _Ⅱ  @😀Ⅱ\t\n﻿  _𐐀。_'lL𐐀_😀_'lLℤ_ १२\t。 @\t_ @𐐀१२\t﻿१२Ⅱ @ A\r。 A  'lL𐐀  Ⅱa😀\ŕ_  。 ﻿ १२_a𐐀😀\r😀a A東京ℤ́ @﻿  _'lL。。\rℤ १२_東京ℤ @'lL\n😀😀१२ A_﻿東京﻿𐐀😀東京  A。\na_ ́\t 。   \r१२\n  東京 १२'lL東京 A'lL'lL\t𐐀 A\n_😀。 १२\n\ŕ\r'lL\r﻿\n東京_\t   A   Aa  _﻿\t𐐀a  Ⅱℤ Ⅱ  𐐀a﻿ Aaℤ ℤ ́\tⅡ \t́_\t東京१२ ́a\nℤ १२  @﻿Ⅱ😀१२ Ⅱ_Ⅱa𐐀́Ⅱ﻿a。東京 @\r  。_𐐀_ A\t_Ⅱ́。_。१२。a😀a\na。﻿\na\n'lLℤ'lL\n。Ⅱ \r﻿\t́१२😀\n  _﻿😀\n ́१२  A﻿a𐐀Ⅱ\r東京𐐀a\tⅡ。\t﻿_́Ⅱ'lL१२ℤ  \t。́\n",
+			"options": {
+				"maxTokens": 142,
+				"overlapTokens": 7
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "१२Ⅱ﻿a @\t _Ⅱ  @😀Ⅱ\t\n﻿  _𐐀。_'lL𐐀_😀_'lLℤ_ १२\t。 @\t_ @𐐀१२\t﻿१२Ⅱ @ A\r。 A  'lL𐐀  Ⅱa😀\ŕ_  。 ﻿ ",
+					"heading": null,
+					"input": "content:\n१२Ⅱ﻿a @\t _Ⅱ  @😀Ⅱ\t\n﻿  _𐐀。_'lL𐐀_😀_'lLℤ_ १२\t。 @\t_ @𐐀१२\t﻿१२Ⅱ @ A\r。 A  'lL𐐀  Ⅱa😀\ŕ_  。 ﻿ ",
+					"start": 0,
+					"end": 93,
+					"tokens": 106
+				},
+				{
+					"index": 1,
+					"text": "\ŕ_  。 ﻿ १२_a𐐀😀\r😀a A東京ℤ́ @﻿  _'lL。。\rℤ १२_東京ℤ @'lL\n😀😀१२ A_﻿東京﻿𐐀😀東京  A。\na_ ́\t 。   \r",
+					"heading": null,
+					"input": "content:\n\ŕ_  。 ﻿ १२_a𐐀😀\r😀a A東京ℤ́ @﻿  _'lL。。\rℤ १२_東京ℤ @'lL\n😀😀१२ A_﻿東京﻿𐐀😀東京  A。\na_ ́\t 。   \r",
+					"start": 84,
+					"end": 179,
+					"tokens": 111
+				},
+				{
+					"index": 2,
+					"text": "́\t 。   \r१२\n  東京 १२'lL東京 A'lL'lL\t𐐀 A\n_😀。 १२\n\ŕ\r'lL\r﻿\n東京_\t   A   Aa  _﻿\t𐐀a  Ⅱℤ Ⅱ  𐐀a﻿ Aaℤ ℤ ́\tⅡ \t́_\t",
+					"heading": null,
+					"input": "content:\ń\t 。   \r१२\n  東京 १२'lL東京 A'lL'lL\t𐐀 A\n_😀。 १२\n\ŕ\r'lL\r﻿\n東京_\t   A   Aa  _﻿\t𐐀a  Ⅱℤ Ⅱ  𐐀a﻿ Aaℤ ℤ ́\tⅡ \t́_\t",
+					"start": 171,
+					"end": 278,
+					"tokens": 126
+				},
+				{
+					"index": 3,
+					"text": " \t́_\t東京१२ ́a\nℤ १२  @﻿Ⅱ😀१२ Ⅱ_Ⅱa𐐀́Ⅱ﻿a。東京 @\r  。_𐐀_ A\t_Ⅱ́。_。१२。a😀a\na。﻿\n",
+					"heading": null,
+					"input": "content:\n \t́_\t東京१२ ́a\nℤ १२  @﻿Ⅱ😀१२ Ⅱ_Ⅱa𐐀́Ⅱ﻿a。東京 @\r  。_𐐀_ A\t_Ⅱ́。_。१२。a😀a\na。﻿\n",
+					"start": 273,
+					"end": 347,
+					"tokens": 99
+				},
+				{
+					"index": 4,
+					"text": "😀a\na。﻿\na\n'lLℤ'lL\n。Ⅱ \r﻿\t́१२😀\n  _﻿😀\n ́१२  A﻿a𐐀Ⅱ\r東京𐐀a\tⅡ。\t﻿_́Ⅱ'lL१२ℤ  \t。́\n",
+					"heading": null,
+					"input": "content:\n😀a\na。﻿\na\n'lLℤ'lL\n。Ⅱ \r﻿\t́१२😀\n  _﻿😀\n ́१२  A﻿a𐐀Ⅱ\r東京𐐀a\tⅡ。\t﻿_́Ⅱ'lL१२ℤ  \t。́\n",
+					"start": 339,
+					"end": 419,
+					"tokens": 98
+				}
+			]
+		},
+		{
+			"name": "mixed-8",
+			"text": " @́ℤ 'lL @́१२a    Ⅱ́ \n'lL Ⅱ१२ ﻿ℤ𐐀'lL。 Á\n  ́𐐀Ⅱ A A१२१२。   A\n\t\r。 \t 𐐀Ⅱ𐐀𐐀 A१२\t\n\t\rⅡ\n😀𐐀\tℤ́'lL'lL\rℤ﻿ A A😀\t́१२\n   ́ℤℤ A ﻿ A𐐀﻿\rℤ\t😀१२ A東京\t。\r  ℤ @  😀_ A    \nⅡ́😀   。   @Ⅱa\n१२\t'lL A१२१२😀a。。  Ⅱ\rⅡ  @。  a\t ℤ́𐐀東京a Aℤ😀_'lL A \n @́   A'lL     😀 😀。 @。\n﻿。\ŕa @\n﻿'lL  á  東京́ℤ\n。\r  𐐀'lL\ta ﻿ @ A 😀́\n﻿  'lLa_ℤ१२東京_\n @東京_१२  ﻿﻿\n 𐐀𐐀१२Ⅱ'lL   a😀𐐀😀﻿ A\t  \r _ A_ @  𐐀ℤ﻿  東京́́ ℤℤa'lL\nℤ१२﻿'lL A東京१२。 A\r𐐀𐐀𐐀   A @﻿\r東京Ⅱ﻿𐐀 𐐀\rℤ A१२a  _\n😀。  \t東京😀𐐀",
+			"options": {
+				"maxTokens": 155,
+				"overlapTokens": 8
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": " @́ℤ 'lL @́१२a    Ⅱ́ \n'lL Ⅱ१२ ﻿ℤ𐐀'lL。 Á\n  ́𐐀Ⅱ A A१२१२。   A\n\t\r。 \t ",
+					"heading": null,
+					"input": "content:\n @́ℤ 'lL @́१२a    Ⅱ́ \n'lL Ⅱ१२ ﻿ℤ𐐀'lL。 Á\n  ́𐐀Ⅱ A A१२१२。   A\n\t\r。 \t ",
+					"start": 0,
+					"end": 69,
+					"tokens": 80
+				},
+				{
+					"index": 1,
+					"text": " A\n\t\r。 \t 𐐀Ⅱ𐐀𐐀 A१२\t\n\t\rⅡ\n😀𐐀\tℤ́'lL'lL\rℤ﻿ A A😀\t́१२\n   ́ℤℤ A ﻿ A𐐀﻿\rℤ\t😀१२ A東京\t。\r  ℤ @  😀_ A    \nⅡ́😀   。   ",
+					"heading": null,
+					"input": "content:\n A\n\t\r。 \t 𐐀Ⅱ𐐀𐐀 A१२\t\n\t\rⅡ\n😀𐐀\tℤ́'lL'lL\rℤ﻿ A A😀\t́१२\n   ́ℤℤ A ﻿ A𐐀﻿\rℤ\t😀१२ A東京\t。\r  ℤ @  😀_ A    \nⅡ́😀   。   ",
+					"start": 60,
+					"end": 175,
+					"tokens": 133
+				},
+				{
+					"index": 2,
+					"text": "́😀   。   @Ⅱa\n१२\t'lL A१२१२😀a。。  Ⅱ\rⅡ  @。  a\t ℤ́𐐀東京a Aℤ😀_'lL A \n @́   A'lL     😀 😀。 @。\n﻿。\ŕa @\n﻿'lL  á  東京́ℤ\n。\r  ",
+					"heading": null,
+					"input": "content:\ń😀   。   @Ⅱa\n१२\t'lL A१२१२😀a。。  Ⅱ\rⅡ  @。  a\t ℤ́𐐀東京a Aℤ😀_'lL A \n @́   A'lL     😀 😀。 @。\n﻿。\ŕa @\n﻿'lL  á  東京́ℤ\n。\r  ",
+					"start": 165,
+					"end": 285,
+					"tokens": 114
+				},
+				{
+					"index": 3,
+					"text": "京́ℤ\n。\r  𐐀'lL\ta ﻿ @ A 😀́\n﻿  'lLa_ℤ१२東京_\n @東京_१२  ﻿﻿\n 𐐀𐐀१२Ⅱ'lL   a😀𐐀😀﻿ A\t  \r _ A_ @  𐐀ℤ﻿  東京́́ ℤℤa'lL\nℤ१२﻿'lL ",
+					"heading": null,
+					"input": "content:\n京́ℤ\n。\r  𐐀'lL\ta ﻿ @ A 😀́\n﻿  'lLa_ℤ१२東京_\n @東京_१२  ﻿﻿\n 𐐀𐐀१२Ⅱ'lL   a😀𐐀😀﻿ A\t  \r _ A_ @  𐐀ℤ﻿  東京́́ ℤℤa'lL\nℤ१२﻿'lL ",
+					"start": 277,
+					"end": 398,
+					"tokens": 143
+				},
+				{
+					"index": 4,
+					"text": "१२﻿'lL A東京१२。 A\r𐐀𐐀𐐀   A @﻿\r東京Ⅱ﻿𐐀 𐐀\rℤ A१२a  _\n😀。  \t東京😀𐐀",
+					"heading": null,
+					"input": "content:\n१२﻿'lL A東京१२。 A\r𐐀𐐀𐐀   A @﻿\r東京Ⅱ﻿𐐀 𐐀\rℤ A१२a  _\n😀。  \t東京😀𐐀",
+					"start": 391,
+					"end": 454,
+					"tokens": 79
+				}
+			]
+		},
+		{
+			"name": "mixed-9",
+			"text": " @\ŕ。'lL😀\n東京😀́𐐀ℤ_😀 \r́'lL'lL﻿𐐀﻿﻿𐐀́a 😀😀́ℤ\n\t﻿東京 A  \t́Ⅱ 東京  @'lL\r'lL。́ 😀́'lL﻿१२́'lL。Ⅱ́'lLℤ\t१२。a\n\t。東京😀\n\t१२\rá१२ℤ A𐐀́東京﻿😀東京१२a﻿\n 𐐀\t'lL東京𐐀 𐐀 @    @ @😀﻿😀१२१२。\t\r'lL @'lL\n😀a _ Áℤ_ @  A A_Ⅱ ﻿𐐀東京東京。 A\t  ℤ﻿\t१२_\t१२\r\n東京 A。́𐐀\nⅡ_ⅡⅡ𐐀ⅡⅡaℤ१२😀😀﻿。१२。﻿ _ 'lL\t。\r\t。  aⅡ😀\r。𐐀́ A😀́ℤ́a。  Ⅱ Ⅱ𐐀'lĹ。 १२ @ १२_東京 \n𐐀  \t  東京'lĹ A\n東京﻿\r 。  ﻿a😀ℤ\r\r\r  😀 。\r @ @𐐀東京 'lL @﻿a😀  ́。Ⅱ𐐀Ⅱ́Ⅱ @\n﻿。\t ﻿\n😀 A @\n\t ℤℤ。 'lLa A_ @Ⅱ\r。😀\tⅡⅡ१२Ⅱ\n\r @'lLⅡ",
+			"options": {
+				"maxTokens": 168,
+				"overlapTokens": 9
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": " @\ŕ。'lL😀\n東京😀́𐐀ℤ_😀 \r́'lL'lL﻿𐐀﻿﻿𐐀́a 😀😀́ℤ\n\t﻿東京 A  \t́Ⅱ 東京  @'lL\r'lL。́ 😀́'lL﻿१२́'lL。Ⅱ́'lLℤ\t१२。a\n\t。東京😀\n\t१२\rá१२ℤ A𐐀́東京﻿",
+					"heading": null,
+					"input": "content:\n @\ŕ。'lL😀\n東京😀́𐐀ℤ_😀 \r́'lL'lL﻿𐐀﻿﻿𐐀́a 😀😀́ℤ\n\t﻿東京 A  \t́Ⅱ 東京  @'lL\r'lL。́ 😀́'lL﻿१२́'lL。Ⅱ́'lLℤ\t१२。a\n\t。東京😀\n\t१२\rá१२ℤ A𐐀́東京﻿",
+					"start": 0,
+					"end": 132,
+					"tokens": 157
+				},
+				{
+					"index": 1,
+					"text": "𐐀́東京﻿😀東京१२a﻿\n 𐐀\t'lL東京𐐀 𐐀 @    @ @😀﻿😀१२१२。\t\r'lL @'lL\n😀a _ Áℤ_ @  A A_Ⅱ ﻿𐐀東京東京。 ",
+					"heading": null,
+					"input": "content:\n𐐀́東京﻿😀東京१२a﻿\n 𐐀\t'lL東京𐐀 𐐀 @    @ @😀﻿😀१२१२。\t\r'lL @'lL\n😀a _ Áℤ_ @  A A_Ⅱ ﻿𐐀東京東京。 ",
+					"start": 126,
+					"end": 216,
+					"tokens": 106
+				},
+				{
+					"index": 2,
+					"text": "東京東京。 A\t  ℤ﻿\t१२_\t१२\r\n東京 A。́𐐀\nⅡ_ⅡⅡ𐐀ⅡⅡaℤ१२😀😀﻿。१२。﻿ _ 'lL\t。\r\t。  aⅡ😀\r。𐐀́ A😀́ℤ́a。  Ⅱ Ⅱ𐐀'lĹ。 ",
+					"heading": null,
+					"input": "content:\n東京東京。 A\t  ℤ﻿\t१२_\t१२\r\n東京 A。́𐐀\nⅡ_ⅡⅡ𐐀ⅡⅡaℤ१२😀😀﻿。१२。﻿ _ 'lL\t。\r\t。  aⅡ😀\r。𐐀́ A😀́ℤ́a。  Ⅱ Ⅱ𐐀'lĹ。 ",
+					"start": 210,
+					"end": 309,
+					"tokens": 129
+				},
+				{
+					"index": 3,
+					"text": "𐐀'lĹ。 १२ @ १२_東京 \n𐐀  \t  東京'lĹ A\n東京﻿\r 。  ﻿a😀ℤ\r\r\r  😀 。\r @ @𐐀東京 'lL @﻿a😀  ́。Ⅱ𐐀Ⅱ́Ⅱ @\n﻿。\t ﻿\n😀 A @\n\t ℤℤ。 'lLa A_ @Ⅱ\r。😀\tⅡⅡ१२Ⅱ\n\r @'lLⅡ",
+					"heading": null,
+					"input": "content:\n𐐀'lĹ。 १२ @ १२_東京 \n𐐀  \t  東京'lĹ A\n東京﻿\r 。  ﻿a😀ℤ\r\r\r  😀 。\r @ @𐐀東京 'lL @﻿a😀  ́。Ⅱ𐐀Ⅱ́Ⅱ @\n﻿。\t ﻿\n😀 A @\n\t ℤℤ。 'lLa A_ @Ⅱ\r。😀\tⅡⅡ१२Ⅱ\n\r @'lLⅡ",
+					"start": 301,
+					"end": 442,
+					"tokens": 152
+				}
+			]
+		},
+		{
+			"name": "mixed-10",
+			"text": "\n Aa\r 𐐀﻿'lL   東京 A'lL१२ℤ\r東京 A。﻿  ́ A𐐀𐐀 A\t१२\r\t  a\r\r A_\n'lLⅡ A\r﻿𐐀﻿\n_ℤ東京 A\n @﻿ @。\r'lL😀 १२😀\n\t\n﻿ 𐐀 ℤ東京१२a\t\r'lL😀_a😀'lL'lL。'lL a😀a @Ⅱ😀\tℤ😀﻿ℤ AⅡ'lĹ @\r\t ℤ @𐐀﻿\n\n  😀𐐀१२_ A A  _ ﻿ \t\t    ﻿﻿१२﻿ℤ१२Ⅱ東京a१२\n  \rℤ́\t\t\t́𐐀 A﻿ Ⅱ @\ń﻿́﻿\t\t _\n😀😀_ A A  Ⅱ\t\t𐐀१२東京\r  @\nⅡ  \n東京  。。१२😀 A。  東京。́  ℤ\r'lL \n﻿\tⅡ_ @𐐀Ⅱ\n'lL  @﻿ @aℤ😀́'lL_😀́Ⅱ_😀_Ⅱ 𐐀 ́ @﻿東京\t_\na१२_ℤ\t\n\r。a\t A Ⅱ'lL東京a。१२😀😀 \t\r A𐐀१२ @\n'lL\tℤ\n१२́\r \r१२\t。\t१२\n'lL  १२\rℤ\n﻿ ́१२ 𐐀東京Ⅱ😀१२_ @  ",
+			"options": {
+				"maxTokens": 181,
+				"overlapTokens": 10
+			},
+			"chunks": [
+				{
+					"index": 0,
+					"text": "\n Aa\r 𐐀﻿'lL   東京 A'lL१२ℤ\r東京 A。﻿  ́ A𐐀𐐀 A\t१२\r\t  a\r\r A_\n'lLⅡ A\r﻿𐐀﻿\n_ℤ東京 A\n @﻿ @。\r'lL😀 १२😀\n\t\n﻿ 𐐀 ℤ東京१२a\t\r'lL😀_a😀'lL'lL。'lL a😀a @Ⅱ😀\tℤ😀﻿ℤ AⅡ'lĹ @\r\t ℤ @𐐀﻿\n\n",
+					"heading": null,
+					"input": "content:\n\n Aa\r 𐐀﻿'lL   東京 A'lL१२ℤ\r東京 A。﻿  ́ A𐐀𐐀 A\t१२\r\t  a\r\r A_\n'lLⅡ A\r﻿𐐀﻿\n_ℤ東京 A\n @﻿ @。\r'lL😀 १२😀\n\t\n﻿ 𐐀 ℤ東京१२a\t\r'lL😀_a😀'lL'lL。'lL a😀a @Ⅱ😀\tℤ😀﻿ℤ AⅡ'lĹ @\r\t ℤ @𐐀﻿\n\n",
+					"start": 0,
+					"end": 167,
+					"tokens": 172
+				},
+				{
+					"index": 1,
+					"text": "\r\t ℤ @𐐀﻿\n\n  😀𐐀१२_ A A  _ ﻿ \t\t    ﻿﻿१२﻿ℤ१२Ⅱ東京a१२\n  \rℤ́\t\t\t́𐐀 A﻿ Ⅱ @\ń﻿́﻿\t\t _\n😀😀_ A A  Ⅱ\t\t𐐀१२東京\r  @\nⅡ  \n東京  。。१२😀 A。  東京。́  ℤ\r'lL \n﻿\tⅡ_ @𐐀Ⅱ\n",
+					"heading": null,
+					"input": "content:\n\r\t ℤ @𐐀﻿\n\n  😀𐐀१२_ A A  _ ﻿ \t\t    ﻿﻿१२﻿ℤ१२Ⅱ東京a१२\n  \rℤ́\t\t\t́𐐀 A﻿ Ⅱ @\ń﻿́﻿\t\t _\n😀😀_ A A  Ⅱ\t\t𐐀१२東京\r  @\nⅡ  \n東京  。。१२😀 A。  東京。́  ℤ\r'lL \n﻿\tⅡ_ @𐐀Ⅱ\n",
+					"start": 156,
+					"end": 310,
+					"tokens": 172
+				},
+				{
+					"index": 2,
+					"text": " @𐐀Ⅱ\n'lL  @﻿ @aℤ😀́'lL_😀́Ⅱ_😀_Ⅱ 𐐀 ́ @﻿東京\t_\na१२_ℤ\t\n\r。a\t A Ⅱ'lL東京a。१२😀😀 \t\r A𐐀१२ @\n'lL\tℤ\n१२́\r \r१२\t。\t१२\n'lL  १२\rℤ\n﻿ ́१२ 𐐀東京Ⅱ😀१२_ @  ",
+					"heading": null,
+					"input": "content:\n @𐐀Ⅱ\n'lL  @﻿ @aℤ😀́'lL_😀́Ⅱ_😀_Ⅱ 𐐀 ́ @﻿東京\t_\na१२_ℤ\t\n\r。a\t A Ⅱ'lL東京a。१२😀😀 \t\r A𐐀१२ @\n'lL\tℤ\n१२́\r \r१२\t。\t१२\n'lL  १२\rℤ\n﻿ ́१२ 𐐀東京Ⅱ😀१२_ @  ",
+					"start": 303,
+					"end": 442,
+					"tokens": 172
+				}
+			]
+		}
+	]
+}

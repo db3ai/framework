@@ -29,8 +29,7 @@ export interface BuildServerOptions {
 
 const TYPESCRIPT = /\.[cm]?tsx?$/;
 const SOURCE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/;
-const META = /\bimport\.meta\.(url|dirname|filename)\b/g;
-const loaders = { '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx' } as const;
+const TARGET = 'node24';
 const insideDependencies = (path: string) => path.split(sep).includes('node_modules');
 /** Installed JavaScript loads from node_modules as it is; TypeScript, wherever it lives, needs compiling. */
 const external = (path: string) => insideDependencies(path) && !TYPESCRIPT.test(path);
@@ -93,13 +92,26 @@ export async function buildServer(options: BuildServerOptions): Promise<ServerBu
 				if (found.external) return { path: args.path, external: true };
 				return external(found.path) ? { path: found.path, external: true } : { path: found.path };
 			});
-			// Gives every bundled module its own location instead of the bundle's.
+			// Resolves location expressions with esbuild's parser so stored source strings stay literal.
 			esbuild.onLoad({ filter: SOURCE }, async args => {
 				if (external(args.path)) return undefined;
 				const source = await readFile(args.path, 'utf8');
-				if (!source.includes('import.meta.')) return undefined;
-				const values = { url: pathToFileURL(args.path).href, dirname: dirname(args.path), filename: args.path };
-				return { contents: source.replace(META, (_, key: keyof typeof values) => JSON.stringify(values[key])), loader: loaders[extname(args.path) as keyof typeof loaders] ?? 'ts', resolveDir: dirname(args.path) };
+				if (!source.includes('import.meta')) return undefined;
+				const { outputFiles } = await build({
+					absWorkingDir: root,
+					entryPoints: [args.path],
+					platform: 'node', target: TARGET, write: false, sourcemap: 'inline', logLevel: 'warning',
+					define: {
+						'import.meta.url': JSON.stringify(pathToFileURL(args.path).href),
+						'import.meta.dirname': JSON.stringify(dirname(args.path)),
+						'import.meta.filename': JSON.stringify(args.path),
+					},
+				});
+				return {
+					contents: outputFiles[0]!.text,
+					loader: extname(args.path).endsWith('sx') ? 'jsx' : 'js',
+					resolveDir: dirname(args.path),
+				};
 			});
 		},
 	};
@@ -108,7 +120,7 @@ export async function buildServer(options: BuildServerOptions): Promise<ServerBu
 		absWorkingDir: root,
 		entryPoints: Object.fromEntries(entries.map(entry => [entry.name, `db3-entry:${entry.file}`])),
 		outdir, outExtension: { '.js': '.mjs' },
-		bundle: true, splitting: true, format: 'esm', platform: 'node', target: 'node24',
+		bundle: true, splitting: true, format: 'esm', platform: 'node', target: TARGET,
 		sourcemap: 'linked', logLevel: 'warning', plugins: [plugin],
 		// Bundled CommonJS code calls require; give it one relative to the bundle.
 		banner: { js: "import { createRequire as __db3CreateRequire } from 'node:module';\nconst require = __db3CreateRequire(import.meta.url);" },

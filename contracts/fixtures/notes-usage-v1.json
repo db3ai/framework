@@ -1,0 +1,42 @@
+{
+	"version": 1,
+	"owner": "notes-workspace",
+	"otherOwner": "other-workspace",
+	"cutoff": "2026-11-30T12:00:00.000Z",
+	"operations": [
+		["start", "notes-worker", "worker.small", "2026-10-31T23:00:00Z"],
+		["start", "notes-worker", "worker.small", "2026-11-01T03:10:00Z"],
+		["start", "notes-worker", "worker.medium", "2026-11-01T03:15:00Z"],
+		["start", "notes-worker", "worker.medium", "2026-11-01T06:00:00Z"],
+		["stop", "notes-worker", "2026-11-01T06:16:00Z"],
+		["stop", "notes-worker", "2026-11-01T09:00:00Z"],
+		["start", "cap-worker", "worker.small", "2026-10-20T00:00:00Z"],
+		["start", "monitor", "monitor.daily", "2026-11-03T23:45:00Z"],
+		["stop", "monitor", "2026-11-04T00:01:00Z"],
+		["start", "monitor", "monitor.daily", "2026-11-04T20:00:00Z"],
+		["stop", "monitor", "2026-11-05T00:00:00Z"],
+		["start", "monitor", "monitor.daily", "2026-11-05T21:00:00-03:00"],
+		["stop", "monitor", "2026-11-06T15:00:00Z"],
+		["record", "export-a", "export.use", "3", "2026-11-02T00:00:00Z"],
+		["record", "export-a", "export.use", "99", "2026-11-03T00:00:00Z"],
+		["record", "export-b", "export.use", "1", "2026-11-03T00:00:00Z"],
+		["record", "export-cutoff", "export.use", "50", "2026-11-30T12:00:00Z"],
+		["record", "export-prior", "export.use", "60", "2026-10-31T23:59:59.999Z"]
+	],
+	"expected": {
+		"period": {
+			"start": "2026-11-01T00:00:00.000Z",
+			"end": "2026-11-30T12:00:00.000Z"
+		},
+		"lines": [
+			{"price": "export.use", "label": "Notes export", "quantity": 4, "unit": "use", "amount": 12},
+			{"price": "monitor.daily", "label": "Scheduled note monitor", "resourceId": "monitor", "quantity": 3, "unit": "day", "amount": 15},
+			{"price": "worker.medium", "label": "Notes worker, medium", "resourceId": "notes-worker", "quantity": 4, "unit": "hour", "amount": 8},
+			{"price": "worker.small", "label": "Notes worker, small", "resourceId": "cap-worker", "quantity": 672, "unit": "hour", "amount": 672},
+			{"price": "worker.small", "label": "Notes worker, small", "resourceId": "notes-worker", "quantity": 4, "unit": "hour", "amount": 4},
+			{"price": "platform-fee", "label": "Notes workspace fee", "quantity": 1, "unit": "month", "amount": 10}
+		],
+		"amount": 721,
+		"currency": "usd"
+	}
+}

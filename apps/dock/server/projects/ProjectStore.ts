@@ -88,10 +88,10 @@ export class ProjectStore {
 
 	/**
 	 * Adds a project folder. Its initial processes come from `db3.app.json` when
-	 * present (each process's `dev` script, else its `script`), otherwise from the
+	 * present (a local command, `dev` script, or release script), otherwise from the
 	 * conventional db3 scripts (`api`, `dev`, `web`, `queue`, `worker`, `scheduler`).
 	 *
-	 * @param folder - Path to a folder containing package.json; `~` is expanded.
+	 * @param folder - Path to an app with a profile or npm scripts; `~` is expanded.
 	 * @param name - Optional display name; defaults to the folder name.
 	 * @returns The new or existing project for that folder.
 	 */
@@ -104,17 +104,17 @@ export class ProjectStore {
 		} catch {
 			throw new DockRequestError(`"${folder}" is not a folder.`);
 		}
-		let info;
-		try {
-			info = await readPackageScripts(path);
-		} catch {
-			throw new DockRequestError(`No readable package.json in "${folder}".`);
-		}
 		let profile;
 		try {
 			profile = await readAppProfile(path);
 		} catch (error) {
 			throw new DockRequestError(error instanceof AppProfileError ? error.message : `Could not read ${APP_PROFILE_FILE} in "${folder}".`);
+		}
+		let info;
+		try {
+			info = await readPackageScripts(path, profile?.processes.every(process => Boolean(process.command)));
+		} catch {
+			throw new DockRequestError(`No readable package.json in "${folder}".`);
 		}
 		const projectName = name?.trim() || basename(path);
 		const project: ProjectDefinition = { id: uniqueId(projectName), name: projectName, path, processes: [] };
@@ -122,9 +122,14 @@ export class ProjectStore {
 			const missing = missingProfileScripts(profile, info.scripts.map(script => script.name));
 			if (missing.length) throw new DockRequestError(`${APP_PROFILE_FILE}: ${missing.join('; ')}, which package.json does not define.`);
 			for (const process of profile.processes) {
-				const script = process.dev ?? process.script;
+				const id = uniqueId(`${projectName}-${process.name}`);
+				if (process.command) {
+					project.processes.push({ id, name: process.name, script: '', args: [], kind: process.kind, saved: true, command: process.command, projectEnvironment: true });
+					continue;
+				}
+				const script = process.dev ?? process.script!;
 				const body = info.scripts.find(item => item.name === script)?.body ?? '';
-				project.processes.push({ id: uniqueId(`${projectName}-${process.name}`), name: process.name, script, args: process.kind === 'queue' || process.kind === 'scheduler' ? consoleArgs(body, process.args) : process.args, kind: process.kind, saved: true });
+				project.processes.push({ id, name: process.name, script, args: process.kind === 'queue' || process.kind === 'scheduler' ? consoleArgs(body, process.args) : process.args, kind: process.kind, saved: true });
 			}
 			this.projects.push(project);
 			await this.save();

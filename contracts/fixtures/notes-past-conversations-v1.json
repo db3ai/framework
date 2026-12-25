@@ -1,0 +1,42 @@
+{
+	"version": 1,
+	"note": {
+		"title": "Campaign checklist",
+		"body": "Invite the partners to the planning session and confirm a delivery date."
+	},
+	"outside": {
+		"title": "Separate workspace item",
+		"body": "An unrelated draft stays with this note."
+	},
+	"first": "Plan the campaign handoff",
+	"continuation": "Add the owner of the delivery date",
+	"firstReply": "Confirm the owner and send the date.",
+	"manualTitle": "My planning note",
+	"firstSummary": {
+		"title": "Campaign handoff",
+		"summary": "The handoff needs an owner and a date.",
+		"icon": "👩🏽‍💻 planning"
+	},
+	"revisedSummary": {
+		"title": "The model proposed another title",
+		"summary": "The delivery manager owns the handoff.",
+		"icon": "👩🏽‍💻 follow up"
+	},
+	"outsidePrompt": "What stays in the other note?",
+	"outsideSummary": {
+		"title": "Unrelated draft",
+		"summary": "The other note keeps its own draft.",
+		"icon": "🗂️ draft"
+	},
+	"historyPrompt": "Use the earlier conversation about the handoff",
+	"historyReply": "The delivery manager owns the handoff.",
+	"historySummary": {
+		"title": "Handoff lookup",
+		"summary": "The earlier handoff was read successfully.",
+		"icon": "🧭 thread"
+	},
+	"failedPrompt": "A summary failure must leave the answer saved",
+	"failedReply": "This answer is still available.",
+	"continuationReply": "The delivery manager owns the date.",
+	"outsideReply": "The draft stays in its separate note."
+}

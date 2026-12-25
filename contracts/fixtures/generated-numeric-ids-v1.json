@@ -1,0 +1,13 @@
+{
+	"version": 1,
+	"first": { "id": 1, "label": "review-created", "updated": "review-updated" },
+	"imported": { "id": 401, "label": "imported-review" },
+	"entryId": "01ARZ3NDEKTSV4RRFFQ69G5FC1",
+	"zeroLabel": "zero-request",
+	"legacyLabel": "legacy-zero",
+	"retryLabel": "retry-after-duplicate",
+	"rollbackLabel": "rolled-back-review",
+	"parallelLabels": ["parallel-review-a", "parallel-review-b", "parallel-review-c", "parallel-review-d"],
+	"nativeWideId": "9223372036854775915",
+	"typeScriptUnsafeId": "9007199254740994"
+}

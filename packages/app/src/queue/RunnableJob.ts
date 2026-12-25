@@ -205,7 +205,11 @@ export class RunnableJob extends ActiveRecord.define({
 			if (!raw) throw new Error('Run no longer exists.');
 			const current = RunnableJob.fromDb(raw);
 			if (current.deliveryKey !== this.deliveryKey) throw new Error('Run delivery was replaced.');
-			if (!['waiting', 'running'].includes(current.status ?? '')) return false;
+			if (!['waiting', 'running'].includes(current.status ?? '')) {
+				this.status = current.status;
+				this.attemptCount = current.attemptCount;
+				return false;
+			}
 			if (current.status === 'running') await JobRunAttempt.where({ runId: this.id, status: 'running' }).patch({ status: 'interrupted', completedAt: new Date(), error: 'Worker reservation expired before completion.' });
 			const now = new Date();
 			const values = { status: 'running' as const, leaseToken: token, attemptCount: (current.attemptCount ?? 0) + 1, startedAt: current.startedAt ?? now, heartbeatAt: now, completedAt: null, error: null };

@@ -58,7 +58,7 @@ export interface PasswordFieldConfig extends FieldConfig {
  * - `user.toJSON()` omits the password.
  * - `user.save()` hashes pending plaintext and writes the hash to the database.
  *
- * The field clears plaintext after successful database conversion.
+ * The field clears plaintext after an acknowledged write or a cancelled change.
  */
 export class PasswordField extends FieldType<
 	null,
@@ -98,14 +98,14 @@ export class PasswordField extends FieldType<
 		ctx?: FieldContext,
 	): void {
 		return this.withContext(ctx, () => {
+			state.preparedHash = null;
 			if (input === null || input === undefined || input === '') {
 				state.pendingPlainText = null;
-				state.dirty = true;
+				state.dirty = !state.hash && Boolean(this.config.required);
 				return;
 			}
 
 			state.pendingPlainText = String(input);
-			state.preparedHash = null;
 			state.dirty = true;
 		});
 	}
@@ -214,14 +214,14 @@ export class PasswordField extends FieldType<
 			}
 
 			if (state.pendingPlainText) {
-				state.preparedHash = await defaultPasswordHash.hash(state.pendingPlainText);
+				state.preparedHash ??= await defaultPasswordHash.hash(state.pendingPlainText);
 
 				return {
 					[this.column]: state.preparedHash,
 				};
 			}
 
-			if (state.hash) {
+			if (args.options.isInsert && state.hash) {
 				return {
 					[this.column]: state.hash,
 				};
@@ -277,14 +277,19 @@ export class PasswordField extends FieldType<
 	override getDbSchema(ctx?: FieldContext): DbSchemaPart {
 		return this.withContext(ctx, () => {
 			const types = this.schemaDialect().columnTypes;
+			const length = this.config.length ?? 255;
+			const minimum = this.config.minLength ?? 12;
+			if (this.config.primary || this.config.generated || this.config.default !== undefined ||
+				!Number.isSafeInteger(length) || length < 1 || !Number.isSafeInteger(minimum) || minimum < 0) {
+				throw new Error('Password fields require valid lengths and cannot be primary, generated, or defaulted.');
+			}
 
 			return this.completeDbSchema({
 				columns: [
 					{
 						name: this.column,
-						type: types.varchar(this.config.length ?? 255),
+						type: types.varchar(length),
 						nullable: !this.config.required,
-						default: this.getDbDefaultValue(),
 					},
 				],
 				indexes: fieldSchemaIndexes(this.column, this.config),

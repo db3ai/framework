@@ -5,6 +5,7 @@ import { FLOW_EXIT, isFlowGraphDefinition, type FlowGraphDefinition, type FlowVa
 import { FLOW_RUN_BLOCK_TYPE, FLOW_START_BLOCK_TYPE } from '../blocks/flowCall';
 import { isFlowExit } from '../defineBlock';
 import { flowErrorSnapshot } from '../errors';
+import { FlowRunInputError } from '../FlowDefinitionError';
 import { FlowStepJob } from '../FlowStepJob';
 import { validateFlowValues } from '../flowValueValidator';
 import { FlowRun, FlowRunEvent, FlowStepRun } from '../models';
@@ -13,6 +14,9 @@ import { resolveReferences, type FlowReferenceScope } from './references';
 
 /** Step states that still have work ahead of them. */
 const OPEN_STEP_STATES = new Set<string>([FLOW_STEP_STATUS.pending, FLOW_STEP_STATUS.queued, FLOW_STEP_STATUS.running, FLOW_STEP_STATUS.waiting]);
+
+/** Queue ownership check bound to the job that can change the current step. */
+type AssertOwnership = (() => Promise<void>) | undefined;
 
 /**
  * What the version 2 runtime needs from the Flows service.
@@ -63,8 +67,13 @@ export class FlowGraphRuntime {
 	async start(stored: StoredFlowDefinition, input: FlowValues, origin: FlowGraphRunOrigin = {}): Promise<FlowRun> {
 		const definition = stored.definition as FlowGraphDefinition;
 		const graph = this.options.compiler.compile(definition);
-		const normalized = validateFlowValues(input, definition.inputs, 'input');
-		this.#assertSize(normalized, 'Flow input');
+		let normalized: FlowValues;
+		try {
+			normalized = validateFlowValues(input, definition.inputs, 'input');
+			this.#assertSize(normalized, 'Flow input');
+		} catch (error) {
+			throw new FlowRunInputError(error);
+		}
 
 		const db = FlowRun.getDb();
 		// Transaction invariant: a run is never visible without all of its step rows and first queued steps.
@@ -109,6 +118,12 @@ export class FlowGraphRuntime {
 
 			await this.#event(run, null, FLOW_RUN_EVENT_TYPE.runCreated, `Run created for ${definition.title ?? definition.name}.`, { flowId: definition.id, definitionRevision: stored.revision });
 			if (origin.replayOf?.id) await this.#event(run, null, FLOW_RUN_EVENT_TYPE.runReplayed, `Replaying run ${origin.replayOf.id}.`, { replayOfRunId: origin.replayOf.id });
+			if (origin.parent) {
+				const caller = await FlowStepRun.where({ run: origin.parent.run, blockId: origin.parent.step }).firstOrFail();
+				caller.set('nestedRun', run);
+				await caller.save();
+				await this.#event(origin.parent.run, caller, FLOW_RUN_EVENT_TYPE.nestedStarted, `${caller.blockName} started ${definition.name}.`, { childRunId: run.id! });
+			}
 			await this.#advance(run, graph);
 			return run.id!;
 		}));
@@ -122,9 +137,14 @@ export class FlowGraphRuntime {
 	 * @param run - The run.
 	 * @param name - Step name.
 	 * @param job - Claimed queue job.
+	 * @param assertOwnership - Checks the current lease inside a graph transaction.
 	 */
-	async processStep(run: FlowRun, name: string, job: QueueJob): Promise<void> {
-		if (run.status === FLOW_RUN_STATUS.failed || run.status === FLOW_RUN_STATUS.completed) return;
+	async processStep(run: FlowRun, name: string, job: QueueJob, assertOwnership?: AssertOwnership): Promise<void> {
+		if (isTerminalRun(run)) {
+			await assertOwnership?.();
+			await this.#childFinished(run);
+			return;
+		}
 
 		const graph = this.options.compiler.compile(run.definitionSnapshot as FlowGraphDefinition);
 		const compiled = graph.byName.get(name);
@@ -132,54 +152,40 @@ export class FlowGraphRuntime {
 
 		const step = await FlowStepRun.where({ run, blockId: name }).firstOrFail();
 		if (!OPEN_STEP_STATES.has(String(step.status))) {
-			await this.#locked(run, graph);
+			await this.#locked(run, graph, assertOwnership);
 			return;
 		}
 
 		try {
-			await this.#execute(run, step, compiled, graph, job);
+			await this.#execute(run, step, compiled, graph, job, assertOwnership);
 		} catch (error) {
-			const routed = await this.#recordFailure(run, step, compiled, job, error);
+			const routed = await this.#recordFailure(run, compiled, graph, job, error, assertOwnership);
 			if (!routed) throw error;
 		}
-
-		await this.#locked(run, graph);
 	}
 
-	async #execute(run: FlowRun, step: FlowStepRun, compiled: CompiledFlowStep, graph: CompiledFlowGraph, job: QueueJob): Promise<void> {
+	/** Records the attempt, executes application work outside SQL locks, then commits its outcome. */
+	async #execute(run: FlowRun, step: FlowStepRun, compiled: CompiledFlowStep, graph: CompiledFlowGraph, job: QueueJob, assertOwnership: AssertOwnership): Promise<void> {
 		const scope = await this.#scope(run, graph);
 		const settings = compiled.step.config ?? {};
 		const resolved = resolveReferences(settings, scope) as FlowValues;
-		const recorded = resolveReferences(settings, scope, { redact: true }) as FlowValues;
+		const recorded = resolveReferences(settings, { ...scope, env: {} }, { redact: true }) as FlowValues;
 		const block = compiled.block;
 		const input = validateFlowValues(pick(resolved, block.inputs), block.inputs, `steps.${compiled.name}.input`);
 		const config = validateFlowValues(pick(resolved, block.config ?? {}), block.config ?? {}, `steps.${compiled.name}.config`);
-		const now = new Date();
-
 		this.#assertSize(recorded, `Step ${compiled.name} input`);
 
-		if (run.status === FLOW_RUN_STATUS.queued) {
-			run.status = FLOW_RUN_STATUS.running;
-			run.startedAt = now;
-			await run.save();
-			await this.#event(run, null, FLOW_RUN_EVENT_TYPE.runStarted, `Run started with ${step.blockName}.`);
-		}
-
-		step.status = FLOW_STEP_STATUS.running;
-		step.attempt = job.attempts;
-		step.queueJobId = String(job.id);
-		step.input = recorded;
-		step.error = null;
-		step.startedAt = now;
-		step.completedAt = null;
-		await step.save();
-		await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepStarted, `${step.blockName} started.`, { attempt: job.attempts });
-
 		if (compiled.step.type === FLOW_RUN_BLOCK_TYPE || compiled.step.type === FLOW_START_BLOCK_TYPE) {
-			await this.#callFlow(run, step, compiled, resolved);
+			await this.#callFlow(run, step, compiled, graph, job, resolved, recorded, assertOwnership);
 			return;
 		}
 		if (!block.run) throw new Error(`Block "${block.type}" cannot run in a version 2 flow yet.`);
+		const started = await this.#stepTransaction(run, compiled.name, job, assertOwnership, async (current, row) => {
+			if (!canStartStep(row)) return false;
+			await this.#markStarted(current, row, job, recorded);
+			return true;
+		});
+		if (!started) return;
 
 		const result = await block.run(input, {
 			flowId: run.flowId!,
@@ -189,7 +195,11 @@ export class FlowGraphRuntime {
 			config,
 			log: async (level, message, data) => {
 				if (data !== undefined) this.#assertSize(data, 'Flow log data');
-				await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepLog, message, data, level);
+				await this.#stepTransaction(run, compiled.name, job, assertOwnership, async (current, row) => {
+					if (row.status === FLOW_STEP_STATUS.running && row.attempt === job.attempts) {
+						await this.#event(current, row, FLOW_RUN_EVENT_TYPE.stepLog, message, data, level);
+					}
+				});
 			},
 		});
 
@@ -206,12 +216,51 @@ export class FlowGraphRuntime {
 		const output = validateFlowValues(values, compiled.outputs, `steps.${compiled.name}.output`);
 		this.#assertSize(output, `Step ${compiled.name} output`);
 
-		step.status = FLOW_STEP_STATUS.completed;
-		step.exit = exit;
-		step.output = output;
-		step.completedAt = new Date();
+		await this.#stepTransaction(run, compiled.name, job, assertOwnership, async (current, row) => {
+			if (row.status !== FLOW_STEP_STATUS.running || row.attempt !== job.attempts) return;
+			row.status = FLOW_STEP_STATUS.completed;
+			row.exit = exit;
+			row.output = output;
+			row.completedAt = new Date();
+			await row.save();
+			await this.#event(current, row, FLOW_RUN_EVENT_TYPE.stepCompleted, exit ? `${row.blockName} completed: ${exit}.` : `${row.blockName} completed.`, exit ? { exit } : undefined);
+			await this.#advance(current, graph);
+		});
+	}
+
+	/** Applies a step transition while its queue reservation and parent run are locked. */
+	async #stepTransaction<T>(run: FlowRun, name: string, job: QueueJob, assertOwnership: AssertOwnership, apply: (current: FlowRun, step: FlowStepRun) => Promise<T>): Promise<T | undefined> {
+		// A replacement worker must not accept a second child or overwrite this attempt's result.
+		return await FlowRun.getDb().transaction(async transaction => ActiveRecord.withDb(transaction, async () => {
+			await assertOwnership?.();
+			const current = await FlowRun.where('id', run.id).forUpdate().firstOrFail();
+			if (isTerminalRun(current)) return undefined;
+			const step = await FlowStepRun.where({ run: current, blockId: name }).firstOrFail();
+			if ((step.queueJobId && step.queueJobId !== String(job.id)) || (step.attempt ?? 0) > job.attempts) return undefined;
+			const result = await apply(current, step);
+			await assertOwnership?.();
+			return result;
+		}));
+	}
+
+	/** Persists the active attempt and startup events in the caller's step transaction. */
+	async #markStarted(run: FlowRun, step: FlowStepRun, job: QueueJob, input: FlowValues): Promise<void> {
+		const now = new Date();
+		if (run.status === FLOW_RUN_STATUS.queued) {
+			run.status = FLOW_RUN_STATUS.running;
+			run.startedAt = now;
+			await run.save();
+			await this.#event(run, null, FLOW_RUN_EVENT_TYPE.runStarted, `Run started with ${step.blockName}.`);
+		}
+		step.status = FLOW_STEP_STATUS.running;
+		step.attempt = job.attempts;
+		step.queueJobId = String(job.id);
+		step.input = input;
+		step.error = null;
+		step.startedAt = now;
+		step.completedAt = null;
 		await step.save();
-		await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepCompleted, exit ? `${step.blockName} completed: ${exit}.` : `${step.blockName} completed.`, exit ? { exit } : undefined);
+		await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepStarted, `${step.blockName} started.`, { attempt: job.attempts });
 	}
 
 	/**
@@ -220,42 +269,50 @@ export class FlowGraphRuntime {
 	 *
 	 * @returns True when the failure was routed to the step's error exit.
 	 */
-	async #recordFailure(run: FlowRun, step: FlowStepRun, compiled: CompiledFlowStep, job: QueueJob, error: unknown): Promise<boolean> {
+	async #recordFailure(run: FlowRun, compiled: CompiledFlowStep, graph: CompiledFlowGraph, job: QueueJob, error: unknown, assertOwnership: AssertOwnership): Promise<boolean> {
 		const snapshot = flowErrorSnapshot(error);
 		const last = job.attempts >= job.payload.maxTries;
 		const routed = last && compiled.outgoing.some(edge => edge.exit === FLOW_ERROR_EXIT);
-
-		step.attempt = job.attempts;
-		step.error = snapshot;
-		step.status = last ? FLOW_STEP_STATUS.failed : FLOW_STEP_STATUS.queued;
-		step.exit = routed ? FLOW_ERROR_EXIT : null;
-		step.output = routed ? { error: { name: snapshot.name, message: snapshot.message } } : null;
-		step.completedAt = last ? new Date() : null;
-		await step.save();
-
 		const data = { name: snapshot.name, message: snapshot.message, stack: snapshot.stack ?? null };
-		if (!last) {
-			await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepRetrying, `${step.blockName} will retry.`, { attempt: job.attempts, error: data });
+		const handled = await this.#stepTransaction(run, compiled.name, job, assertOwnership, async (current, step) => {
+			if (!canStartStep(step) && step.status !== FLOW_STEP_STATUS.waiting) return true;
+			if (step.status === FLOW_STEP_STATUS.waiting && await this.#waitingChild(current, step)) return true;
+
+			step.attempt = job.attempts;
+			step.error = snapshot;
+			step.status = last ? FLOW_STEP_STATUS.failed : FLOW_STEP_STATUS.queued;
+			step.exit = routed ? FLOW_ERROR_EXIT : null;
+			step.output = routed ? { error: { name: snapshot.name, message: snapshot.message } } : null;
+			step.completedAt = last ? new Date() : null;
+			await step.save();
+
+			if (!last) {
+				await this.#event(current, step, FLOW_RUN_EVENT_TYPE.stepRetrying, `${step.blockName} will retry.`, { attempt: job.attempts, error: data });
+				return false;
+			}
+			await this.#event(current, step, FLOW_RUN_EVENT_TYPE.stepFailed, routed ? `${step.blockName} failed; taking its error exit.` : `${step.blockName} failed.`, data);
+			if (routed) {
+				await this.#advance(current, graph);
+				return true;
+			}
+
+			current.status = FLOW_RUN_STATUS.failed;
+			current.error = snapshot;
+			current.completedAt = new Date();
+			await current.save();
+			await this.#event(current, null, FLOW_RUN_EVENT_TYPE.runFailed, 'Run failed.', data);
+			await this.#childFinished(current);
 			return false;
-		}
-
-		await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepFailed, routed ? `${step.blockName} failed; taking its error exit.` : `${step.blockName} failed.`, data);
-		if (routed) return true;
-
-		run.status = FLOW_RUN_STATUS.failed;
-		run.error = snapshot;
-		run.completedAt = new Date();
-		await run.save();
-		await this.#event(run, null, FLOW_RUN_EVENT_TYPE.runFailed, 'Run failed.', data);
-		await this.#childFinished(run);
-		return false;
+		});
+		return handled ?? true;
 	}
 
 	/** Moves the run on while holding its row lock, so two steps finishing together never queue a step twice. */
-	async #locked(run: FlowRun, graph: CompiledFlowGraph): Promise<void> {
+	async #locked(run: FlowRun, graph: CompiledFlowGraph, assertOwnership: AssertOwnership): Promise<void> {
 		const db = FlowRun.getDb();
 		// Transaction invariant: two steps finishing at once must not both see a joining step as ready and queue it twice.
 		await db.transaction(async transaction => ActiveRecord.withDb(transaction, async () => {
+			await assertOwnership?.();
 			const current = await FlowRun.where('id', run.id).forUpdate().firstOrFail();
 			await this.#advance(current, graph);
 		}));
@@ -329,72 +386,92 @@ export class FlowGraphRuntime {
 	 * as its inputs. `flow.start` completes at once with the new run id; `flow.run` waits, and
 	 * the other run finishing completes or fails this step.
 	 */
-	async #callFlow(run: FlowRun, step: FlowStepRun, compiled: CompiledFlowStep, input: FlowValues): Promise<void> {
+	async #callFlow(run: FlowRun, step: FlowStepRun, compiled: CompiledFlowStep, graph: CompiledFlowGraph, job: QueueJob, input: FlowValues, recorded: FlowValues, assertOwnership: AssertOwnership): Promise<void> {
 		const name = compiled.step.flow!;
-		const stored = await this.options.resolveFlow(name);
-		if (compiled.step.type === FLOW_START_BLOCK_TYPE) {
-			const child = await this.start(stored, input);
-			step.status = FLOW_STEP_STATUS.completed;
-			step.output = { runId: child.id! };
-			step.completedAt = new Date();
-			await step.save();
-			await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepCompleted, `${step.blockName} started ${name}.`, { childRunId: child.id! });
-			return;
+		const detached = compiled.step.type === FLOW_START_BLOCK_TYPE;
+		const stored = await this.#waitingChild(run, step) ? null : await this.options.resolveFlow(name);
+		if (!detached && stored) {
+			let depth = 0;
+			for (let parent: FlowRun | null = run; parent?.parentRun; parent = await parent.parentRun.load()) depth++;
+			if (depth + 1 >= MAX_FLOW_DEPTH) throw new Error(`Flows may wait on other flows at most ${MAX_FLOW_DEPTH} deep.`);
 		}
 
-		let depth = 0;
-		for (let parent: FlowRun | null = run; parent?.parentRun; parent = await parent.parentRun.load()) depth++;
-		if (depth + 1 >= MAX_FLOW_DEPTH) throw new Error(`Flows may wait on other flows at most ${MAX_FLOW_DEPTH} deep.`);
+		await this.#stepTransaction(run, compiled.name, job, assertOwnership, async (current, row) => {
+			if (!canStartStep(row) && row.status !== FLOW_STEP_STATUS.waiting) return;
+			const existing = await this.#waitingChild(current, row);
+			if (existing) {
+				if (isTerminalRun(existing)) await this.#childFinished(existing);
+				else if (!row.nestedRun) { row.set('nestedRun', existing); await row.save(); }
+				return;
+			}
+			if (!stored) throw new Error('The admitted child disappeared before the flow call could resume.');
+			await this.#markStarted(current, row, job, recorded);
+			if (!detached) {
+				row.status = FLOW_STEP_STATUS.waiting;
+				await row.save();
+				await this.#event(current, row, FLOW_RUN_EVENT_TYPE.stepWaiting, `${row.blockName} is waiting for ${name}.`);
+				await this.start(stored, input, { parent: { run: current, step: compiled.name } });
+				return;
+			}
+			const child = await this.start(stored, input);
+			row.status = FLOW_STEP_STATUS.completed;
+			row.output = { runId: child.id! };
+			row.completedAt = new Date();
+			await row.save();
+			await this.#event(current, row, FLOW_RUN_EVENT_TYPE.stepCompleted, `${row.blockName} started ${name}.`, { childRunId: child.id! });
+			await this.#advance(current, graph);
+		});
+	}
 
-		step.status = FLOW_STEP_STATUS.waiting;
-		await step.save();
-		await this.#event(run, step, FLOW_RUN_EVENT_TYPE.stepWaiting, `${step.blockName} is waiting for ${name}.`);
-		const child = await this.start(stored, input, { parent: { run, step: compiled.name } });
-		// The child may already have finished (no queued steps); only link it if this step still waits.
-		const current = await FlowStepRun.findOrFail(step.id!);
-		current.set('nestedRun', child);
-		await current.save();
-		await this.#event(run, current, FLOW_RUN_EVENT_TYPE.nestedStarted, `${step.blockName} started ${name}.`, { childRunId: child.id! });
+	/** Finds an accepted awaited child, including legacy runs saved before the step link. */
+	async #waitingChild(parent: FlowRun, step: FlowStepRun): Promise<FlowRun | null> {
+		if (step.status !== FLOW_STEP_STATUS.waiting) return null;
+		if (step.nestedRun) return await step.nestedRun.load();
+		return await FlowRun.where({ parentRun: parent, parentBlockId: step.blockId }).orderBy('createdAt').orderBy('id').first();
 	}
 
 	/** When a run that a `flow.run` step waits for ends, finishes that step and moves the parent on. */
 	async #childFinished(child: FlowRun): Promise<void> {
 		if (!child.parentRun || !child.parentBlockId) return;
-		const parent = await child.parentRun.load();
-		if (!parent || !isFlowGraphDefinition(parent.definitionSnapshot)) return;
-		const graph = this.options.compiler.compile(parent.definitionSnapshot);
-		const compiled = graph.byName.get(child.parentBlockId);
-		const step = await FlowStepRun.where({ run: parent, blockId: child.parentBlockId }).first();
-		if (!compiled || !step || step.status !== FLOW_STEP_STATUS.waiting) return;
+		// A child can finish from a current delivery or a retained receipt. Lock the parent
+		// before changing its waiting step so those paths cannot each queue the same work.
+		await FlowRun.getDb().transaction(async transaction => ActiveRecord.withDb(transaction, async () => {
+			const parent = await FlowRun.where('id', child.parentRun!.id).forUpdate().first();
+			if (!parent || isTerminalRun(parent) || !isFlowGraphDefinition(parent.definitionSnapshot)) return;
+			const graph = this.options.compiler.compile(parent.definitionSnapshot);
+			const compiled = graph.byName.get(child.parentBlockId!);
+			const step = await FlowStepRun.where({ run: parent, blockId: child.parentBlockId }).first();
+			if (!compiled || !step || step.status !== FLOW_STEP_STATUS.waiting || (step.nestedRun && step.nestedRun.id !== child.id)) return;
 
-		step.set('nestedRun', child);
-		if (child.status === FLOW_RUN_STATUS.completed) {
-			step.status = FLOW_STEP_STATUS.completed;
-			step.output = child.output ?? {};
-			step.completedAt = new Date();
-			await step.save();
-			await this.#event(parent, step, FLOW_RUN_EVENT_TYPE.nestedCompleted, `${step.blockName} finished.`, { childRunId: child.id! });
-		} else {
-			const error = child.error ?? { name: 'Error', message: 'The flow it ran failed.' };
-			const routed = compiled.outgoing.some(edge => edge.exit === FLOW_ERROR_EXIT);
-			step.status = FLOW_STEP_STATUS.failed;
-			step.error = error;
-			step.exit = routed ? FLOW_ERROR_EXIT : null;
-			step.output = routed ? { error: { name: error.name, message: error.message } } : null;
-			step.completedAt = new Date();
-			await step.save();
-			await this.#event(parent, step, FLOW_RUN_EVENT_TYPE.nestedFailed, `${step.blockName} failed: ${error.message}`, { childRunId: child.id! });
-			if (!routed) {
-				parent.status = FLOW_RUN_STATUS.failed;
-				parent.error = error;
-				parent.completedAt = new Date();
-				await parent.save();
-				await this.#event(parent, null, FLOW_RUN_EVENT_TYPE.runFailed, 'Run failed.', { name: error.name, message: error.message });
-				await this.#childFinished(parent);
-				return;
+			step.set('nestedRun', child);
+			if (child.status === FLOW_RUN_STATUS.completed) {
+				step.status = FLOW_STEP_STATUS.completed;
+				step.output = child.output ?? {};
+				step.completedAt = new Date();
+				await step.save();
+				await this.#event(parent, step, FLOW_RUN_EVENT_TYPE.nestedCompleted, `${step.blockName} finished.`, { childRunId: child.id! });
+			} else {
+				const error = child.error ?? { name: 'Error', message: 'The flow it ran failed.' };
+				const routed = compiled.outgoing.some(edge => edge.exit === FLOW_ERROR_EXIT);
+				step.status = FLOW_STEP_STATUS.failed;
+				step.error = error;
+				step.exit = routed ? FLOW_ERROR_EXIT : null;
+				step.output = routed ? { error: { name: error.name, message: error.message } } : null;
+				step.completedAt = new Date();
+				await step.save();
+				await this.#event(parent, step, FLOW_RUN_EVENT_TYPE.nestedFailed, `${step.blockName} failed: ${error.message}`, { childRunId: child.id! });
+				if (!routed) {
+					parent.status = FLOW_RUN_STATUS.failed;
+					parent.error = error;
+					parent.completedAt = new Date();
+					await parent.save();
+					await this.#event(parent, null, FLOW_RUN_EVENT_TYPE.runFailed, 'Run failed.', { name: error.name, message: error.message });
+					await this.#childFinished(parent);
+					return;
+				}
 			}
-		}
-		await this.#locked(parent, graph);
+			await this.#advance(parent, graph);
+		}));
 	}
 
 	/** Run input, outputs of steps that finished (null for skipped ones) and settings. */
@@ -431,6 +508,16 @@ export class FlowGraphRuntime {
 		const size = Buffer.byteLength(JSON.stringify(value), 'utf8');
 		if (size > this.options.maxPayloadBytes) throw new Error(`${label} exceeds the ${this.options.maxPayloadBytes} byte flow capture limit.`);
 	}
+}
+
+/** Identifies a run that can only reconcile already committed work. */
+function isTerminalRun(run: FlowRun): boolean {
+	return run.status === FLOW_RUN_STATUS.completed || run.status === FLOW_RUN_STATUS.failed;
+}
+
+/** Identifies a queued step or one whose interrupted attempt can be replaced. */
+function canStartStep(step: FlowStepRun): boolean {
+	return step.status === FLOW_STEP_STATUS.queued || step.status === FLOW_STEP_STATUS.running;
 }
 
 /**

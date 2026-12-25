@@ -1,0 +1,10 @@
+{
+	"version": 1,
+	"note": { "title": "Saved before dispatch", "body": "Earlier note source for the constructor fixture." },
+	"edited": { "title": "Edited before execution", "body": "Current note source for the constructor fixture." },
+	"prompt": "Summarise the saved note.",
+	"guidance": "Include the current title.",
+	"answer": "The worker used the current saved title.",
+	"format": "platform.serialized-object",
+	"agent": "NoteAssistant"
+}

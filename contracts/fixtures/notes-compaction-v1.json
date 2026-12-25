@@ -1,0 +1,20 @@
+{
+	"model": "test-model",
+	"threshold": 12000,
+	"windowTokens": 192000,
+	"note": { "title": "Handover notes", "body": "Each handover needs a named reviewer." },
+	"first": { "message": "Read the handover rule before you answer.", "reply": "The handover requires a named reviewer." },
+	"later": { "message": "Give the reviewer a reminder.", "reply": "Please confirm who will review the handover." },
+	"rotated": { "message": "What did we decide on the first turn?", "reply": "We agreed every handover needs a named reviewer." },
+	"checkpoint": { "type": "compaction", "id": "cmp_notes_v1", "encrypted_content": "synthetic-opaque-notes-context-v1" },
+	"reasoning": { "type": "reasoning", "id": "rs_notes_v1", "summary": [], "encrypted_content": "synthetic-opaque-notes-reasoning-v1" },
+	"tool": { "type": "function_call", "id": "fc_notes_context", "call_id": "call_notes_context", "name": "read_saved_note", "arguments": "{}" },
+	"usage": { "input_tokens": 18, "output_tokens": 5, "total_tokens": 23 },
+	"context": {
+		"compacting": { "model": "test-model", "windowTokens": 192000, "inputTokens": null, "status": "compacting", "compactions": 0 },
+		"compacted": { "model": "test-model", "windowTokens": 192000, "inputTokens": null, "status": "compacted", "compactions": 1 },
+		"first": { "model": "test-model", "windowTokens": 192000, "inputTokens": 11, "status": "measured", "compactions": 1 },
+		"later": { "model": "test-model", "windowTokens": 192000, "inputTokens": 0, "status": "measured", "compactions": 1 },
+		"rotated": { "model": "test-model", "windowTokens": null, "inputTokens": null, "status": "measured", "compactions": 1 }
+	}
+}

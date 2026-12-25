@@ -1,0 +1,31 @@
+{
+	"model": "test-model",
+	"note": { "title": "Release checks", "body": "Check the provider's shared capacity before sending the next turn." },
+	"first": { "message": "Record the first provider observation.", "reply": "The first observation has been recorded." },
+	"second": { "message": "Continue when the provider resets.", "reply": "The provider window has reopened." },
+	"headers": {
+		"x-ratelimit-limit-requests": "12",
+		"x-ratelimit-remaining-requests": "0",
+		"x-ratelimit-reset-requests": "3s",
+		"x-ratelimit-limit-tokens": "40000",
+		"x-ratelimit-remaining-tokens": "0",
+		"x-ratelimit-reset-tokens": "5s",
+		"x-ratelimit-limit-project-tokens": "80000",
+		"x-ratelimit-remaining-project-tokens": "0",
+		"x-ratelimit-reset-project-tokens": "9s500ms"
+	},
+	"resetAfterDimensionMs": [3000, 5000, 9500],
+	"ignoredHeaders": { "x-ratelimit-unrecognized": "outside-allowlist", "set-cookie": "fixture=private" },
+	"image": {
+		"model": "gpt-image-2",
+		"requests": 5,
+		"tokens": 100000,
+		"headers": {
+			"x-ratelimit-limit-tokens": "120000",
+			"x-ratelimit-remaining-tokens": "119990",
+			"x-ratelimit-reset-tokens": "1m"
+		},
+		"resetAfterDimensionMs": [null, 60000, null]
+	},
+	"usage": { "input_tokens": 12, "output_tokens": 6, "total_tokens": 18 }
+}

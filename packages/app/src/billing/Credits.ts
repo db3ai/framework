@@ -11,9 +11,11 @@ export interface CreditsHost {
 	account(ownerId: string): Promise<BillingAccount>;
 	suspended(account: BillingAccount): boolean;
 	/** Charges a pack to the saved card; its credits arrive through `grantPaidPack`. */
-	buyPack(account: BillingAccount, input: { wallet: string | null; bucket: string; pack: string; ipAddress?: string }): Promise<{ status: 'paid' | 'pending' | 'failed'; payUrl?: string }>;
+	buyPack(account: BillingAccount, input: { wallet: string | null; bucket: string; pack: string; key?: string; ipAddress?: string }): Promise<{ status: 'paid' | 'pending' | 'failed'; payUrl?: string }>;
 	/** True when a pack charge for this wallet's bucket is still waiting on the provider. */
 	packPending(account: BillingAccount, wallet: string | null, bucket: string): Promise<boolean>;
+	/** Claims or resumes a refill after rechecking the current wallet in the billing account transaction. */
+	automaticTopUp?(account: BillingAccount, wallet: CreditWalletRef, trigger: string): Promise<boolean>;
 }
 
 interface Wallet {
@@ -49,8 +51,8 @@ export class Credits implements CreditsService {
 		this.#bucket(ref.bucket);
 		const account = await BillingAccount.where('ownerId', ref.ownerId).first();
 		if (!account || this.#host.suspended(account)) return false;
-		if (account.complimentary) return true;
-		return (await this.#locked(account, ref, wallet => this.#balance(wallet))).available > 0;
+		return this.#locked(account, ref, async wallet => !this.#host.suspended(wallet.account)
+			&& (wallet.account.complimentary || (await this.#balance(wallet)).available > 0));
 	}
 
 	async grant(input: CreditWalletRef & { credits: number; key: string; source: string; expiresAt?: Date }): Promise<void> {
@@ -98,18 +100,33 @@ export class Credits implements CreditsService {
 	}
 
 	async spend(input: CreditWalletRef & { credits: number; key: string; source: string; overdraw?: boolean }): Promise<CreditBalance> {
+		return this.#spend(input, false);
+	}
+
+	/** Checks standing in the transaction that saves a new debit, preserving an earlier receipt on replay. */
+	async spendForAdmission(input: CreditWalletRef & { credits: number; key: string; source: string }): Promise<CreditBalance> {
+		return this.#spend(input, true);
+	}
+
+	/** Allocates a once-only debit and applies account policy when it admits new work. */
+	async #spend(input: CreditWalletRef & { credits: number; key: string; source: string; overdraw?: boolean }, admission: boolean): Promise<CreditBalance> {
 		this.#bucket(input.bucket);
 		positiveWhole(input.credits, 'Credit spend');
 		const account = await this.#host.account(input.ownerId);
 		const outcome = await this.#locked(account, input, async (wallet) => {
-			await BillingCreditHold.where('key', input.key).delete();
-			if (await BillingCreditSpend.where('key', input.key).first()) return { spent: true, balance: await this.#balance(wallet) };
+			const existing = await BillingCreditSpend.where('key', input.key).first();
+			assertReceiptWallet(existing, wallet);
+			if (admission && !existing && this.#host.suspended(wallet.account)) {
+				throw new BillingCreditsExhaustedError(input.ownerId, input.bucket, (await this.#balance(wallet)).available, false, wallet.wallet);
+			}
+			await this.#clearHold(wallet, input.key);
+			if (existing) return { spent: true, balance: await this.#balance(wallet) };
 			const before = await this.#balance(wallet);
-			if (before.available < input.credits && !input.overdraw && !account.complimentary) return { spent: false, balance: before };
+			if (before.available < input.credits && (admission || !input.overdraw) && !wallet.account.complimentary) return { spent: false, balance: before };
 			await this.#addSpend(wallet, input.key, input.source, input.credits);
 			return { spent: true, balance: await this.#balance(wallet) };
 		});
-		const topUpStarted = await this.#topUpIfLow(account, input, outcome.balance);
+		const topUpStarted = await this.#topUpIfLow(account, input, outcome.balance, 'spend:' + input.key);
 		if (!outcome.spent) throw new BillingCreditsExhaustedError(input.ownerId, input.bucket, outcome.balance.available, topUpStarted, input.wallet ?? null);
 		return outcome.balance;
 	}
@@ -119,15 +136,16 @@ export class Credits implements CreditsService {
 		if (!Number.isSafeInteger(input.total) || input.total < 0) throw new Error('Credit total must be a whole number, 0 or more.');
 		const account = await this.#host.account(input.ownerId);
 		const outcome = await this.#locked(account, input, async (wallet) => {
-			await BillingCreditHold.where('key', input.key).delete();
 			const existing = await BillingCreditSpend.where('key', input.key).first();
+			assertReceiptWallet(existing, wallet);
+			await this.#clearHold(wallet, input.key);
 			const due = input.total - (existing && !existing.refundedAt ? existing.credits : 0);
 			if (existing?.refundedAt || due <= 0) return { spent: 0, balance: await this.#balance(wallet) };
 			if (existing) await this.#extendSpend(wallet, existing, due);
 			else await this.#addSpend(wallet, input.key, input.source, due);
 			return { spent: due, balance: await this.#balance(wallet) };
 		});
-		if (outcome.spent) await this.#topUpIfLow(account, input, outcome.balance);
+		if (outcome.spent) await this.#topUpIfLow(account, input, outcome.balance, `settle:${input.total}:${input.key}`);
 		return outcome;
 	}
 
@@ -137,16 +155,18 @@ export class Credits implements CreditsService {
 		const account = await this.#host.account(input.ownerId);
 		const outcome = await this.#locked(account, input, async (wallet) => {
 			const existing = await BillingCreditHold.where('key', input.key).first();
+			assertReceiptWallet(existing, wallet);
+			assertReceiptWallet(await BillingCreditSpend.where('key', input.key).first(), wallet);
 			const before = await this.#balance(wallet);
 			// A refused replacement keeps the hold the work already has.
-			const ownHold = existing && existing.accountId === account.id && existing.bucket === wallet.bucket && (existing.wallet || null) === wallet.wallet ? existing.credits : 0;
-			if (before.available + ownHold < input.credits && !account.complimentary) return { held: false, balance: before };
+			const ownHold = existing?.credits ?? 0;
+			if (before.available + ownHold < input.credits && !wallet.account.complimentary) return { held: false, balance: before };
 			if (existing) await BillingCreditHold.where('key', input.key).delete();
 			await BillingCreditHold.create({ accountId: account.id, wallet: wallet.wallet, bucket: wallet.bucket, credits: input.credits, key: input.key, until: input.until }).save();
 			return { held: true, balance: await this.#balance(wallet) };
 		});
 		if (!outcome.held) {
-			const topUpStarted = await this.#topUpIfLow(account, input, outcome.balance);
+			const topUpStarted = await this.#topUpIfLow(account, input, outcome.balance, 'hold:' + input.key);
 			throw new BillingCreditsExhaustedError(input.ownerId, input.bucket, outcome.balance.available, topUpStarted, input.wallet ?? null);
 		}
 		return outcome.balance;
@@ -194,19 +214,24 @@ export class Credits implements CreditsService {
 		return cost === 0 ? 0 : Math.max(1, Math.ceil(cost * (1 + rate.markup) / rate.minorPerCredit - 1e-9));
 	}
 
-	async buy(input: CreditWalletRef & { pack: string; ipAddress?: string }) {
-		if (!Object.hasOwn(this.#bucket(input.bucket).packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+	/** Starts a saved-card purchase or resumes the receipt for the caller's key. */
+	async buy(input: CreditWalletRef & { pack: string; key?: string; ipAddress?: string }) {
+		if (!input.key && !Object.hasOwn(this.#bucket(input.bucket).packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
 		const account = await this.#host.account(input.ownerId);
-		return this.#host.buyPack(account, { wallet: input.wallet || null, bucket: input.bucket, pack: input.pack, ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}) });
+		return this.#host.buyPack(account, { wallet: input.wallet || null, bucket: input.bucket, pack: input.pack, key: input.key, ipAddress: input.ipAddress });
 	}
 
+	/** Serializes changes to the account's wallet selections with refill admission. */
 	async setAutoTopUp(input: CreditWalletRef & { pack: string | null }): Promise<void> {
-		if (input.pack !== null && !Object.hasOwn(this.#bucket(input.bucket).packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		const bucket = this.#bucket(input.bucket);
+		if (input.pack !== null && !Object.hasOwn(bucket.packs, input.pack)) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		if (input.wallet && (!input.wallet.trim() || input.wallet.length > 191)) throw new Error('Provide a valid credit wallet.');
 		const account = await this.#host.account(input.ownerId);
-		const wallet = input.wallet || null;
-		const rest = (account.autoTopUp ?? []).filter(topUp => !(topUp.wallet === wallet && topUp.bucket === input.bucket));
-		account.autoTopUp = input.pack === null ? rest : [...rest, { wallet, bucket: input.bucket, pack: input.pack }];
-		await account.save();
+		await this.#locked(account, input, async ({ account: fresh, wallet }) => {
+			const rest = (fresh.autoTopUp ?? []).filter(topUp => !(topUp.wallet === wallet && topUp.bucket === input.bucket));
+			fresh.autoTopUp = input.pack === null ? rest : [...rest, { wallet, bucket: input.bucket, pack: input.pack }];
+			await fresh.save();
+		});
 	}
 
 	async autoTopUps(ownerId: string): Promise<CreditAutoTopUp[]> {
@@ -253,8 +278,8 @@ export class Credits implements CreditsService {
 	 */
 	async #locked<T>(account: BillingAccount, ref: CreditWalletRef, callback: (wallet: Wallet) => Promise<T>): Promise<T> {
 		return BillingAccount.getDb().transaction(transaction => ActiveRecord.withDb(transaction, async () => {
-			await BillingAccount.where('id', account.id).forUpdate().firstOrFail();
-			const wallet = { account, wallet: ref.wallet || null, bucket: ref.bucket };
+			const fresh = await BillingAccount.where('id', account.id).forUpdate().firstOrFail();
+			const wallet = { account: fresh, wallet: ref.wallet || null, bucket: ref.bucket };
 			await BillingCreditHold.where('accountId', account.id).where('until', '<=', this.#host.now()).delete();
 			await this.#topUpAllowance(wallet);
 			return callback(wallet);
@@ -285,7 +310,9 @@ export class Credits implements CreditsService {
 
 	/** Adds a grant once per key, then pays anything owed from it, oldest first. */
 	async #addGrant(wallet: Wallet, input: { credits: number; key: string; source: string; expiresAt: Date | null }): Promise<void> {
-		if (await BillingCreditGrant.where('key', input.key).first()) return;
+		const existing = await BillingCreditGrant.where('key', input.key).first();
+		assertReceiptWallet(existing, wallet);
+		if (existing) return;
 		const grant = BillingCreditGrant.create({ accountId: wallet.account.id, wallet: wallet.wallet, bucket: wallet.bucket, credits: input.credits, remaining: input.credits, expiresAt: input.expiresAt, key: input.key, source: input.source });
 		await grant.save();
 		const owing = await this.#spends(wallet).where('owed', '>', 0).whereNull('refundedAt').orderBy('createdAt').orderBy('id').all();
@@ -364,12 +391,24 @@ export class Credits implements CreditsService {
 		return inWallet(BillingCreditHold.where('accountId', wallet.account.id).where('bucket', wallet.bucket), wallet);
 	}
 
-	async #topUpIfLow(account: BillingAccount, ref: CreditWalletRef, balance: CreditBalance): Promise<boolean> {
+	/** Releases a matching reservation inside the wallet transaction that will record its spend. */
+	async #clearHold(wallet: Wallet, key: string): Promise<void> {
+		const existing = await BillingCreditHold.where('key', key).first();
+		assertReceiptWallet(existing, wallet);
+		if (existing) await this.#holds(wallet).where('key', key).delete();
+	}
+
+	/** Sends a refill attempt after the ledger commits, keeping payment failures separate from the debit. */
+	async #topUpIfLow(account: BillingAccount, ref: CreditWalletRef, balance: CreditBalance, trigger: string): Promise<boolean> {
 		const below = this.#bucket(ref.bucket).autoTopUp?.below ?? 0;
+		if (balance.available >= below) return false;
+		if (this.#host.automaticTopUp) {
+			try { return await this.#host.automaticTopUp(account, ref, trigger); } catch { return false; }
+		}
 		const wallet = ref.wallet || null;
 		const fresh = await BillingAccount.find(account.id);
 		const topUp = (fresh?.autoTopUp ?? []).find(item => item.wallet === wallet && item.bucket === ref.bucket);
-		if (!fresh || !topUp || balance.available >= below) return false;
+		if (!fresh || !topUp) return false;
 		if (await this.#host.packPending(fresh, wallet, ref.bucket)) return true;
 		try {
 			return (await this.#host.buyPack(fresh, { wallet, bucket: ref.bucket, pack: topUp.pack })).status !== 'failed';
@@ -381,6 +420,13 @@ export class Credits implements CreditsService {
 	#bucket(bucket: string) {
 		if (!Object.hasOwn(this.#host.config.credits, bucket)) throw new Error(`Credit bucket ${bucket} is not in db3/billing.json.`);
 		return this.#host.config.credits[bucket];
+	}
+}
+
+/** Prevents a retried operation key from changing the grants or reservation in a different scope. */
+function assertReceiptWallet(receipt: { accountId: string; wallet: string | null; bucket: string } | null, wallet: Wallet): void {
+	if (receipt && (receipt.accountId !== wallet.account.id || (receipt.wallet || null) !== wallet.wallet || receipt.bucket !== wallet.bucket)) {
+		throw new Error('Credit key belongs to another wallet.');
 	}
 }
 

@@ -132,8 +132,9 @@ describe('durable agent streaming', () => {
 
 	it('exposes a safe context-overflow code to ordinary viewers while keeping provider diagnostics private', async () => {
 		fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: 'Private provider details', type: 'invalid_request_error', code: 'context_length_exceeded' } }), { status: 400, headers: { 'content-type': 'application/json' } }));
-		const queued = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('Too long', { queue: 'overflow', maxTries: 1 });
-		await application.queue.workNextJob('overflow');
+		const queued = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('Too long', { queue: 'overflow', maxTries: 3 });
+		expect(await application.queue.workNextJob('overflow')).toMatchObject({ status: 'failed' });
+		expect(await application.queue.workNextJob('overflow')).toBeNull();
 		const saved = await application.ai.conversations.load(reader, { conversationId: queued.conversationId, view: 'conversation' });
 		expect(saved.run).toMatchObject({ status: 'failed', error: { code: 'context_length_exceeded', message: 'The agent could not complete this run.' } });
 		const conversation = await AiConversation.findOrFail(queued.conversationId);

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
+import { parseArgs } from 'node:util';
 import { createProject } from '../src/createProject.mjs';
+import { createNativeProject } from '../src/createNativeProject.mjs';
 import { assertLocalDockerHost } from '../src/assertLocalDockerHost.mjs';
 
 /** Runs a child command in the generated app and fails without deleting user work. */
@@ -17,7 +19,11 @@ async function run(command, args, cwd) {
 async function main() {
 	const args = process.argv.slice(2);
 	if (args.includes('--help')) {
-		console.log('Usage: npm create @db3.ai@latest my-app [-- --docker | --no-install | --no-start]\nDefault: use your local MariaDB database. --docker starts only MariaDB in Docker.\nEach app developer adds their own OPENAI_API_KEY to .env; AI is optional.');
+		console.log('Usage: npm create @db3.ai@latest my-app [-- --docker | --no-install | --no-start]\nNative preview: create-db3 my-app --edition go|rust --release LOCAL_RELEASE\nDefault: use your local MariaDB database. --docker starts only MariaDB in Docker.\nEach app developer adds their own OPENAI_API_KEY to .env; AI is optional.');
+		return;
+	}
+	if (args.some(value => value === '--edition' || value.startsWith('--edition='))) {
+		await nativeProject(args);
 		return;
 	}
 	const allowed = new Set(['--docker', '--no-install', '--no-start']);
@@ -50,6 +56,17 @@ async function main() {
 	await run(npm, ['install'], target);
 	await run(npm, ['run', 'db:migrate'], target);
 	if (!args.includes('--no-start')) await run(npm, ['run', 'dev'], target);
+}
+
+/** Creates a pinned native project from a local candidate bundle. */
+async function nativeProject(args) {
+	const { values, positionals } = parseArgs({
+		args, allowPositionals: true,
+		options: { edition: { type: 'string' }, release: { type: 'string' }, 'no-install': { type: 'boolean' } },
+	});
+	if (positionals.length !== 1 || !values.release) throw new Error('Supply one project name and its local release directory.');
+	const project = await createNativeProject(positionals[0], values.edition, values.release);
+	console.log(`Created ${project}. Follow its README to configure MariaDB and build the app.`);
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

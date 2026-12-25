@@ -1,0 +1,17 @@
+{
+	"version": 1,
+	"dialects": [
+		{"name": "mariadb", "aliases": [" MARIADB "], "maximum": 16383, "indexes": true, "similarity": true, "wire": "text"},
+		{"name": "mysql", "aliases": ["MySQL", " MYSQL2 "], "maximum": 16383, "indexes": false, "similarity": false, "wire": "bytes"},
+		{"name": "postgres", "aliases": [" pg ", "pgsql", "POSTGRES"], "maximum": 16000, "indexes": false, "similarity": true, "wire": "text"}
+	],
+	"initial": [0.25, -1, 2.5],
+	"saved": [-0.5, 0.125, 7],
+	"initialHex": "0000803e000080bf00002040",
+	"savedHex": "000000bf0000003e0000e040",
+	"ids": {
+		"typescript": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"go": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		"rust": "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	}
+}

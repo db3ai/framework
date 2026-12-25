@@ -1,18 +1,11 @@
 # @db3.ai/app/auth
 
-`@db3.ai/app/auth` provides account identities, pluggable login providers,
-bearer tokens, password reset tokens, password hashing, and request-scoped
-authenticated-user state.
+`@db3.ai/app/auth` provides account identities, pluggable sign-in, bearer
+sessions, password hashing, recovery and two-factor sign-in. Registration
+uses identity fill rules. `runWithUser` isolates authenticated callbacks.
 
-Registration uses identity fill rules and rejects verification, remembered
-sessions and 2FA state. `runWithUser` isolates concurrent async callbacks
-without app context.
-`npm test -w @db3.ai/app -- src/auth/tests`.
-
-The package is deliberately HTTP-framework agnostic. An app owns its routes,
-request validation, cookies or bearer-token transport, rate limiting, and UI.
-The auth service owns provider verification, account/provider persistence, and
-token issuance.
+Apps own routes, validation, credential transport, rate limits and UI. Auth
+owns provider verification, credential storage and session issuance.
 
 ## Mental Model
 
@@ -32,21 +25,8 @@ An account and a login method are different things:
 - `AuthTwoFactor` stores an account's authenticator-app secret (encrypted) and
   hashed recovery codes.
 
-The important relationship is:
-
-```text
-users (account)
-  1
-  +-- many auth_providers (password, google, future providers)
-  +-- many auth_tokens (bearer sessions)
-  +-- many password_reset_tokens
-  +-- one auth_two_factor (optional second factor)
-```
-
-Password authentication is a provider even though it is first-party rather
-than OAuth. This keeps application routes and account settings consistent:
-every login starts with a provider, and providers can be listed, linked, or
-removed through the same auth service.
+Each account can have many providers, sessions and reset proofs, and one
+authenticator enrollment. Password sign-in uses the same provider contract.
 
 ## App Setup
 
@@ -85,9 +65,9 @@ const app = new App({
 });
 ```
 
-The framework `App` constructs one `Auth` service with the application
-database, config repository, identity model, and request context. Normal app
-code accesses it through `app.auth`.
+`app.auth` uses the application's database, config, identity model and request
+context. Ordinary bearer checks reuse a verified account and session within
+that context. Committed revocation refreshes later checks.
 
 `UserIdentity.avatarUrl` is the account-owned avatar. An external provider can
 supply its initial value. Later provider logins only backfill a missing account
@@ -162,46 +142,35 @@ if (!issued) {
 }
 ```
 
-Password hashes live on `auth_providers.password`, not on the user row. The
-field hashes plaintext during database serialization and never exposes the
-stored hash through JSON.
+The password field hashes plaintext into `auth_providers.password` on
+write and omits the hash from JSON.
 
-Password-reset routes should find the user without revealing whether the email
-exists, call `createPasswordResetToken(user)`, send the plaintext token once,
-and later redeem it with `resetPassword(...)`.
+Acknowledge recovery requests uniformly and resolve the account privately.
+`createPasswordResetToken(user, options)` uses `expiresAt`, `expiresInMs`
+or the one-hour `passwordResetTokenLifetimeMs` default. Use the same options
+with `createPasswordResetTokenInTransaction(user, tx, options)` when sealing
+delivery. It returns `null` if the account or address changed. Check
+`isPasswordResetTokenUsable(user, token)` after commit.
 
-Successful `resetPassword(...)` and `changePasswordProvider(...)` calls replace
-the password, invalidate all outstanding password-reset links, and revoke every
-bearer session in one database transaction. This includes the current device;
-the app should clear its browser credentials and return to sign-in after a
-successful password change. Account-row locks serialize concurrent password
-replacements so two recovery links cannot both succeed. Invalid input or a
-database failure rolls back the complete operation.
-
-`setPasswordProvider(...)` is the low-level credential setup operation. Use the
-reset/change methods for account recovery and authenticated password changes.
+`resetPassword` and `changePasswordProvider` atomically replace the password
+and revoke sessions and outstanding proofs. Clear browser credentials on
+success. `changePasswordAndCreateToken` can issue a replacement in the same
+transaction for a verified current session. Use `setPasswordProvider` for setup.
 
 ### Failed-password suspension
 
-Register `PasswordLoginAttempt` alongside `AuthProvider`, `AuthToken` and
-`PasswordResetToken` in the application's model registry and committed migrations.
-The `auth_password_login_attempts` table keeps one unique normalized-identity
-SHA-256 key, readable normalized `identity` (email), consecutive failure count and
-nullable `suspendedAt`. It has no user foreign key and records attempts for unknown
-emails exactly as for existing ones. `createdAt` records when the identity was
-first seen; `updatedAt` records the latest password sign-in or recovery activity,
-including refused attempts after suspension. Passwords are never recorded here.
-The digest remains the exact unique key independently of SQL text collation;
-it does not conceal the email. Legacy digest-only rows gain their readable
-identity on the next attempt without clearing their failure count or suspension.
+Register `PasswordLoginAttempt` with the Auth models and migrations. The
+table stores the normalized email, its SHA-256 lookup key, failure count
+and `suspendedAt` for known and unknown identities. `createdAt` marks the
+first attempt. `updatedAt` tracks sign-in and recovery, including refusals.
+The digest keeps lookups exact across SQL collations. Legacy digest-only
+rows regain their email on the next attempt and retain suspension state.
 
-After 20 failures by default, password sign-in for that email is refused for
-15 minutes. A correct password cannot bypass an active refusal. Once it expires,
-the next attempt resets the counter and can sign in. Before suspension,
-successful verification resets consecutive failures. A completed,
-identity-matched password reset clears the state in the same transaction as the
-credential replacement and session revocation. Asking for a reset or submitting
-an invalid/expired reset link does not clear it. Google sign-in remains available.
+Password sign-in pauses for 15 minutes after 20 failures by default.
+Verification after expiry starts a fresh count. Successful sign-in clears
+consecutive failures. Only verified password recovery clears an active
+suspension early, in the credential and session transaction. Google sign-in
+remains available.
 
 ```ts
 password: {
@@ -210,12 +179,9 @@ password: {
 },
 ```
 
-Known and unknown identities receive the same `PasswordSuspendedError` and public
-message. Unknown identities also perform password-hash verification with the
-configured hasher (default-cost scrypt by default) before recording failure.
-No account ID, timestamp, retry deadline or
-account-existence flag belongs in the response. An HTTP adapter can map this error
-to `429 too_many_attempts`.
+Known and unknown identities receive the same `PasswordSuspendedError`.
+For unknown addresses Auth runs the configured hasher before recording failure.
+HTTP adapters can return `429 too_many_attempts` with the public message alone.
 The public message is "Too many sign-in attempts. Try again later or use password recovery."
 
 Only the error that first commits a suspension carries a `suspension` value:
@@ -250,7 +216,8 @@ in this table is not proof of an account.
 
 The built-in Google driver accepts a Google Identity Services ID token. It
 verifies the signature against Google's JWK set and validates the issuer,
-audience, expiry, subject, and optional hosted-domain restriction. It then
+every audience, any authorized party, expiry, subject and optional hosted
+domain. It then
 normalizes Google claims such as email, name, picture, locale, and Google `sub`.
 
 ### Google Cloud setup
@@ -296,18 +263,18 @@ with the same email but Google is not linked, auth throws
 `AuthIdentityExistsError`; the app should ask the authenticated user to link
 Google explicitly rather than automatically merging accounts by email.
 
+For proof of a second existing account, use `issueTokenForLinkedProvider`.
+It resolves an already linked subject and applies the usual authenticator
+step. Set `expectedNonce` from the host's session-bound challenge to require
+that value in the signed Google token.
+
 ### AI assistant prompt
 
-An app developer can give an AI coding assistant this focused instruction:
-
 ```text
-Configure Google Sign-In using @db3.ai/app/auth and the app config repository.
-Use Google Identity Services in the browser and send its credential ID token to
-the backend. Configure the Google provider with GOOGLE_AUTH_CLIENT_ID or
-GOOGLE_AUTH_CLIENT_IDS, verify through app.auth.issueTokenForProvider('google',
-...), and return the app's normal session response. Do not store Google access
-or refresh tokens in auth_providers, do not auto-link accounts by matching email,
-and add explicit rate limiting to the public auth route.
+Use Google Identity Services in the browser. Pass its credential to
+app.auth.issueTokenForProvider('google', input) with the configured client IDs.
+Use the app's session response and rate limits. Require explicit proof to link
+existing accounts. Keep API access and refresh tokens in their own integration.
 ```
 
 ## Provider Account Management
@@ -331,24 +298,30 @@ const provider = await app.auth.linkProvider(user, GOOGLE_AUTH_PROVIDER, {
 ```
 
 When that identity already signs in to another account, `linkProvider` throws
-`AuthProviderLinkedError` naming that account's `userId`. The same fresh proof
-shows the person controls both, so the app can offer to merge them:
+`AuthProviderLinkedError` with the verified subject's owning account ID. Use
+it privately to start a merge flow. Ask the person to explicitly confirm
+which account survives and authenticate both accounts again, including any
+required authenticator step. Pass the resulting sessions to the service.
+[Account-linking guidance](https://auth0.com/docs/manage-users/user-accounts/user-account-linking/link-user-accounts)
 
 ```ts
-try {
-	await app.auth.linkProvider(user, GOOGLE_AUTH_PROVIDER, { credential });
-} catch (error) {
-	if (!(error instanceof AuthProviderLinkedError)) throw error;
-	await app.auth.mergeUsers(error.userId, user, {
-		moveData: (trx, from, into) => trx('memberships').where('user_id', from).update({ user_id: into }),
-	});
-}
+await app.auth.mergeUsers(String(source.user.id), destination.user, {
+	sessions: {
+		sourceToken: source.token,
+		destinationToken: destination.token,
+		maxAgeMs: 15 * 60_000,
+	},
+	moveData: async (trx, from, into) => {
+		await trx('notebooks').where('owner_id', from).update({ owner_id: into });
+	},
+});
 ```
 
-`mergeUsers` keeps the surviving account's email, password and providers, moves
-sign-in providers it lacks, runs `moveData` for app-owned rows, then deletes the
-merged account with its sessions, other logins and recovery links, all in one
-transaction.
+`mergeUsers` checks the owners and ages of both sessions in the transaction.
+The destination keeps its identity, credentials and sessions. Auth transfers
+eligible providers and deletes the source and its proofs. Move app-owned rows
+and handle conflicts on the same transaction. A failed move rolls back the merge.
+Trusted hosts may supply their own verification of both accounts.
 
 Remove a provider by row id or provider name:
 
@@ -357,9 +330,16 @@ await app.auth.unlinkProvider(user, GOOGLE_AUTH_PROVIDER);
 ```
 
 `unlinkProvider` throws `AuthLastProviderError` when removal would leave the
-account with no login method. Provider linking and removal routes must require a
-recently authenticated user; the package does not make that HTTP policy choice
-for the app.
+account with no login method. Concurrent removals share the account lock.
+Use `addPasswordProvider(user, password)` to enable password sign-in for an
+account without a password. It raises `AuthIdentityExistsError` if another
+request added one first. Require a recently authenticated user at the
+provider management routes.
+
+To reserve application-owned addresses, provide `allowProviderRegistration`
+in the Auth options. Auth calls it with the canonical email before creating
+an account from an unlinked subject. Existing explicit links sign in by their
+provider subject.
 
 ## Custom Providers
 
@@ -453,16 +433,12 @@ session before loading its user. `tokensFor(...)` excludes revoked and expired
 sessions. The current authenticated token is available as `app.auth.token`
 inside the request context so an app can mark the current browser session.
 
-`revokeAllTokens(user)` implements **Log out all devices**. The app must authorize
-the supplied account first; never accept a user id from the request as authority.
-It revokes all previously unrevoked tokens, including expired rows, and returns
-the number of rows changed. Revoked rows remain available for audit. Authentication
-cached in the calling request is invalidated and the current user is cleared
-when that account is logged out. Other requests already in progress may finish;
-subsequent authentication rejects the old tokens. A new sign-in can create a new
-session. This does not disconnect existing application-owned streams or revoke
-external provider credentials. Show failures and retain browser state if the
-all-devices request fails; clear browser credentials after successful confirmation.
+`revokeAllTokens(user)` implements **Log out all devices** for an authorized
+account. It revokes all unrevoked tokens, including expired rows, and returns
+the affected count. Rows stay available for audit. Revocation clears the
+calling request's cached authentication. Requests and app-owned streams in
+progress may finish. Later token authentication rejects the revoked sessions.
+Clear browser credentials after the operation succeeds.
 
 ## Two-Factor Sign-In
 
@@ -477,8 +453,17 @@ const recoveryCodes = await app().auth.confirmTwoFactor(user, code); // show onc
 Once confirmed, `issueTokenForPassword` and `issueTokenForProvider` throw
 `TwoFactorRequiredError` instead of issuing a session. Send its `challenge` (sealed,
 five minutes) to the client, then call `completeTwoFactor(challenge, code, options)`.
-A code works once; a recovery code is used up. `disableTwoFactor` and
-`regenerateRecoveryCodes` take a current code. Rate-limit the code route.
+The challenge digest is consumed with the new session. An authenticator step
+or recovery code works once. `twoFactorStatus` shows enrollment and unused
+codes. `disableTwoFactor` and `regenerateRecoveryCodes` take a current code.
+`TwoFactorLimitedError` reports the account-wide limit. Apply route rate limits.
+
+## Passkeys
+
+Configure `auth.passkeys` and include `AuthPasskey` in the schema. Use a
+recent session to enroll. `issueTokenForPasskey` claims the assertion
+and inserts the bearer session atomically.
+[Shared passkey contract](https://github.com/db3ai/framework/blob/framework-v0.2.0/contracts/README.md#notes-passkeys)
 
 ## Passkeys
 

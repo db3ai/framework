@@ -1,0 +1,14 @@
+{
+	"version": 1,
+	"source": { "name": "Source account", "email": "source@merge.example.test", "password": "source fixture passphrase" },
+	"destination": { "name": "Surviving account", "email": "destination@merge.example.test", "password": "destination fixture passphrase" },
+	"extra": { "name": "Other account", "email": "other@merge.example.test", "password": "independent fixture passphrase" },
+	"maxAgeMs": 900000,
+	"noteId": "source-note",
+	"attachment": "Private source document",
+	"transferProvider": "external",
+	"transferSubject": "source-provider-user",
+	"conflictingProvider": "second",
+	"conflictingSubject": "source-second-provider-user",
+	"destinationSubject": "destination-second-provider-user"
+}

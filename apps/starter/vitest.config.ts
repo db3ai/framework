@@ -9,6 +9,7 @@ export default mergeConfig(viteConfig, defineConfig({
 		// CI remains serial; a larger test host can opt in with --maxWorkers=2.
 		maxWorkers: 1,
 		testTimeout: 30_000,
-		hookTimeout: 30_000,
+		// Initializing all migrations on an empty database can exceed 30 seconds on shared disks.
+		hookTimeout: 90_000,
 	},
 }));

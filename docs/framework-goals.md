@@ -24,6 +24,42 @@ documentation and demos must describe implemented, tested public APIs for the
 stated package version. Use real consumer attempts and observed friction to
 judge improvements; do not claim the best experience from a code review alone.
 
+## TypeScript, Rust And Go Runtimes
+
+The TypeScript public release defines the initial compatibility target. Keep
+native APIs idiomatic and share portable data shapes, use cases and expected
+results. A TypeScript source import establishes that a consumer references an
+entry point. Release evidence comes from executing the contract in each edition.
+
+Use the same documentation sections across editions. Getting Started leads
+into Handle Requests, Handle Data, Realtime, Workflows, Cloud, AI, and
+Authentication and Security. Link a task-level guide to the public API and
+its runnable example in each edition.
+
+Use Notes as the reference app and real applications as workload sources.
+Exercise explicit authority, failure and recovery, including retries, cancelled
+requests, concurrent writes and long-running work. Keep optional examples out
+of new generated projects. Use real framework components with disposable data
+services and simulated external providers.
+
+Keep the public export catalogue and language-neutral tests versioned with the
+canonical framework. Every change to a contract carries the acceptance case,
+the per-edition implementation and the documentation change. A claim of shared
+persisted formats requires reciprocal read and write cases and an explicit
+migration owner. Shared workflow sources and shared database rows have separate
+verification. The [edition inventory](../contracts/README.md) records the scope
+that has passed so far.
+
+Prefer native libraries when they satisfy the contract, and give optional
+services an explicit adapter boundary. Preserve deployed data and security
+controls when replacing a dependency. Review the resolved graph of a
+minimal consumer and the enabled provider workflows. Record the runtime or
+build-only owner of a new dependency alongside the acceptance case.
+For capability-specific dependencies, run the consumer once with the adapter
+present and once with its dependencies absent. Use the installed or linked
+production graph to check the reduction. Measure application memory and peak
+compiler memory independently when evaluating sandbox capacity.
+
 ## Starter And Optional Example Apps
 
 The starter is the foundation for a real application: a polished authentication

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import type { FlowBlockMetadata, FlowDefinitionSummary, FlowGraphDefinition, FlowValues } from '@db3.ai/app/flows';
+import type { FlowBlockMetadata, FlowDefinitionSummary, FlowGraphDefinition, FlowReplayDefinition, FlowValues } from '@db3.ai/app/flows';
 import { ulid } from '@db3.ai/pure/ulid';
 import type { FlowEditorClient, FlowRunDetailsRecord } from '../contracts';
 import EditorCanvas from './EditorCanvas.vue';
@@ -21,7 +21,9 @@ const props = withDefaults(defineProps<{
 	initialFlow?: string;
 	/** Read-only, such as for Production. */
 	readonly?: boolean;
-}>(), { initialFlow: undefined, readonly: false });
+	/** Uses the existing automatic refresh for active runs when enabled. */
+	autoRefreshRun?: boolean;
+}>(), { initialFlow: undefined, readonly: false, autoRefreshRun: true });
 
 const emit = defineEmits<{ saved: [flow: FlowGraphDefinition] }>();
 
@@ -44,6 +46,7 @@ const busy = ref(false);
 const loadError = ref<string | null>(null);
 const run = shallowRef<FlowRunDetailsRecord | null>(null);
 const runRefresh = ref(0);
+const launching = ref(false);
 const testInput = ref<Record<string, string>>({});
 const canRun = computed(() => Boolean(props.client.runs && props.client.run && props.client.runDetails));
 const editable = computed(() => !props.readonly && view.value === 'edit');
@@ -52,6 +55,13 @@ const library = computed(() => libraryGroups(blocks.value, search.value));
 const problemCounts = computed(() => problems.value.reduce<Record<string, number>>((counts, problem) => ({ ...counts, [problem.step === 'flow' ? START : problem.step]: (counts[problem.step === 'flow' ? START : problem.step] ?? 0) + 1 }), {}));
 const runSteps = computed(() => view.value === 'runs' && run.value ? Object.fromEntries(run.value.steps.map(step => [step.blockId, step])) : null);
 const selectedStepRun = computed(() => selected.value ? runSteps.value?.[selected.value] ?? null : null);
+const displayedFlow = computed(() => {
+	const snapshot = view.value === 'runs' ? run.value?.run.definitionSnapshot : null;
+	if (!snapshot) return flow.value;
+	const captured = structuredClone(snapshot);
+	placeUnplaced(captured);
+	return captured;
+});
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function say(text: string, options: { items?: string[]; bad?: boolean } = {}): void {
@@ -84,6 +94,8 @@ async function openFlow(idOrName: string): Promise<void> {
 		dirty.value = false;
 		selected.value = null;
 		run.value = null;
+		++runLoad;
+		clearTimeout(poll);
 		problems.value = [];
 		testInput.value = Object.fromEntries(Object.keys(opened.inputs).map(key => [key, '']));
 	} catch (caught) {
@@ -102,6 +114,8 @@ function newFlow(): void {
 	path.value = null;
 	dirty.value = true;
 	selected.value = START;
+	run.value = null;
+	++runLoad;
 	view.value = 'edit';
 	loadError.value = null;
 }
@@ -213,20 +227,39 @@ function onKey(event: KeyboardEvent): void {
 }
 
 let poll: ReturnType<typeof setTimeout> | undefined;
+let runLoad = 0;
+
+/** Reads the selected run and ignores a late result after another selection. */
 async function showRun(runId: string): Promise<void> {
 	if (!props.client.runDetails) return;
+	const request = ++runLoad;
 	clearTimeout(poll);
 	try {
-		run.value = await props.client.runDetails(runId);
-		if (run.value.run.status === 'queued' || run.value.run.status === 'running') poll = setTimeout(() => void showRun(runId), 1500);
-		else runRefresh.value++;
+		const details = await props.client.runDetails(runId);
+		if (request !== runLoad) return;
+		if (run.value?.run.id !== runId) {
+			selected.value = null;
+			detailFor.value = null;
+		}
+		run.value = details;
+		if (details.run.status === 'queued' || details.run.status === 'running') {
+			if (props.autoRefreshRun && view.value === 'runs') poll = setTimeout(() => void showRun(runId), 1500);
+		} else runRefresh.value++;
 	} catch (caught) {
-		say(message(caught), { bad: true });
+		if (request === runLoad) say(message(caught), { bad: true });
 	}
 }
 
+/** Refreshes the run list and its selected receipt on demand. */
+async function refreshRuns(): Promise<void> {
+	const before = runRefresh.value;
+	if (run.value) await showRun(run.value.run.id);
+	if (runRefresh.value === before) runRefresh.value++;
+}
+
+/** Starts the saved definition with the entered trigger input. */
 async function testRun(): Promise<void> {
-	if (!flow.value || !props.client.run) return;
+	if (!flow.value || !props.client.run || launching.value) return;
 	if (dirty.value) {
 		say('Save the flow first, so the run uses what you see.', { bad: true });
 		return;
@@ -236,24 +269,35 @@ async function testRun(): Promise<void> {
 		const value = settingValue(testInput.value[key] ?? '', field.type);
 		if (value !== undefined) input[key] = value;
 	}
+	const flowId = flow.value.id;
+	launching.value = true;
 	try {
-		const started = await props.client.run(flow.value.id, input);
+		const started = await props.client.run(flowId, input);
+		if (flow.value?.id !== flowId) return;
 		view.value = 'runs';
 		runRefresh.value++;
 		await showRun(started.id);
 	} catch (caught) {
 		say(message(caught), { bad: true });
+	} finally {
+		launching.value = false;
 	}
 }
 
-async function replay(): Promise<void> {
-	if (!run.value || !props.client.replay) return;
+/** Reuses the accepted input with the historical or latest definition selected by the operator. */
+async function replay(definition: FlowReplayDefinition): Promise<void> {
+	if (!run.value || !props.client.replay || launching.value) return;
+	const { id, flowId } = run.value.run;
+	launching.value = true;
 	try {
-		const again = await props.client.replay(run.value.run.id, 'original');
+		const again = await props.client.replay(id, definition);
+		if (flow.value?.id !== flowId) return;
 		runRefresh.value++;
 		await showRun(again.id);
 	} catch (caught) {
 		say(message(caught), { bad: true });
+	} finally {
+		launching.value = false;
 	}
 }
 
@@ -288,6 +332,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	++runLoad;
 	window.removeEventListener('keydown', onKey);
 	clearTimeout(poll);
 	clearTimeout(toastTimer);
@@ -352,7 +397,7 @@ onBeforeUnmount(() => {
 					<button v-if="view === 'edit'" @click="check()">Check flow</button>
 				</span>
 				<EditorCanvas
-					:flow="flow"
+					:flow="displayedFlow ?? flow"
 					:blocks="blockMap"
 					:selected="selected"
 					:problems="problemCounts"
@@ -364,7 +409,7 @@ onBeforeUnmount(() => {
 					@open="openBox"
 					@drop="(type, at) => addBlock(type, at)"
 				/>
-				<p v-if="!Object.keys(flow.steps).length" class="fe-empty-canvas note">Add a block from the left. It is connected after the selected box, starting from Start.</p>
+				<p v-if="editable && !Object.keys(flow.steps).length" class="fe-empty-canvas note">Add a block from the left. It is connected after the selected box, starting from Start.</p>
 			</div>
 
 			<aside class="fe-pane" aria-live="polite">
@@ -375,8 +420,9 @@ onBeforeUnmount(() => {
 							<label :for="`fe-test-${key}`">{{ key }} <span v-if="field.required" class="req">*</span><small>{{ field.type }}</small></label>
 							<input :id="`fe-test-${key}`" v-model="testInput[key]">
 						</div>
-						<button class="btn primary" @click="testRun">Start run</button>
+						<button class="btn primary" :disabled="launching" @click="testRun">Start run</button>
 					</div>
+					<button v-if="!autoRefreshRun" class="btn" @click="refreshRuns">Refresh runs</button>
 					<RunsPanel :client="client" :flow-id="flow.id" :selected-run-id="run?.run.id ?? null" :refresh="runRefresh" @select="showRun" />
 					<template v-if="run">
 						<div class="rows">
@@ -384,9 +430,21 @@ onBeforeUnmount(() => {
 							<div>Started<em>{{ run.run.startedAt ? new Date(run.run.startedAt).toLocaleString() : '—' }}</em></div>
 						</div>
 						<div class="field"><span class="label">{{ run.run.error ? 'Error' : 'Output' }}</span><pre class="code">{{ JSON.stringify(run.run.error ?? run.run.output, null, 2) }}</pre></div>
-						<button v-if="client.replay" class="btn" @click="replay">Run again with the same input</button>
+						<div v-if="client.replay" class="fe-replay" role="group" aria-label="Replay with the same input">
+							<button class="btn" :disabled="launching" @click="replay('original')">Replay original</button>
+							<button class="btn" :disabled="launching" @click="replay('latest')">Replay latest</button>
+						</div>
+						<details v-if="run.events.length" class="field fe-timeline">
+							<summary class="label">Timeline</summary>
+							<ol>
+								<li v-for="event in run.events" :key="event.id">
+									<span>{{ event.message }}</span>
+									<time :datetime="event.createdAt">{{ new Date(event.createdAt).toLocaleTimeString() }}</time>
+								</li>
+							</ol>
+						</details>
 					</template>
-					<EditorInspector v-if="selected && selected !== START && flow.steps[selected]" :flow="flow" :blocks="blockMap" :selected="selected" :problems="problems" :editable="false" :step-run="selectedStepRun" @detail="detailFor = $event" style="padding: 0" />
+					<EditorInspector v-if="displayedFlow && selected && selected !== START && displayedFlow.steps[selected]" :flow="displayedFlow" :blocks="blockMap" :selected="selected" :problems="problems" :editable="false" :step-run="selectedStepRun" @detail="detailFor = $event" style="padding: 0" />
 				</div>
 				<EditorInspector
 					v-else
@@ -404,7 +462,7 @@ onBeforeUnmount(() => {
 			</aside>
 		</div>
 
-		<StepDetail v-if="flow && detailFor && flow.steps[detailFor]" :flow="flow" :name="detailFor" :blocks="blockMap" :run="view === 'runs' ? run : null" :editable="editable" :flows="flows" @close="detailFor = null" @changed="changed" />
+		<StepDetail v-if="displayedFlow && detailFor && displayedFlow.steps[detailFor]" :flow="displayedFlow" :name="detailFor" :blocks="blockMap" :run="view === 'runs' ? run : null" :editable="editable" :flows="flows" @close="detailFor = null" @changed="changed" />
 
 		<div v-if="toast" class="fe-toast" :class="{ bad: toast.bad }" role="status">
 			<b>{{ toast.text }}</b>

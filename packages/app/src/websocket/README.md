@@ -131,10 +131,8 @@ They must settle promptly; shutdown is bounded even if application work hangs.
 
 ## Machine and service clients
 
-An agent running on a customer's server, a CLI or another service is not a
-user, so it cannot hold a framework session. Give its endpoint `auth: 'token'`
-and an `authenticate(token, request)` callback that resolves the client's own
-bearer token, for example a hashed agent token, to a principal with a stable `id`:
+Use `auth: 'token'` for clients with their own service bearer. The application's
+`authenticate(token, request)` callback resolves a principal with a stable `id`.
 
 ```ts
 const agentEndpoint = defineWebSocket<AgentCommand, { id: string }>({
@@ -147,20 +145,15 @@ const agentEndpoint = defineWebSocket<AgentCommand, { id: string }>({
 registerWebSockets(server, { app: application, origins: [appOrigin], endpoints: { '/ws/agent': agentEndpoint } });
 ```
 
-`authenticate` runs again before every action, send and heartbeat, so revoking
-the token disconnects the client within one heartbeat. The principal may not
-change during a connection. Context `user` and `userId` are null, cookie
-resolvers are never consulted, and private channels are not available;
-`close` receives the principal ID as `userId`. Because no ambient browser
-credential is involved, an upgrade without an Origin header is accepted; a
-present Origin must still be in `origins`.
+`authenticate` rechecks the same principal on every action, send and heartbeat.
+Context `user` and `userId` are null. Token endpoints use explicit credentials
+and application commands. `close` receives the principal ID as `userId`.
+Services may omit Origin. Every supplied Origin must match `origins`.
 
-The wire protocol is small enough for a dependency-free client such as Node's
-built-in `WebSocket`: send `{ "type": "authenticate", "token": "..." }` first,
-wait for `{ "type": "ready" }`, then exchange `{ "type": "message", "data": ... }`
-text frames. Answer pings (Node and browsers do this automatically), reconnect
-with backoff on any close except 4401/4403, and keep each frame under the
-endpoint's `maxPayloadBytes` (64 KiB by default).
+With the built-in `WebSocket`, send `{"type":"authenticate","token":"..."}`,
+wait for `{"type":"ready"}`, then exchange `{"type":"message","data":...}`.
+Answer pings, reconnect with backoff except on `4401` or `4403`, and keep frames
+within `maxPayloadBytes` (64 KiB by default).
 
 ## One connection, multiple authorized channels
 
@@ -264,42 +257,26 @@ await application.webSockets.channel(`website:${websiteId}:jobs`)
 await application.close();
 ```
 
-Mounted APIs deliver directly to local sockets, even if configured with the same
-outbound publishing options as workers. The HTTP receiver also delivers locally
-and never relays recursively. Every send still validates the browser's session
-and channel access. Without outbound configuration, publication is process-local.
+Mounted APIs and the HTTP receiver deliver locally. Sends recheck the browser's
+session and channel access. The Fastify adapter registers the route. A plain
+Node host provides its own private HTTP receiver. Use HTTPS across untrusted
+networks and pass the service secret only in the Authorization header.
 
-The Fastify adapter owns HTTP registration; a plain Node host must provide its
-own authenticated receiver. No startup subscription or readiness dependency is
-introduced. Keep the publishing route on a private listener/network, and use
-HTTPS when traffic crosses an untrusted network. The service bearer secret never
-belongs in browser code or URLs. The receiver rejects Origin-bearing browser
-requests and invalid credentials before parsing the JSON body.
+The receiver rejects browser Origins and invalid credentials before parsing,
+validates channel and event names and caps bodies at 64 KiB. An empty `204`
+acknowledges acceptance. Worker requests use a five-second deadline by default.
+Set `timeoutMs` to override it. Redirects and automatic retries are disabled.
+Errors omit credentials and response bodies. Local publication returns accepted
+sends. Remote publication returns zero after HTTP acceptance.
 
-The receiver validates channel/event names and limits bodies to 64 KiB. Worker
-requests have a five-second deadline (`timeoutMs` can override it), do not follow
-redirects, and do not retry automatically. Non-success responses reject without
-including their response body or credentials in the error. Publishing returns
-accepted local sends, or zero after remote HTTP acceptance; it is not a browser
-delivery receipt.
+One URL reaches one API process. Route to the active API during replacement and
+drain old sockets so browsers reconnect. Multiple socket owners require explicit
+fan-out. Presence and `channels.publish()` memberships stay process-local.
 
-One configured URL reaches one API process. During blue/green replacement, route
-worker requests to the active API and close old sockets so browsers reconnect and
-reload authorized state. A load balancer alone does not broadcast to all replicas.
-Multiple concurrent socket owners require explicit fan-out. Presence and
-lower-level `channels.publish()` memberships remain process-local.
-
-Events with no local subscribers are discarded immediately, with no per-user
-authentication or resource queries. They are not retained for later subscribers.
-Workers still make one authenticated HTTP request per publication, even with no
-viewers; this is lightweight receiver work, not a zero-cost path. Subscription
-registries remove empty channels and disconnect listeners when viewers leave.
-
-There is no durable replay. A crash between commit and publication, an HTTP
-failure, or a disconnect may lose a signal. Reload saved state after subscription
-and reconnect, and provide explicit refresh. Retrying an ambiguous timeout can
-duplicate events; prefer idempotent state invalidations. Guaranteed delivery
-requires an outbox.
+Workers send one request per publication. With no subscribers the API skips user
+and resource checks and discards the event. A crash, failed request or disconnect
+can lose an invalidation. Reload saved state after subscribing or reconnecting.
+Use idempotent invalidations for caller retries and an outbox for durable delivery.
 
 For inbox integration, set `inApp.onChanged` to publish a recipient invalidation.
 InApp defers this callback until the surrounding transaction commits and reports

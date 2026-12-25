@@ -206,6 +206,7 @@ export const AI_IMAGE_MODEL_PRICING: Record<string, AIImageModelPricing> = {
  */
 export const AI_HOSTED_TOOL_PRICING_USD: Record<string, number> = {
 	web_search_call: 0.01,
+	file_search_call: 0.0025,
 };
 
 const TOKENS_PER_PRICING_UNIT = 1_000_000;

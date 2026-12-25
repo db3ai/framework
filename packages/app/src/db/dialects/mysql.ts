@@ -16,6 +16,7 @@ interface MySqlIndexRow {
 	Non_unique?: unknown;
 	Collation?: unknown;
 	Index_type?: unknown;
+	Sub_part?: unknown;
 }
 
 interface MySqlTableCommentRow {
@@ -95,6 +96,7 @@ async function getMysqlTableIndexes(
 	for (const row of rows) {
 		const name = stringValue(row.Key_name);
 		const column = stringValue(row.Column_name);
+		const method = stringValue(row.Index_type)?.toUpperCase();
 
 		if (!name || !column) continue;
 
@@ -104,11 +106,13 @@ async function getMysqlTableIndexes(
 			unique: Number(row.Non_unique ?? 1) === 0,
 			primary: name === 'PRIMARY',
 			type: indexType(row.Index_type),
+			...(method && method !== 'BTREE' && method !== 'VECTOR' ? { otherMethod: method } : {}),
 		};
 
 		index.columns.push({
 			name: column,
 			order: indexColumnOrder(row.Collation),
+			...(row.Sub_part !== null && row.Sub_part !== undefined ? { prefixLength: Number(row.Sub_part) } : {}),
 		});
 		indexes.set(name, index);
 	}

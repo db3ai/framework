@@ -1,0 +1,306 @@
+{
+	"version": 1,
+	"notesAttachment": {
+		"firstLimit": 512,
+		"secondLimit": 640,
+		"invalid": "secret-config-invalid-limit"
+	},
+	"settings": {
+		"notes": {
+			"enabled": false,
+			"count": 0,
+			"label": "",
+			"optional": null,
+			"tags": [
+				"private",
+				"audit"
+			],
+			"limits": {
+				"upload": 1024
+			}
+		}
+	},
+	"lookup": [
+		{
+			"path": "notes.limits.upload",
+			"value": 1024
+		},
+		{
+			"path": "notes.enabled",
+			"value": false
+		},
+		{
+			"path": "notes.count",
+			"value": 0
+		},
+		{
+			"path": "notes.label",
+			"value": ""
+		},
+		{
+			"path": "notes.optional",
+			"value": null
+		},
+		{
+			"path": "notes.tags",
+			"value": [
+				"private",
+				"audit"
+			]
+		},
+		{
+			"path": "notes.tags.0"
+		},
+		{
+			"path": "notes.enabled.value"
+		},
+		{
+			"path": "notes.toString"
+		},
+		{
+			"path": "notes.absent.child"
+		},
+		{
+			"path": "",
+			"error": true
+		},
+		{
+			"path": "missing..field",
+			"error": true
+		},
+		{
+			"path": "notes.",
+			"error": true
+		}
+	],
+	"environment": [
+		{
+			"reader": "string"
+		},
+		{
+			"reader": "string",
+			"raw": "",
+			"value": ""
+		},
+		{
+			"reader": "string",
+			"raw": "  Notes  ",
+			"value": "  Notes  "
+		},
+		{
+			"reader": "required",
+			"error": true
+		},
+		{
+			"reader": "required",
+			"raw": "",
+			"error": true
+		},
+		{
+			"reader": "required",
+			"raw": " \t",
+			"value": " \t"
+		},
+		{
+			"reader": "boolean",
+			"raw": " ﻿ YeS ",
+			"value": true
+		},
+		{
+			"reader": "boolean",
+			"raw": "OFF",
+			"value": false
+		},
+		{
+			"reader": "boolean",
+			"raw": "1",
+			"value": true
+		},
+		{
+			"reader": "boolean",
+			"raw": "0",
+			"value": false
+		},
+		{
+			"reader": "boolean",
+			"raw": "﻿"
+		},
+		{
+			"reader": "boolean",
+			"raw": "yes",
+			"error": true
+		},
+		{
+			"reader": "boolean",
+			"raw": "secret-config-not-a-boolean",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": " .5 ",
+			"value": 0.5
+		},
+		{
+			"reader": "number",
+			"raw": "+1.e2",
+			"value": 100
+		},
+		{
+			"reader": "number",
+			"raw": "0008",
+			"value": 8
+		},
+		{
+			"reader": "number",
+			"raw": "0b10101",
+			"value": 21
+		},
+		{
+			"reader": "number",
+			"raw": "0O17",
+			"value": 15
+		},
+		{
+			"reader": "number",
+			"raw": "0x10",
+			"value": 16
+		},
+		{
+			"reader": "number",
+			"raw": "0x20000000000001",
+			"value": 9007199254740992
+		},
+		{
+			"reader": "number",
+			"raw": "0x20000000000003",
+			"value": 9007199254740996
+		},
+		{
+			"reader": "number",
+			"raw": "0x2000000000000101",
+			"value": 2305843009213694500
+		},
+		{
+			"reader": "number",
+			"raw": "0x100000000000000000000000000000000000000000000000000",
+			"value": 1.6069380442589903e+60
+		},
+		{
+			"reader": "number",
+			"raw": "0x1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+			"value": 1.1235582092889474e+307
+		},
+		{
+			"reader": "number",
+			"raw": "1e-400",
+			"value": 0
+		},
+		{
+			"reader": "json",
+			"raw": "{\"ratio\":1.6069380442589903e+60}",
+			"value": {
+				"ratio": 1.6069380442589903e+60
+			}
+		},
+		{
+			"reader": "number",
+			"raw": "-0x01",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": "0x+10",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": "1_000",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": "1e999",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": "Infinity",
+			"error": true
+		},
+		{
+			"reader": "number",
+			"raw": "0x10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+			"error": true
+		},
+		{
+			"reader": "integer",
+			"raw": "1e3",
+			"value": 1000
+		},
+		{
+			"reader": "integer",
+			"raw": "1.5",
+			"error": true
+		},
+		{
+			"reader": "integer",
+			"raw": "9007199254740993",
+			"value": 9007199254740992
+		},
+		{
+			"reader": "integer",
+			"raw": "1e24",
+			"value": 1e+24
+		},
+		{
+			"reader": "integer",
+			"raw": "  ﻿  "
+		},
+		{
+			"reader": "array",
+			"raw": " one, ﻿two, ,three,　",
+			"value": [
+				"one",
+				"two",
+				"three"
+			]
+		},
+		{
+			"reader": "array",
+			"raw": " , ,",
+			"value": []
+		},
+		{
+			"reader": "array"
+		},
+		{
+			"reader": "json",
+			"raw": " ﻿ {\"notes\":{\"pageSize\":20,\"draft\":false}}",
+			"value": {
+				"notes": {
+					"pageSize": 20,
+					"draft": false
+				}
+			}
+		},
+		{
+			"reader": "json",
+			"raw": "null",
+			"value": null
+		},
+		{
+			"reader": "json",
+			"raw": "\t "
+		},
+		{
+			"reader": "json",
+			"raw": "false{} ",
+			"error": true
+		},
+		{
+			"reader": "json",
+			"raw": "{\"key\":secret-config-not-json}",
+			"error": true
+		}
+	]
+}

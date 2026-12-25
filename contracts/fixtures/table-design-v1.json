@@ -1,0 +1,67 @@
+{
+	"contract": "db.table-design",
+	"version": 1,
+	"tables": [
+		{
+			"version": 1,
+			"name": "review_topics",
+			"label": " Review topics ",
+			"help": "Categories for today's Notes reviews.",
+			"display": ["title"],
+			"fields": [
+				{ "name": "title", "type": "text", "label": " Topic title ", "required": true },
+				{ "name": "contact", "type": "email", "required": false }
+			]
+		},
+		{
+			"version": 1,
+			"name": "note_reviews",
+			"display": ["body"],
+			"fields": [
+				{ "name": "body", "type": "longText", "label": "Review", "help": "Editor’s notes & decisions.", "required": true },
+				{ "name": "score", "type": "integer" },
+				{ "name": "confidence", "type": "number" },
+				{ "name": "complete", "type": "boolean" },
+				{ "name": "checked_at", "type": "datetime" },
+				{ "name": "state", "type": "choice", "choices": [" draft ", "reviewed"] },
+				{ "name": "source", "type": "url" },
+				{ "name": "topic", "type": "link", "link": { "table": "review_topics" } },
+				{ "name": "evidence", "type": "json" }
+			]
+		}
+	],
+	"invalid": [
+		{ "version": 2, "name": "invalid", "fields": [] },
+		{ "version": 1, "name": "db3_users", "fields": [] },
+		{ "version": 1, "name": "invalid", "fields": [{ "name": "id", "type": "text" }] },
+		{ "version": 1, "Name": "invalid", "fields": [] },
+		{ "version": 1, "name": "invalid", "fields": [], "help": null },
+		{ "version": 1, "name": "invalid", "display": ["missing"], "fields": [] },
+		{ "version": 1, "name": "invalid", "fields": [{ "name": "stage", "type": "choice", "choices": [] }] }
+	],
+	"revisions": {
+		"review_topics": "e9c7ecbfbe17b25ec05ed491b769fac9a081ccf820e8b39c1389044983980c41",
+		"note_reviews": "990b99dff0df185960606387806bb7e8db7fd40d9b435a419acba90c77cba5b6"
+	},
+	"topic": { "title": "Publishing", "contact": " HELLO@EXAMPLE.TEST " },
+	"review": {
+		"body": "Attach tomorrow's notes.",
+		"score": "7",
+		"confidence": 12.125,
+		"complete": "yes",
+		"checked_at": "2026-12-13T09:20:15.000Z",
+		"state": " reviewed ",
+		"source": "EXAMPLE.TEST/a",
+		"evidence": { "reference": "archive", "checked": true }
+	},
+	"expectedReview": {
+		"body": "Attach tomorrow's notes.",
+		"score": 7,
+		"confidence": 12.125,
+		"complete": true,
+		"checked_at": "2026-12-13T09:20:15.000Z",
+		"state": "reviewed",
+		"source": "https://example.test/a",
+		"evidence": { "reference": "archive", "checked": true }
+	}
+}

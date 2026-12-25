@@ -1,0 +1,32 @@
+{
+	"version": 1,
+	"generatedPattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+	"workspace": {
+		"name": "New review workspace",
+		"renamed": "Active review workspace",
+		"importedName": "Imported review workspace",
+		"importedId": "550E8400-E29B-11D4-A716-446655440000"
+	},
+	"run": {
+		"name": "Review run",
+		"externalId": "BDBB6B14-30D0-5AF4-872B-1AA2130AF115",
+		"externalInput": "\ufeffBDBB6B14-30D0-5AF4-872B-1AA2130AF115\u00a0"
+	},
+	"defaults": {
+		"literal": "78A46D6D-57CE-3EB7-AEEB-B42855F375A6",
+		"factory": "b0bfcc62-dc83-20b4-b423-0eaf4d50c02d"
+	},
+	"legacy": {
+		"name": "Imported review run",
+		"id": "019335d2-efe8-7d31-b9a6-4c447884a38f",
+		"externalId": "019335d2-efef-7df3-a9bc-2381583feddf",
+		"strictId": " 66D509A1-C6DE-4287-81F7-9F55DBB6E085"
+	},
+	"rejected": [
+		{ "field": "externalId", "input": "019335d2-efef-7df3-a9bc-2381583feddf", "code": "uuid" },
+		{ "field": "externalId", "input": "bdbb6b14-30d0-5af4-472b-1aa2130af115", "code": "uuid" },
+		{ "field": "strictId", "input": " 66D509A1-C6DE-4287-81F7-9F55DBB6E085", "code": "uuid" },
+		{ "field": "externalId", "input": "bdbb6b14-30d0-5af4-872b-1aa2130af1150", "code": "maxLength" },
+		{ "field": "workspaceKey", "input": "  ", "code": "required" }
+	]
+}

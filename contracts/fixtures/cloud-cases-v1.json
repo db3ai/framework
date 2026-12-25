@@ -1,0 +1,85 @@
+{
+	"format": 1,
+	"section": "cloud",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Configure application logs": "Application logging",
+		"Check application readiness": "Application readiness",
+		"Run release roles locally": "Cloud release roles",
+		"Open in Dock": "Dock project profile",
+		"Open in Studio": "Studio development profile"
+	},
+	"cases": [
+		{
+			"id": "cloud.inspect-proxy-routes.v1",
+			"runner": "test-notes-proxy-routes.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Inspect reverse proxy routes"]
+		},
+		{
+			"id": "cloud.application-logging.v1",
+			"runner": "test-notes-logging.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Configure application logs"]
+		},
+		{
+			"id": "cloud.secret-request-logging.v1",
+			"runner": "test-notes-logging.mjs",
+			"args": ["--secret-input"],
+			"profile": "database",
+			"topics": ["Configure application logs"]
+		},
+		{
+			"id": "cloud.log-destinations.v1",
+			"runner": "test-notes-logging.mjs",
+			"args": ["--destinations"],
+			"profile": "database",
+			"topics": ["Configure application logs"]
+		},
+		{
+			"id": "cloud.queue-inspection.v1",
+			"runner": "test-notes-notifications.mjs",
+			"args": ["--cloud"],
+			"profile": "database",
+			"topics": ["Inspect a database queue"]
+		},
+		{
+			"id": "cloud.dock-project.v1",
+			"runner": "test-notes-agent-run.mjs",
+			"args": ["--dock"],
+			"profile": "database",
+			"topics": ["Open in Dock"]
+		},
+		{
+			"id": "cloud.feature-migration-lifecycle.v1",
+			"runner": "test-notes-app-migrations.mjs",
+			"args": ["--cloud-lifecycle"],
+			"profile": "database",
+			"timeout": 600000,
+			"topics": ["Expand a schema before replacing the runtime", "Reverse an authored app migration"]
+		},
+		{
+			"id": "cloud.storage-retirement.v1",
+			"runner": "test-native-table-design-release.mjs",
+			"args": ["--cloud-retirement"],
+			"profile": "database",
+			"topics": ["Retire storage across releases"]
+		},
+		{
+			"id": "cloud.release-roles.v1",
+			"runner": "test-notes-release.mjs",
+			"args": [],
+			"profile": "cloud-release",
+			"topics": ["Check application readiness", "Run release roles locally", "List a release's agents"]
+		},
+		{
+			"id": "cloud.studio-development.v1",
+			"runner": "test-notes-studio.mjs",
+			"args": [],
+			"timeout": 1500000,
+			"topics": ["Open in Studio"]
+		}
+	]
+}

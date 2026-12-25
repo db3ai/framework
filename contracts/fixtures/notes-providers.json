@@ -1,0 +1,22 @@
+{
+	"provider": "fixture",
+	"owner": { "name": "Notes owner", "email": "provider-owner@example.test", "password": "Existing Notes pass 20" },
+	"peer": { "name": "Notes peer", "email": "provider-peer@example.test", "password": "Independent Notes pass 21" },
+	"proofs": {
+		"owner-proof": { "subject": "Fixture-Owner", "email": "provider-owner@example.test" },
+		"updated-proof": { "subject": "Fixture-Owner", "email": "provider-peer@example.test" },
+		"colliding-email-proof": { "subject": "fixture-owner", "email": "provider-owner@example.test" },
+		"second-subject-proof": { "subject": "another-stable-subject", "email": "provider-owner@example.test" },
+		"new-subject-proof": { "subject": "new-provider-only-account", "email": "provider-new@example.test" }
+	},
+	"newPassword": "New provider account pass 22",
+	"foreignOrigin": "https://foreign.example.test",
+	"absentProof": "unverified-proof",
+	"staleMinutes": 16,
+	"responses": {
+		"conflict": { "message": "That sign-in provider could not be connected." },
+		"last": { "message": "Add another sign-in method before removing this one." },
+		"stale": { "message": "Sign in again to manage sign-in providers." },
+		"missing": { "message": "Sign-in provider not found." }
+	}
+}

@@ -1,0 +1,13 @@
+{
+	"contract": "auth.notes-identity",
+	"version": 1,
+	"initialStage": "account_created",
+	"initialPreferences": { "preferences": { "noteView": "list" } },
+	"updatedPreferences": { "preferences": { "noteView": "grid" } },
+	"rejectedChanges": [
+		{},
+		{ "noteView": "unknown" },
+		{ "noteView": "grid", "lifecycleStage": "forged" },
+		{ "noteView": "grid", "passwordHash": "fixture-invalid" }
+	]
+}

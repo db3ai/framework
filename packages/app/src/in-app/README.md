@@ -125,10 +125,8 @@ is about. When the reader opens that thing, `readSubject(subject, scope)` marks
 every unread item about it read; `readAll(scope)` clears the scoped inbox.
 `inbox({ scope, view: 'unread' })` lists only unread items. A message's `context`
 holds up to 8 short labels, such as `{ app: 'shop' }`, so a UI can count unread
-items per area. `isUnread(id)` lets trusted server work check an item without a
-request context, and `claimFollowUp(id, 'push' | 'mail')` claims the one push or
-email about a still-unread item (`releaseFollowUp` gives it back after a failed
-send), which is how held notifications never go out twice.
+items per area. Trusted server work calls `isUnread(id)` to check an item.
+The [notification service](../notifications/README.md) owns held deliveries.
 
 ```ts
 await app().inApp.send(userId, { title: 'Chat finished', body: 'Open it to review.', context: { app: 'shop' } }, { scope, type: 'ai.conversation', key: occurrenceId, subject: `ai.conversation:${id}` });

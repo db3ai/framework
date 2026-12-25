@@ -1,0 +1,25 @@
+{
+	"version": 1,
+	"generatedPattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+	"application": {
+		"input": "\t01arz3ndektsv4rrffq69g5fav ",
+		"key": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"external": "01ArZ3nDekTsV4rRfFq69G5Faw"
+	},
+	"legacy": {
+		"key": "01arz3ndektsv4rrffq69g5fax",
+		"reference": "01arz3ndektsv4rrffq69g5fav",
+		"external": "01arz3ndektsv4rrffq69g5fay"
+	},
+	"database": {
+		"key": "01arz3ndektsv4rrffq69g5faz",
+		"token": "01aRz3nDeKtSv4rRfFq69g5FB0",
+		"explicit": "01ARZ3NDEKTSV4RRFFQ69G5FB1"
+	},
+	"rejected": [
+		{ "field": "reference", "value": "81ARZ3NDEKTSV4RRFFQ69G5FAV", "code": "ulid" },
+		{ "field": "reference", "value": "01ARZ3NDEKTSV4RRFFQ69G5FAI", "code": "ulid" },
+		{ "field": "external", "value": " 01ARZ3NDEKTSV4RRFFQ69G5FAV", "code": "maxLength" },
+		{ "field": "id", "value": " ", "code": "required" }
+	]
+}

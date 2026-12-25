@@ -1,0 +1,14 @@
+{
+	"version": 1,
+	"appId": "workspace_notes",
+	"specPath": "/api/note-workspaces/openapi.json",
+	"referencePath": "/api/note-workspaces/reference.md",
+	"mcpPath": "/api/note-workspaces/mcp",
+	"workspace": "Memo API",
+	"sibling": "Another workspace",
+	"httpText": "Saved through the described HTTP route.",
+	"toolText": "Saved through the workspace tool.",
+	"siblingText": "This workspace has its own memo.",
+	"tools": ["memo", "put_memo"],
+	"protocolVersions": ["2025-06-18", "2025-03-26"]
+}

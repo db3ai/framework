@@ -218,6 +218,9 @@ export interface DbWriteOptions {
 
 	/** Database value conversion context for driver-specific field storage. */
 	valueOptions?: DatabaseValueOptions;
+
+	/** Registers a field update to apply after the SQL statement succeeds. */
+	afterWrite?: (apply: () => void) => void;
 }
 
 /**
@@ -451,6 +454,7 @@ export abstract class FieldType<
 	private $record?: unknown;
 	private $state?: TState;
 	private $activeContext?: FieldContext;
+	private $loaded = true;
 
 	constructor(public readonly config: FieldConfig = {}) { }
 
@@ -509,6 +513,12 @@ export abstract class FieldType<
 
 	set value(input: TInput) {
 		this.setValue(this.state, input);
+		this.$loaded = true;
+	}
+
+	/** Reports whether the value was selected or explicitly assigned on this record. */
+	get loaded(): boolean {
+		return this.$loaded || this.dirty;
 	}
 
 	/**
@@ -537,6 +547,12 @@ export abstract class FieldType<
 	 */
 	hydrate(row: DbRow): void {
 		this.setFromDb(this.state, row);
+		this.$loaded = this.isColumnLoaded(row);
+	}
+
+	/** Detects column presence independently of SQL NULL and model defaults. */
+	protected isColumnLoaded(row: DbRow): boolean {
+		return Object.hasOwn(row, this.column);
 	}
 
 	/**
@@ -550,7 +566,15 @@ export abstract class FieldType<
 	 * Returns database write data for this bound field.
 	 */
 	async getBoundDataForDb(options: DbWriteOptions): Promise<DbWriteData> {
+		if (!options.isInsert && options.onlyDirty && !this.loaded && !this.writesWhenUnloaded(options)) {
+			return {};
+		}
 		return this.getDataForDb(this.state, options);
+	}
+
+	/** Allows an automatic field to contribute values even when omitted by a query. */
+	protected writesWhenUnloaded(_options: DbWriteOptions): boolean {
+		return false;
 	}
 
 	/**
@@ -571,6 +595,7 @@ export abstract class FieldType<
 	 * Marks this bound field as clean.
 	 */
 	markBoundClean(): void {
+		this.$loaded = this.loaded;
 		this.markClean(this.state);
 	}
 
@@ -1213,7 +1238,7 @@ export abstract class FieldType<
 	 *
 	 * Use a default factory for custom objects that cannot be copied safely.
 	 */
-	private getDefaultValue(): TValue {
+	protected getDefaultValue(): TValue {
 		if (typeof this.config.default === 'function') {
 			return (this.config.default as () => unknown)() as TValue;
 		}

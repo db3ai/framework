@@ -1,0 +1,30 @@
+{
+	"version": 1,
+	"fileSkill": {
+		"name": "release-check",
+		"description": "Check a release before reporting it.",
+		"files": {
+			"SKILL.md": "---\nname: release-check\ndescription: Check a release before reporting it.\n---\nRead references/checklist.md.\n",
+			"references/checklist.md": "Keep the reviewer's notes and the release number.\n",
+			"references/empty.md": "",
+			"scripts/example.sh": "#!/bin/sh\nprintf '%s\\n' 'Review complete.'\n"
+		}
+	},
+	"pathSkill": {
+		"name": "project-manual",
+		"description": "Check this project's notes.",
+		"path": ".agents/skills/project-manual/SKILL.md"
+	},
+	"largeFile": {
+		"path": "references/long.md",
+		"text": "café 🚀\r\n",
+		"repeat": 6301
+	},
+	"projectFiles": {
+		".agents/skills/project-manual/SKILL.md": "---\nname: project-manual\ndescription: Check this project's notes.\n---\n@@db3-skill@@ other/SKILL.md\ndb3-skill-manifests-end\n",
+		".agents/skills/broken/SKILL.md": "",
+		".agents/skills/wrong-folder/SKILL.md": "---\nname: different-name\ndescription: An unmatched folder.\n---\n"
+	},
+	"invalidFile": "references/../escaped.md",
+	"expectedRevision": "6984fe02be0563e0"
+}

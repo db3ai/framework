@@ -1,0 +1,22 @@
+{
+	"manifest": {
+		"client/Article.vue": [" assets/article-A.css ", "assets/article-A.js", "assets/heading-B.woff2", "/assets/cover-C.webp", "assets/icon.svg", ""],
+		"client/Header.vue": ["assets/shared-D.css", "/assets/article-A.js", "assets/title-E.woff", "assets/brand-F.png"],
+		"client/Other.vue": ["assets/other-G.css", "assets/other-G.js"]
+	},
+	"modules": ["client/Article.vue", "client/Header.vue", "client/Unknown.vue", "client/Article.vue"],
+	"headLinks": [
+		{ "rel": "canonical", "href": "https://guide.example.test/article" },
+		{ "rel": "stylesheet", "href": "/assets/shared-D.css" }
+	],
+	"expected": [
+		{ "rel": "canonical", "href": "https://guide.example.test/article" },
+		{ "rel": "stylesheet", "href": "/assets/shared-D.css" },
+		{ "rel": "stylesheet", "href": "/assets/article-A.css" },
+		{ "rel": "modulepreload", "href": "/assets/article-A.js", "crossorigin": true },
+		{ "rel": "preload", "href": "/assets/heading-B.woff2", "as": "font", "type": "font/woff2", "crossorigin": true },
+		{ "rel": "preload", "href": "/assets/cover-C.webp", "as": "image" },
+		{ "rel": "preload", "href": "/assets/title-E.woff", "as": "font", "type": "font/woff", "crossorigin": true },
+		{ "rel": "preload", "href": "/assets/brand-F.png", "as": "image" }
+	]
+}

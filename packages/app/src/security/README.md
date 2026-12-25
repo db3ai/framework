@@ -42,30 +42,16 @@ import { defineConfig, env } from '@db3.ai/app/config';
 import { ensureAppKey, type SecurityOptions } from '@db3.ai/app/security';
 
 export default defineConfig({
-	key: env.string('APP_KEY') || ensureAppKey(),
+	key: env.string('APP_KEY')?.trim() || ensureAppKey(),
 	cipher: 'aes-256-gcm',
 } satisfies SecurityOptions);
 ```
 
-`ensureAppKey()` is a convention-based convenience for application config. It
-always uses `APP_KEY` and `.env`: an existing non-empty value is preserved, a
-missing value is generated and written to `.env`, and a persistence failure
-throws `SecurityError` so startup fails. The security service itself does not
-read environment variables or write files; `app().config` remains the boundary
-between environment configuration and framework services.
-
-The same key must be available to every API and worker process that reads or
-writes encrypted data. Back it up separately from the database: losing or
-changing the key makes existing ciphertext unreadable. Key rotation is not yet
-implemented, so replace the key only as part of a deliberate data re-encryption
-operation.
-
-Writable dotenv files are convenient for local and single-host environments.
-Production containers commonly use a read-only application filesystem and
-inject secrets through their deployment platform. Providing `APP_KEY`
-externally bypasses `ensureAppKey()` and no file write is attempted. Replicated
-processes must receive one shared key rather than generating separate keys into
-ephemeral files.
+`ensureAppKey()` uses a nonempty `APP_KEY` or prepares it in the project's
+writable `.env`. A persistence failure stops setup. Keep key resolution in
+`app().config` and pass the same deployment-managed key to every web and worker
+process. Back it up separately from the database. Changing it requires
+re-encrypting saved data.
 
 Keys can also be generated explicitly when provisioning a deployment:
 

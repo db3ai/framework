@@ -5,32 +5,36 @@ import ThemeToggle from './ThemeToggle.vue';
 import NotificationInbox from './NotificationInbox.vue';
 import CollaborationDemo from './CollaborationDemo.vue';
 import AppWorkspace from './AppWorkspace.vue';
+import PasskeySettings from './PasskeySettings.vue';
 import { api } from './api';
+import { useNotesLogin } from './useNotesLogin';
+import { supportsPasskeys } from './passkeys';
 
 /** Public, deliberately limited account view. */
 interface User { id: string; name: string; email: string }
 /** Note JSON returned through the model's field serialization. */
 interface Note { id: string; title: string; body: string }
-const config = ref({ name: 'My DB3 app', aiEnabled: false });
+const config = ref({ name: 'My DB3 app', aiEnabled: false, passwordRecoveryEnabled: false, accountMergeEnabled: false, webPushEnabled: false, passkeyEnabled: false });
 const user = ref<User | null>(null);
 const notes = ref<Note[]>([]);
 const page = ref('home');
 const appRoute = ref('apps');
+const { name, email, password, challenge, code, clearChallenge, signIn, signInWithPasskey } = useNotesLogin();
+const passkeyBrowser = supportsPasskeys();
 
 /** Restores explicit app destinations after refresh and browser back/forward navigation. */
 function readRoute() {
+	clearChallenge();
 	const route = location.hash.slice(1);
 	if (route === 'apps' || route.startsWith('apps/')) { appRoute.value = route; page.value = 'apps'; }
 	else if (route === 'collaboration') page.value = 'collaboration';
-	else if (route === 'notes') page.value = user.value ? 'notes' : 'login';
+	else if (route === 'passkeys' && config.value.passkeyEnabled) page.value = user.value ? 'passkeys' : 'login';
+	else if (route === 'notes' || route === 'login') page.value = user.value ? 'notes' : 'login';
 	else page.value = user.value ? 'notes' : 'home';
 }
 const ready = ref(false);
 const busy = ref(false);
 const error = ref('');
-const name = ref('');
-const email = ref('');
-const password = ref('');
 const title = ref('');
 const body = ref('');
 const summaries = ref<Record<string, string>>({});
@@ -38,6 +42,13 @@ const summarising = ref('');
 
 /** Opens the public playground and preserves its location across refreshes. */
 function openCollaboration() { page.value = 'collaboration'; location.hash = 'collaboration'; }
+
+/** Opens credential entry and drops any pending sign-in from a previous account form. */
+function openAccount(target: 'login' | 'register') {
+	clearChallenge();
+	error.value = '';
+	page.value = target;
+}
 
 /** Runs UI work with a visible failure state and reliable busy cleanup. */
 async function perform(work: () => Promise<void>) {
@@ -57,8 +68,19 @@ async function refreshSession() {
 
 /** Registers or signs in; passwords are cleared once the attempt finishes. */
 async function authenticate() {
+	if (busy.value) return;
 	await perform(async () => {
-		try { await api(page.value === 'register' ? '/register' : '/login', { email: email.value, password: password.value, ...(page.value === 'register' ? { name: name.value } : {}) }); } finally { password.value = ''; }
+		if (!await signIn(page.value === 'register')) return;
+		await refreshSession();
+		readRoute();
+	});
+}
+
+/** Opens the browser passkey prompt and reads the newly issued Notes session. */
+async function authenticateWithPasskey() {
+	if (busy.value) return;
+	await perform(async () => {
+		if (!await signInWithPasskey()) return;
 		await refreshSession();
 		readRoute();
 	});
@@ -93,7 +115,10 @@ onMounted(async () => {
 	ready.value = true;
 	readRoute();
 });
-onUnmounted(() => window.removeEventListener('hashchange', readRoute));
+onUnmounted(() => {
+	clearChallenge();
+	window.removeEventListener('hashchange', readRoute);
+});
 </script>
 
 <template>
@@ -103,10 +128,15 @@ onUnmounted(() => window.removeEventListener('hashchange', readRoute));
 				<a href="/" class="text-lg font-semibold tracking-tight">{{ config.name }}</a>
 				<div class="flex items-center gap-3">
 					<template v-if="user"><a href="#notes" class="text-sm underline">Notebook</a><a href="#apps" class="text-sm underline">Apps</a></template>
+					<a v-if="user" href="/notes/workspaces.html" class="text-sm underline">Workspaces</a>
+					<a v-if="user" href="/auth/sessions.html" class="text-sm underline">Signed-in devices</a>
+					<a v-if="user && config.passkeyEnabled" href="#passkeys" class="text-sm underline">Passkeys</a>
+					<a v-if="user && config.accountMergeEnabled" href="/auth/merge.html" class="text-sm underline">Merge accounts</a>
+					<a v-if="user && config.webPushEnabled" href="/notes/push.html" class="text-sm underline">Device notifications</a>
 					<button class="text-sm underline" @click="openCollaboration">Live rooms</button>
 					<ThemeToggle />
 					<template v-if="user"><span class="hidden text-sm text-muted-fg sm:inline">{{ user.name }}</span><DomButton variant="ghost" :disabled="busy" @click="logout">Sign out</DomButton></template>
-					<template v-else><DomButton variant="ghost" @click="page = 'login'; error = ''">Sign in</DomButton><DomButton @click="page = 'register'; error = ''">Get started</DomButton></template>
+					<template v-else><DomButton variant="ghost" :disabled="busy" @click="openAccount('login')">Sign in</DomButton><DomButton :disabled="busy" @click="openAccount('register')">Get started</DomButton></template>
 				</div>
 			</nav>
 		</header>
@@ -116,6 +146,7 @@ onUnmounted(() => window.removeEventListener('hashchange', readRoute));
 			<p v-if="!ready" role="status">Loading your app…</p>
 			<CollaborationDemo v-else-if="page === 'collaboration'" :user="user" />
 			<AppWorkspace v-else-if="user && page === 'apps'" :key="user.id" :route="appRoute" />
+			<PasskeySettings v-else-if="user && page === 'passkeys'" :key="user.id" />
 			<section v-else-if="page === 'home' && !user" class="max-w-3xl py-12 sm:py-20">
 				<p class="mb-6 text-sm font-medium uppercase tracking-widest text-muted-fg">Built with DB3</p>
 				<h1 class="text-5xl font-semibold leading-tight tracking-tight sm:text-7xl">Your app starts here.</h1>
@@ -124,14 +155,20 @@ onUnmounted(() => window.removeEventListener('hashchange', readRoute));
 				<div class="mt-16 grid gap-8 border-t border-border pt-8 sm:grid-cols-3"><div><h2 class="font-semibold">Your account</h2><p class="mt-2 text-sm text-muted-fg">Password login and private sessions.</p></div><div><h2 class="font-semibold">Your notes</h2><p class="mt-2 text-sm text-muted-fg">Real records saved in your database.</p></div><div><h2 class="font-semibold">Your AI key</h2><p class="mt-2 text-sm text-muted-fg">Optional AI, configured on your server.</p></div></div>
 			</section>
 			<section v-else-if="!user" class="mx-auto max-w-md py-8">
-				<h1 class="text-3xl font-semibold tracking-tight">{{ page === 'register' ? 'Make yourself at home.' : 'Welcome back.' }}</h1>
-				<p class="mt-3 text-muted-fg">{{ page === 'register' ? 'Create an account to start your private notebook.' : 'Sign in to your notebook.' }}</p>
-				<form class="mt-8 space-y-5" @submit.prevent="authenticate">
-					<label v-if="page === 'register'" class="block text-sm">Name<input v-model="name" class="form-input mt-2" autocomplete="name" required maxlength="120"></label>
-					<label class="block text-sm">Email<input id="email" v-model="email" class="form-input mt-2" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="255"></label>
-					<label class="block text-sm">Password<input id="password" v-model="password" class="form-input mt-2" name="password" type="password" :autocomplete="page === 'register' ? 'new-password' : 'current-password'" required minlength="12" maxlength="128"><span class="mt-2 block text-xs text-muted-fg">At least 12 characters.</span></label>
-					<DomButton type="submit" class="w-full" :loading="busy">{{ page === 'register' ? 'Create account' : 'Sign in' }}</DomButton>
+				<h1 id="account-heading" class="text-3xl font-semibold tracking-tight">{{ challenge ? 'Verify your sign-in' : page === 'register' ? 'Make yourself at home.' : 'Welcome back.' }}</h1>
+				<form aria-labelledby="account-heading" class="mt-8 space-y-5" @submit.prevent="authenticate">
+					<label v-if="challenge" class="block text-sm">Authenticator or recovery code<input v-model="code" class="form-input mt-2" name="code" autocomplete="one-time-code" required minlength="6" maxlength="20"></label>
+					<template v-else>
+						<label v-if="page === 'register'" class="block text-sm">Name<input v-model="name" class="form-input mt-2" autocomplete="name" required maxlength="120"></label>
+						<label class="block text-sm">Email<input id="email" v-model="email" class="form-input mt-2" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="255"></label>
+						<label class="block text-sm">Password<input id="password" v-model="password" class="form-input mt-2" name="password" type="password" :autocomplete="page === 'register' ? 'new-password' : 'current-password'" :aria-describedby="page === 'register' ? 'account-password-length' : undefined" required minlength="12" maxlength="128"></label>
+						<p v-if="page === 'register'" id="account-password-length" class="text-xs text-muted-fg">At least 12 characters.</p>
+					</template>
+					<DomButton type="submit" class="w-full" :loading="busy">{{ challenge ? 'Verify your sign-in' : page === 'register' ? 'Create account' : 'Sign in' }}</DomButton>
 				</form>
+				<DomButton v-if="!challenge && page === 'login' && config.passkeyEnabled && passkeyBrowser" variant="secondary" class="mt-4 w-full" :disabled="busy" @click="authenticateWithPasskey">Sign in with a passkey</DomButton>
+				<button v-if="challenge" type="button" :disabled="busy" class="mt-5 text-sm underline underline-offset-4" @click="openAccount('login')">Use password again</button>
+				<a v-else-if="page === 'login' && config.passwordRecoveryEnabled" class="mt-5 inline-block text-sm underline underline-offset-4" href="/auth/recovery.html">Forgot password?</a>
 			</section>
 			<section v-else id="notebook" class="grid gap-10 lg:grid-cols-[200px_1fr]">
 				<aside><p class="text-xs font-medium uppercase tracking-widest text-muted-fg">Your workspace</p><h1 class="mt-4 text-2xl font-semibold tracking-tight">Notebook</h1><p class="mt-3 text-sm leading-relaxed text-muted-fg">A working example of Auth, ActiveRecord and AI.</p><a class="mt-6 inline-block text-sm underline underline-offset-4" href="https://db3.ai/framework/docs/active-record">Build your next feature</a></aside>
@@ -147,7 +184,11 @@ onUnmounted(() => window.removeEventListener('hashchange', readRoute));
 					<p v-if="!notes.length" class="py-8 text-muted-fg">Your first note will appear here once you save it.</p>
 					<article v-for="note in notes" :key="note.id" class="border-b border-border py-7">
 						<h2 class="break-words text-lg font-semibold">{{ note.title }}</h2><p class="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-fg">{{ note.body }}</p>
-						<div class="mt-5 flex gap-2"><DomButton variant="secondary" size="sm" :disabled="!config.aiEnabled || busy" :loading="summarising === note.id" @click="summarise(note)">Summarise with AI</DomButton><DomButton variant="ghost" size="sm" :disabled="busy" @click="deleteNote(note)">Delete</DomButton></div>
+						<div class="mt-5 flex flex-wrap items-center gap-3">
+							<a :href="'/notes/assistant.html?note=' + encodeURIComponent(note.id)" class="text-sm font-medium text-primary underline underline-offset-4">Ask about this note</a>
+							<DomButton variant="secondary" size="sm" :disabled="!config.aiEnabled || busy" :loading="summarising === note.id" @click="summarise(note)">Summarise with AI</DomButton>
+							<DomButton variant="ghost" size="sm" :disabled="busy" @click="deleteNote(note)">Delete</DomButton>
+						</div>
 						<div v-if="summaries[note.id]" class="mt-5 border-l-2 border-primary pl-4" role="status"><h3 class="text-sm font-medium">AI summary</h3><p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{{ summaries[note.id] }}</p></div>
 					</article>
 				</div>

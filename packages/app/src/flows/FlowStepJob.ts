@@ -49,6 +49,7 @@ export class FlowStepJob extends QueueableJob<FlowStepJobData> {
 			this.data.runId,
 			this.data.blockId,
 			context.job,
+			context.assertOwnership,
 		);
 	}
 }

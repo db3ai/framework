@@ -99,19 +99,38 @@ describe('Events', () => {
 
 	it('invokes one-shot listeners at most once across overlapping dispatches', async () => {
 		const events = new Events();
+		let openGate!: () => void;
+		const gate = new Promise<void>(resolve => { openGate = resolve; });
 		const listener = vi.fn(async () => {
 			await Promise.resolve();
 		});
 
+		const removeGate = events.listen(WebsiteCrawled, () => gate);
 		events.once(WebsiteCrawled, listener);
-
-		await Promise.all([
+		const dispatched = [
 			events.dispatch(new WebsiteCrawled('website-1')),
 			events.dispatch(new WebsiteCrawled('website-2')),
-		]);
+		];
+		expect(listener).not.toHaveBeenCalled();
+		openGate();
+		await Promise.all(dispatched);
+		removeGate();
 
 		expect(listener).toHaveBeenCalledOnce();
 		expect(events.hasListeners(WebsiteCrawled)).toBe(false);
+	});
+
+	it('keeps new listeners when an older registration is later unsubscribed', async () => {
+		const events = new Events();
+		const unsubscribe = events.listen(WebsiteCrawled, vi.fn());
+		events.forget(WebsiteCrawled);
+		const listener = vi.fn();
+		events.listen(WebsiteCrawled, listener);
+
+		unsubscribe();
+		await events.dispatch(new WebsiteCrawled('website-1'));
+
+		expect(listener).toHaveBeenCalledOnce();
 	});
 
 	it('propagates listener failures and does not run later listeners', async () => {

@@ -3,6 +3,7 @@ import * as pty from 'node-pty';
 import type { OutputChunk, ProcessDefinition, ProcessSnapshot, ProcessStatus } from '../../shared/contracts.js';
 import { detectPort } from '../../shared/detectPort.js';
 import { emptyHistory, pushSample, type UsageHistory } from '../../shared/usageHistory.js';
+import { readProjectEnvironment } from '@db3.ai/app/console/project';
 import { displayCommand } from '../../shared/workerArgs.js';
 import { ScrollbackBuffer } from './ScrollbackBuffer.js';
 
@@ -136,12 +137,13 @@ export class SupervisedProcess {
 		let term: pty.IPty;
 		try {
 			const [file, ...argv] = command?.length ? command : [this.options.npm ?? 'npm', 'run', script, ...(args.length ? ['--', ...args] : [])];
+			const settings = this.definition.projectEnvironment ? readProjectEnvironment(this.cwd) : {};
 			term = pty.spawn(file, argv, {
 				name: 'xterm-256color',
 				cols: this.size.cols,
 				rows: this.size.rows,
 				cwd: this.cwd,
-				env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'db3-dock', ...this.options.env } as Record<string, string>,
+				env: { ...process.env, ...settings, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'db3-dock', ...this.options.env } as Record<string, string>,
 			});
 		} catch (error) {
 			this.note(`Failed to start: ${(error as Error).message}`);

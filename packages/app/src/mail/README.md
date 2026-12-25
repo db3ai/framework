@@ -1,13 +1,9 @@
 # Mail
 
-`@db3.ai/app/mail` provides a small provider-independent boundary for
-outbound application email. It checks that recipients and body content are present, resolves
-a default sender, and delegates delivery to an injectable `MailTransport`.
-
-The service owns message normalization and the built-in file, Mailgun, and
-Resend transports. Applications own templates, localization, recipient policy,
-queueing, and deciding which business event should send a message. Sending is
-immediate; use the Queue service when delivery must be durable or retried.
+`@db3.ai/app/mail` checks that recipients and content are present, resolves
+the sender and submits one message through a `MailTransport`. It includes
+file, Mailgun and Resend transports. Applications own templates, localization
+and recipient policy. Use Queue for durable delivery and retries.
 
 ## Run a welcome email without sending it
 
@@ -88,7 +84,7 @@ MAIL_FILE_DIRECTORY=storage/mail
 ```
 
 `MAIL_TRANSPORT` supports `file`, `mailgun`, or `resend`. `MAIL_MAILER` is
-accepted as a legacy fallback when `MAIL_TRANSPORT` is absent. An absent or
+accepted as a legacy fallback when `MAIL_TRANSPORT` is empty or absent. An empty or
 unrecognized value selects the file transport, keeping local development from
 accidentally sending external email.
 

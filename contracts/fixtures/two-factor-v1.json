@@ -1,0 +1,26 @@
+{
+	"version": 1,
+	"authenticator": {
+		"secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+		"stepSeconds": 30,
+		"vectors": [
+			{ "seconds": 59, "code": "287082" },
+			{ "seconds": 1111111109, "code": "081804" },
+			{ "seconds": 1111111111, "code": "050471" },
+			{ "seconds": 1234567890, "code": "005924" },
+			{ "seconds": 2000000000, "code": "279037" },
+			{ "seconds": 20000000000, "code": "353130" }
+		]
+	},
+	"account": { "name": "Factor fixture", "email": "notes-factor@example.test", "password": "Notes authenticator pass 68" },
+	"replacementPassword": "Notes replacement pass 93",
+	"provider": { "name": "fixture", "credential": "verified-factor-actor", "subject": "notes-factor-owner" },
+	"foreignOrigin": "https://foreign.example.test",
+	"wrongCode": "invalid-code",
+	"recoveryCodes": 10,
+	"maxFailedAttempts": 10,
+	"messages": {
+		"expired": "This sign-in has expired. Sign in again.",
+		"limited": "Too many two-factor attempts. Try again later."
+	}
+}

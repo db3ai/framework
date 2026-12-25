@@ -1,0 +1,156 @@
+{
+	"version": 1,
+	"cases": [
+		{
+			"name": "use the framework defaults",
+			"environment": {
+				"DB_DATABASE": "notes"
+			},
+			"expected": {
+				"dialect": "mysql",
+				"host": "127.0.0.1",
+				"port": 3306,
+				"user": "root",
+				"password": "",
+				"database": "notes",
+				"minimum": 0,
+				"maximum": 10
+			}
+		},
+		{
+			"name": "use Cloud database fields and preserve raw credentials",
+			"environment": {
+				"DB_CONNECTION": " MariaDB ",
+				"DB_HOST": "mariadb",
+				"DB_PORT": "13306",
+				"DB_USER": "notes@tenant%2F",
+				"DB_PASSWORD": "fixture %2F:+/#?&=",
+				"DB_DATABASE": "notes fixtures",
+				"DB_POOL_MIN": "2",
+				"DB_POOL_MAX": "4"
+			},
+			"expected": {
+				"dialect": "mariadb",
+				"host": "mariadb",
+				"port": 13306,
+				"user": "notes@tenant%2F",
+				"password": "fixture %2F:+/#?&=",
+				"database": "notes fixtures",
+				"minimum": 2,
+				"maximum": 4
+			}
+		},
+		{
+			"name": "take credentials and network endpoint from the URL",
+			"environment": {
+				"DB_CONNECTION": "mariadb",
+				"DATABASE_URL": "mysql://app%40fixture:p%252F%40%2B%3A%23%2F%3F%26%3D@127.0.0.1:3322/notes_url?timezone=%2B05%3A45",
+				"DB_HOST": "unused.example.test",
+				"DB_PORT": "invalid-field",
+				"DB_USER": "unused-user",
+				"DB_PASSWORD": "unused-password",
+				"DB_DATABASE": "unused-database",
+				"DB_POOL_MAX": "6"
+			},
+			"expected": {
+				"dialect": "mariadb",
+				"host": "127.0.0.1",
+				"port": 3322,
+				"user": "app@fixture",
+				"password": "p%2F@+:#/?&=",
+				"database": "notes_url",
+				"minimum": 0,
+				"maximum": 6
+			}
+		},
+		{
+			"name": "resolve the mysql2 alias with an IPv6 host",
+			"environment": {
+				"DB_CONNECTION": " MYSQL2 ",
+				"DB_HOST": "::1",
+				"DB_DATABASE": "notes",
+				"DB_POOL_MIN": "1",
+				"DB_POOL_MAX": "1"
+			},
+			"expected": {
+				"dialect": "mysql",
+				"host": "::1",
+				"port": 3306,
+				"user": "root",
+				"password": "",
+				"database": "notes",
+				"minimum": 1,
+				"maximum": 1
+			}
+		},
+		{
+			"name": "fall back from empty optional fields",
+			"environment": {
+				"DB_CONNECTION": "",
+				"DB_HOST": "",
+				"DB_PORT": "",
+				"DB_USER": "",
+				"DB_PASSWORD": "",
+				"DB_DATABASE": "notes",
+				"DB_POOL_MIN": "",
+				"DB_POOL_MAX": ""
+			},
+			"expected": {
+				"dialect": "mysql",
+				"host": "127.0.0.1",
+				"port": 3306,
+				"user": "root",
+				"password": "",
+				"database": "notes",
+				"minimum": 0,
+				"maximum": 10
+			}
+		},
+		{
+			"name": "require a database for individual settings",
+			"environment": {
+				"DB_CONNECTION": "mariadb"
+			},
+			"error": "DB_DATABASE"
+		},
+		{
+			"name": "reject an unresolved connection name",
+			"environment": {
+				"DB_CONNECTION": "sqlite",
+				"DB_DATABASE": "notes"
+			},
+			"error": "DB_CONNECTION"
+		},
+		{
+			"name": "reject a malformed database URL",
+			"environment": {
+				"DATABASE_URL": "invalid-url-fixture"
+			},
+			"error": "URL"
+		},
+		{
+			"name": "reject a minimum above the configured limit",
+			"environment": {
+				"DB_DATABASE": "notes",
+				"DB_POOL_MIN": "4",
+				"DB_POOL_MAX": "2"
+			},
+			"error": "min"
+		},
+		{
+			"name": "reject a fractional pool maximum",
+			"environment": { "DB_DATABASE": "notes", "DB_POOL_MAX": "2.5" },
+			"error": "max"
+		},
+		{
+			"name": "reject a zero pool maximum",
+			"environment": { "DB_DATABASE": "notes", "DB_POOL_MAX": "0" },
+			"error": "max"
+		},
+		{
+			"name": "reject a pool maximum above the supported integer range",
+			"environment": { "DB_DATABASE": "notes", "DB_POOL_MAX": "2147483648" },
+			"error": "max"
+		}
+	]
+}

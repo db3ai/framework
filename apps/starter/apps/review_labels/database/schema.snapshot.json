@@ -1,0 +1,30 @@
+{
+	"formatVersion": 1,
+	"dialect": "mariadb",
+	"tables": [
+		{
+			"name": "review_labels_labels",
+			"comment": null,
+			"columns": [
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "label",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [],
+			"foreignKeys": []
+		}
+	]
+}

@@ -16,8 +16,8 @@ export class DatabaseMigrationLockError extends Error {
 }
 
 /**
- * Error raised when an existing untracked database cannot safely adopt the
- * sole initial migration without executing its DDL.
+ * Error raised when an existing untracked database differs from the reviewed
+ * end-state snapshot for the migration history.
  */
 export class DatabaseMigrationBaselineError extends Error {
 	/**
@@ -26,7 +26,7 @@ export class DatabaseMigrationBaselineError extends Error {
 	 * @param plan - Differences between the existing database and initial snapshot.
 	 */
 	constructor(public readonly plan: SchemaMigrationPlan) {
-		super('Existing database does not match the initial schema snapshot.');
+		super('Existing database does not match the migration baseline.');
 		this.name = 'DatabaseMigrationBaselineError';
 	}
 }

@@ -20,7 +20,7 @@ This package owns reusable runtime services and data-layer mechanics:
 - `validation`: request-data validation for routes, services, and jobs.
 - `auth`: user identity, configurable auth providers, auth tokens, password reset tokens, and password hashing.
 - `ai`: agents with function calls, streaming, durable conversations, provider request tracking, images, embeddings, structured output and failover.
-- `queue`: database-backed dispatch, handlers, job classes, retry/failure records, and workers.
+- `queue`: SQL and Redis dispatch, handlers, job classes, retry and failure records, and workers.
 - `serialization`: registered root-constructor serialization from ordinary JSON state, with ActiveRecord identity references as the only special nested value.
 - `scheduler`: code-owned daily schedules, durable occurrence claims, queue correlation, and a dedicated worker.
 - `flows`: code-backed graph definitions, queue orchestration, durable block observability, nested flows, and replay.
@@ -133,6 +133,9 @@ The scaffold directs AI tools to the installed
 `@db3.ai/app/agent-instructions` export. Those installed instructions are the
 consumer-facing source of truth for application layout, boundaries, naming,
 and verification.
+
+Print the installed guide with `npx db3-agents --instructions`. Use `--check`
+to verify the framework markers in an application's instruction file.
 
 ## Testing
 

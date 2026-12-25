@@ -24,10 +24,12 @@ export class BillingCharge extends ActiveRecord {
 			bucket: field.string({ length: 120, maxLength: 120, comment: 'Credit bucket for credit packs.' }),
 			wallet: field.string({ length: 191, maxLength: 191, comment: 'Wallet a credit pack goes to; empty for the owner itself.' }),
 			credits: field.integer({ unsigned: true, comment: 'Credits granted when paid.' }),
+			invoiceCustomerId: field.string({ column: 'invoice_customer_id', length: 255, maxLength: 255, comment: 'Frozen invoice customer for retries after an uncertain charge.' }),
 			providerId: field.string({ column: 'provider_id', length: 255, maxLength: 255, unique: true }),
 			payUrl: field.string({ column: 'pay_url', length: 2048, maxLength: 2048 }),
 			failureReason: field.string({ column: 'failure_reason', length: 255, maxLength: 255 }),
 			paidAt: field.timestamp({ column: 'paid_at' }),
+			planNotifiedAt: field.timestamp({ column: 'plan_notified_at' }),
 			createdAt: field.timestamp({ column: 'created_at', auto: 'create' }),
 		};
 	}
@@ -44,9 +46,11 @@ export class BillingCharge extends ActiveRecord {
 	declare bucket: string | null;
 	declare wallet: string | null;
 	declare credits: number | null;
+	declare invoiceCustomerId: string | null;
 	declare providerId: string | null;
 	declare payUrl: string | null;
 	declare failureReason: string | null;
 	declare paidAt: Date | null;
+	declare planNotifiedAt: Date | null;
 	declare createdAt: Date;
 }

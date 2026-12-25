@@ -1,0 +1,139 @@
+{
+	"version": 1,
+	"cases": [
+		{
+			"id": "retain-input-types",
+			"data": {
+				"active": " YES ",
+				"age": " 0x2a ",
+				"ratio": "8.5e-1",
+				"count": "0b11",
+				"quantity": "\ufeff0o10\ufeff",
+				"owner": "ignored-by-rules",
+				"payload": {},
+				"tags": ["personal"],
+				"title": "😀",
+				"slug": "Note:Draft",
+				"site": "example.test/info/http://sample",
+				"email": "notes+test@example.test",
+				"reference": "01arz3ndektsv4rrffq69g5fav",
+				"uuid": "123e4567-e89b-12d3-a456-426614174000"
+			},
+			"rules": {
+				"active": ["boolean"],
+				"age": ["required", "integer", "min:18", "max:120"],
+				"ratio": ["number", "max:1"],
+				"count": ["integer", "min:0b10"],
+				"quantity": ["integer", "min:8"],
+				"payload": ["object"],
+				"tags": ["array", "min:1", "maxLength:3"],
+				"title": ["string", "minLength:2", "maxLength:2"],
+				"slug": ["regex:/^note:[a-z]+$/i"],
+				"site": ["url"],
+				"email": ["email"],
+				"reference": ["ulid"],
+				"uuid": ["uuid"]
+			},
+			"errors": []
+		},
+		{
+			"id": "nullable-and-required",
+			"data": { "empty": "", "array": [], "explicitNull": null, "whitespace": " ", "zero": 0, "flag": false, "optional": "", "optionalNull": null, "strict": "" },
+			"rules": {
+				"array": ["required"],
+				"empty": ["nullable", "required", "email"],
+				"explicitNull": ["required", "string"],
+				"flag": ["required", "boolean"],
+				"missing": ["required", "number"],
+				"optional": ["email", "nullable"],
+				"optionalNull": ["string"],
+				"strict": ["email"],
+				"whitespace": ["required", "string"],
+				"zero": ["required", "integer"]
+			},
+			"errors": [
+				{ "field": "array", "rule": "required", "message": "array is required" },
+				{ "field": "empty", "rule": "required", "message": "empty is required" },
+				{ "field": "explicitNull", "rule": "required", "message": "explicitNull is required" },
+				{ "field": "missing", "rule": "required", "message": "missing is required" },
+				{ "field": "strict", "rule": "email", "message": "strict must be a valid email address" }
+			]
+		},
+		{
+			"id": "formats-and-aggregate-failures",
+			"data": {
+				"age": "19.5",
+				"email": "private-submitted-value",
+				"flag": 2,
+				"reference": "81ARZ3NDEKTSV4RRFFQ69G5FAV",
+				"role": "reader",
+				"slug": "invalid space",
+				"tags": {},
+				"title": "😀x",
+				"url": "ftp://example.test",
+				"uuid": "123e4567-e89b-72d3-a456-426614174000"
+			},
+			"rules": {
+				"age": ["integer", "min:21"],
+				"email": [{ "use": "email", "message": "Enter a contact email." }],
+				"flag": ["boolean"],
+				"reference": ["ulid"],
+				"role": ["in:admin, editor"],
+				"slug": ["regex:^[a-z-]+$"],
+				"tags": ["array"],
+				"title": ["maxLength:2"],
+				"url": ["url"],
+				"uuid": ["uuid"]
+			},
+			"errors": [
+				{ "field": "age", "rule": "integer", "message": "age is invalid" },
+				{ "field": "age", "rule": "min", "message": "age is invalid" },
+				{ "field": "email", "rule": "email", "message": "Enter a contact email." },
+				{ "field": "flag", "rule": "boolean", "message": "flag is invalid" },
+				{ "field": "reference", "rule": "ulid", "message": "reference is invalid" },
+				{ "field": "role", "rule": "in", "message": "role must be one of the allowed values" },
+				{ "field": "slug", "rule": "regex", "message": "slug is invalid" },
+				{ "field": "tags", "rule": "array", "message": "tags is invalid" },
+				{ "field": "title", "rule": "maxLength", "message": "title is invalid" },
+				{ "field": "url", "rule": "url", "message": "url must be a valid URL" },
+				{ "field": "uuid", "rule": "uuid", "message": "uuid is invalid" }
+			]
+		},
+		{
+			"id": "numeric-text-versus-length",
+			"data": { "decimal": "1_000", "hex": "0x+1", "largest": "1e999", "name": "10", "short": ["a"], "word": "red" },
+			"rules": {
+				"decimal": ["number"],
+				"hex": ["number"],
+				"largest": ["number"],
+				"name": ["min:9", "maxLength:2"],
+				"short": ["minLength:2"],
+				"word": ["min:3", "max:3"]
+			},
+			"errors": [
+				{ "field": "decimal", "rule": "number", "message": "decimal is invalid" },
+				{ "field": "hex", "rule": "number", "message": "hex is invalid" },
+				{ "field": "largest", "rule": "number", "message": "largest is invalid" },
+				{ "field": "short", "rule": "minLength", "message": "short is invalid" }
+			]
+		},
+		{
+			"id": "typed-choice-comparison",
+			"data": { "array": [1, null, "draft"], "enabled": 1.0, "record": { "id": "n-2" }, "small": 0.0000001, "value": 1.0 },
+			"rules": {
+				"array": [{ "choices": ["1,,draft"] }],
+				"enabled": ["boolean"],
+				"record": [{ "choices": [{ "id": "n-1" }] }],
+				"small": [{ "choices": ["1e-7"] }],
+				"value": [{ "choices": ["1"] }]
+			},
+			"errors": []
+		},
+		{
+			"id": "nonobject-is-empty",
+			"data": [],
+			"rules": { "text": ["required", "string"] },
+			"errors": [{ "field": "text", "rule": "required", "message": "text is required" }]
+		}
+	]
+}

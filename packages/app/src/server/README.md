@@ -40,12 +40,10 @@ import { App, app, clearActiveApp, RequestContext, type AppOptions } from '@db3.
 The public surface includes:
 
 - `App` and `AppOptions` for framework service composition and lifecycle.
-- `app<TApp>()` for resolving the active application from models, jobs, and
-  other code running inside a bootstrapped process.
+- `app<TApp>()` resolves the active application from models and jobs.
 - `setActiveApp(...)` and `clearActiveApp(...)` for explicit runtime and test
   ownership.
-- `activeAppDatabase()` and `activeAppRequestContext()`, which expose optional
-  low-level context to framework internals.
+- `activeAppDatabase()` and `activeAppRequestContext()` expose optional internals.
 - `RequestContext` and `RequestContextValues` for request-isolated values.
 - `registerHttpErrorHandler(...)` for the shared Fastify error boundary and
   `publicServerErrorMessage(...)` for other server-owned error renderers.
@@ -167,24 +165,24 @@ computes a value once per active request and shares an in-flight promise with
 concurrent consumers in that request:
 
 ```ts
-const user = application.requestContext.remember('auth.user', async () => {
-	return authenticateRequest(request);
-});
+const labels = await application.requestContext.remember('notes:labels', loadLabels);
 ```
 
-A rejected remembered promise removes itself from the request store, allowing a
-later call to retry. Outside an active request, `remember(...)` invokes its
-factory normally without caching, while `set(...)` throws because there is no
-request-owned store.
+A rejected promise frees its key for retry if it still owns the key. Include
+the authorized owner and query inputs in a key when they can vary. Outside a
+scope, `remember(...)` runs the factory directly and `set(...)` throws.
 
 ## Shutdown And Failure Behaviour
 
+Use `registerHttpDrain(server)` before listening. Register the returned
+callback with `process.on` for shutdown signals. It shares one drain and
+closes keep-alive sockets as admitted responses finish.
+
 ### Browser JSON navigation
 
-Visit a JSON route such as `/health` directly in a browser to see indented
-JSON. `registerHttpErrorHandler(server)` installs this behavior once for every
-route on that Fastify server. A server with its own error handler can use the
-framework hook independently before registering routes:
+Direct browser visits to JSON routes show indented JSON.
+`registerHttpErrorHandler(server)` enables it across the server. With a custom
+error handler, register the formatting hook before routes:
 
 ```ts
 import { registerBrowserJsonFormatting } from '@db3.ai/app/server';
@@ -192,20 +190,14 @@ import { registerBrowserJsonFormatting } from '@db3.ai/app/server';
 registerBrowserJsonFormatting(server);
 ```
 
-Only a GET request with `Sec-Fetch-Mode: navigate` receives readable spacing.
-A browser `fetch()`, POST, API client, or request without navigation metadata
-keeps compact JSON. Detection does not depend on `User-Agent` or `Accept`, which
-cannot reliably distinguish a page visit from a JavaScript request. The body
-remains `application/json` with the same data and HTTP status.
+GET with `Sec-Fetch-Mode: navigate` selects indentation. API requests keep
+compact JSON. The hook runs after Fastify's response schema and the shared
+error sanitizer, preserving data, content type and status. It adds
+`Sec-Fetch-Mode` to `Vary` and lets Fastify recalculate `Content-Length`.
 
-The send hook runs after Fastify's response schema has filtered the payload and,
-when registered through the shared error boundary, after its production error
-sanitizer. It preserves existing `Vary` fields and adds `Sec-Fetch-Mode` so a
-cache keeps the two representations separate. Streams, encoded responses,
-attachments, responses with integrity headers, and JSON bodies over 1,000,000
-characters remain untouched. Depth and formatted-size limits also bound this
-browser-only work. Formatting removes a pre-set `Content-Length` so Fastify can
-write the correct length.
+Streams, encoded responses, attachments and integrity-protected bodies keep
+their bytes. Input above 1,000,000 UTF-16 code units, deep nesting and output
+expansion also preserve the original representation.
 
 ### HTTP errors
 
@@ -267,9 +259,8 @@ values are `1`, `true`, `yes`, and `on`, while false values are `0`, `false`,
 `no`, and `off`. When unset, automatic safe column synchronization remains
 enabled unless `dbOptions.syncColumns` overrides it.
 
-The application hub is not an HTTP dependency container, request router, or
-durable registry. Process startup remains responsible for constructing the app,
-registering models, jobs and adapters, and attaching clean shutdown handlers.
+At startup, construct the app and register models, jobs, adapters and shutdown
+handlers.
 
 ## Testing And Verification
 

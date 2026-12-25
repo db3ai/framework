@@ -21,3 +21,28 @@ export class BillingWebhookSignatureError extends Error {
 		this.name = 'BillingWebhookSignatureError';
 	}
 }
+
+/** A verified webhook did not contain the expected event data. */
+export class BillingWebhookPayloadError extends Error {
+	constructor() {
+		super('The billing webhook payload is invalid.');
+		this.name = 'BillingWebhookPayloadError';
+	}
+}
+
+/** A verified webhook could not resolve provider data and can be delivered again. */
+export class BillingWebhookProviderError extends Error {
+	constructor() {
+		super('The billing provider lookup is unavailable.');
+		this.name = 'BillingWebhookProviderError';
+	}
+}
+
+/** A verified event arrived before collection durably bound its provider invoice. */
+export class BillingWebhookPendingError extends Error {
+	/** Signals that this confirmed delivery can be applied again once the invoice is bound. */
+	constructor() {
+		super('The billing webhook is waiting for the invoice reference.');
+		this.name = 'BillingWebhookPendingError';
+	}
+}

@@ -54,7 +54,7 @@ export class Events {
 			subscribed = false;
 			listeners.delete(storedListener);
 
-			if (listeners.size === 0) {
+			if (listeners.size === 0 && this.#listeners.get(key) === listeners) {
 				this.#listeners.delete(key);
 			}
 		};
@@ -75,7 +75,10 @@ export class Events {
 		listener: events.EventListener<TEvent>,
 	): events.EventUnsubscribe {
 		let unsubscribe: events.EventUnsubscribe = () => {};
+		let invoked = false;
 		const oneShotListener: events.EventListener<TEvent> = event => {
+			if (invoked) return;
+			invoked = true;
 			unsubscribe();
 
 			return listener(event);

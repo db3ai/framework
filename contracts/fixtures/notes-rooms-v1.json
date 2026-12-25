@@ -1,0 +1,16 @@
+{
+	"browserPath": "/notes/rooms.html",
+	"lobby": "/ws/rooms/lobby",
+	"members": "/ws/rooms/members",
+	"studio": "/ws/rooms/studio",
+	"grantPath": "/api/rooms/studio/join",
+	"grantCode": "fixture-studio-room",
+	"profile": { "type": "profile", "name": "\ufeff Painter ", "color": "#ff0000" },
+	"guestName": "Painter",
+	"chat": { "type": "chat", "text": " Hello from the lobby " },
+	"studioChat": { "type": "chat", "text": "Shared with the studio only" },
+	"point": { "x": 0.4, "y": 0.2 },
+	"stroke": { "type": "stroke", "color": "#ff0000", "points": [{ "x": 0.1, "y": 0.2 }, { "x": 0.5, "y": 0.7 }] },
+	"forgedChat": { "type": "chat", "text": "This action must be refused", "author": "Another account" },
+	"lobbyPerSource": 16
+}

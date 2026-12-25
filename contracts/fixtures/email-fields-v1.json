@@ -1,0 +1,135 @@
+{
+	"version": 1,
+	"limitedWidth": 52,
+	"limitedMaximum": 14,
+	"defaults": { "seeded": "Owner@Example.test", "suggested": "Invite@EXAMPLE.test" },
+	"savedDefaults": {
+		"backup": null,
+		"casePreserving": null,
+		"verbatim": null,
+		"seeded": "Owner@Example.test",
+		"suggested": "Invite@EXAMPLE.test"
+	},
+	"longAddress": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FA3",
+		"local": "A",
+		"repeat": 242,
+		"suffix": "@Example.test"
+	},
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA0",
+			"input": {
+				"contact": " \ufeffEditor+Review@Example.Test ",
+				"backup": " ",
+				"casePreserving": " Tag+Review@Example.test ",
+				"verbatim": "AsTyped@EXAMPLE.test",
+				"limited": " A@X.TEST "
+			},
+			"output": {
+				"contact": "editor+review@example.test",
+				"casePreserving": "Tag+Review@Example.test",
+				"verbatim": "AsTyped@EXAMPLE.test",
+				"limited": "a@x.test"
+			}
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA1",
+			"input": {
+				"contact": "İD@EXAMPLE.test",
+				"backup": null,
+				"casePreserving": ["Mixed@Example.Test"],
+				"verbatim": "Hint\u0085Id@EXAMPLE.test",
+				"limited": "b@x.test",
+				"seeded": null,
+				"suggested": ""
+			},
+			"output": {
+				"contact": "i\u0307d@example.test",
+				"casePreserving": "Mixed@Example.Test",
+				"verbatim": "Hint\u0085Id@EXAMPLE.test",
+				"limited": "b@x.test"
+			},
+			"stored": { "seeded": null, "suggested": null }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA2",
+			"input": {
+				"contact": "Lab.ΟΣ@EXAMPLE.test",
+				"backup": "Name@.Example.test",
+				"limited": "short@x.test",
+				"seeded": " Selected@EXAMPLE.test "
+			},
+			"output": {
+				"contact": "lab.ος@example.test",
+				"backup": "name@.example.test",
+				"limited": "short@x.test",
+				"seeded": "selected@example.test"
+			}
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA3",
+			"input": { "limited": "long@x.test", "backup": "Reviewer@Example.test." },
+			"output": { "limited": "long@x.test", "backup": "reviewer@example.test." }
+		}
+	],
+	"legacy": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA4",
+			"raw": {
+				"contact": "  Imported@EXAMPLE.test  ",
+				"limited": "previous.reviewer@example.test",
+				"backup": "legacy-placeholder",
+				"casePreserving": "Imported+Tag@EXAMPLE.test",
+				"verbatim": "",
+				"seeded": null,
+				"suggested": ""
+			},
+			"output": {
+				"contact": "  Imported@EXAMPLE.test  ",
+				"limited": "previous.reviewer@example.test",
+				"backup": "legacy-placeholder",
+				"casePreserving": "Imported+Tag@EXAMPLE.test",
+				"verbatim": ""
+			}
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA5",
+			"raw": { "contact": "Older@Example.test.", "limited": "v1@x.test" },
+			"output": { "contact": "Older@Example.test.", "limited": "v1@x.test" }
+		}
+	],
+	"rejected": [
+		{ "field": "contact", "input": " \ufeff ", "code": "required" },
+		{ "field": "contact", "input": "name@@example.test", "code": "email" },
+		{ "field": "backup", "input": "missing-at", "code": "email" },
+		{ "field": "verbatim", "input": " Tag@Example.test", "code": "email" },
+		{ "field": "limited", "input": "longer.contact@example.test", "code": "maxLength" },
+		{ "field": "contact", "input": { "toString": 0 }, "code": "coercion" }
+	],
+	"requests": [
+		{ "field": "contact", "input": null, "rules": ["required"] },
+		{ "field": "contact", "input": "", "rules": ["required", "email"] },
+		{ "field": "contact", "input": "  ", "rules": ["email"] },
+		{ "field": "contact", "input": " Editor@example.test ", "rules": ["email"] },
+		{ "field": "contact", "input": "Editor+Review@example.test", "rules": [] },
+		{ "field": "contact", "input": ["Name@Example.test"], "rules": ["string", "email"] },
+		{ "field": "contact", "input": "İD@EXAMPLE.test", "rules": ["email"] },
+		{ "field": "backup", "input": "name@.example.test", "rules": ["email"] },
+		{ "field": "backup", "input": null, "rules": [] },
+		{ "field": "casePreserving", "input": "long.local.part.for.external.reviews@Example.test", "rules": [] },
+		{ "field": "verbatim", "input": "Tag@Example.test\n", "rules": ["email"] },
+		{ "field": "verbatim", "input": "Hint\u0085Id@EXAMPLE.test", "rules": ["email"] },
+		{ "field": "limited", "input": "short@x.test", "rules": [] },
+		{ "field": "limited", "input": "  short@x.test  ", "rules": ["maxLength", "email"] },
+		{ "field": "limited", "input": "longer.contact@example.test", "rules": ["maxLength"] }
+	],
+	"lookups": [
+		{ "field": "contact", "input": "  Editor+Review@EXAMPLE.TEST ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA0"] },
+		{ "field": "contact", "input": "İD@EXAMPLE.test", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA1"] },
+		{ "field": "contact", "input": "Lab.ΟΣ@EXAMPLE.test", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA2"] },
+		{ "field": "limited", "input": " Previous.Reviewer@EXAMPLE.test ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA4"] },
+		{ "field": "backup", "input": " Legacy-Placeholder ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA4"] },
+		{ "field": "contact", "input": "  Imported@EXAMPLE.test  ", "ids": [] }
+	]
+}

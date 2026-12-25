@@ -1,0 +1,145 @@
+{
+	"version": 1,
+	"model": "budget-selected",
+	"user": "notes-owner",
+	"scope": "notes-workspace",
+	"cases": [
+		{
+			"name": "paid result survives unavailable settlement",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"replace": { "max_output_tokens": 23 },
+			"settlementFails": true,
+			"status": 200,
+			"json": { "status": "completed", "model": "budget-selected", "output": [{ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "paid note" }] }], "usage": { "input_tokens": 7, "output_tokens": 2, "total_tokens": 9 } },
+			"expectedText": "paid note",
+			"accepted": true,
+			"outcome": { "status": 200, "uncertain": false }
+		},
+		{
+			"name": "structured Responses keeps usage on HTTP refusal",
+			"kind": "structured",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create.structured",
+			"request": { "max_output_tokens": 64 },
+			"status": 429,
+			"json": { "error": { "code": "rate_limit_exceeded" }, "usage": { "input_tokens": 17, "output_tokens": 3, "total_tokens": 20 } },
+			"outcome": { "status": 429, "uncertain": false }
+		},
+		{
+			"name": "embedding records prompt usage",
+			"kind": "embedding",
+			"endpoint": "/v1/embeddings",
+			"operation": "embeddings.create",
+			"request": { "encoding_format": "float" },
+			"status": 200,
+			"json": { "model": "budget-selected", "data": [{ "embedding": [0.5, -0.5] }], "usage": { "prompt_tokens": 12, "total_tokens": 12 } },
+			"accepted": true,
+			"outcome": { "status": 200, "uncertain": false }
+		},
+		{
+			"name": "image settlement sees provider billing fields",
+			"kind": "image",
+			"endpoint": "/v1/images/generations",
+			"operation": "images.generate",
+			"request": { "output_format": "png" },
+			"status": 200,
+			"json": { "data": [{ "b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aReYAAAAASUVORK5CYII=" }], "cost_usd": 0.012, "usage": { "input_tokens": 4, "output_tokens": 9, "total_tokens": 13 } },
+			"accepted": true,
+			"outcome": { "status": 200, "uncertain": false }
+		},
+		{
+			"name": "Responses stream settles with the terminal response",
+			"kind": "responses-stream",
+			"endpoint": "/v1/responses",
+			"operation": "agents.run.stream",
+			"request": { "stream": true },
+			"status": 200,
+			"stream": [
+				{ "type": "response.output_text.delta", "delta": "streamed note" },
+				{ "type": "response.completed", "response": { "status": "completed", "model": "budget-selected", "output": [{ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "streamed note" }] }], "usage": { "input_tokens": 7, "output_tokens": 2, "total_tokens": 9 } } }
+			],
+			"expectedText": "streamed note",
+			"accepted": true,
+			"outcome": { "status": 200, "uncertain": false }
+		},
+		{
+			"name": "EOF without a Chat sentinel keeps measured usage uncertain",
+			"kind": "chat-stream",
+			"endpoint": "/v1/chat/completions",
+			"operation": "agents.run.stream",
+			"request": { "stream": true },
+			"status": 200,
+			"stream": [{ "choices": [], "usage": { "prompt_tokens": 11, "completion_tokens": 2, "total_tokens": 13 } }],
+			"outcome": { "status": 200, "uncertain": true }
+		},
+		{
+			"name": "malformed JSON leaves a known HTTP status and uncertain usage",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"status": 200,
+			"raw": "{",
+			"outcome": { "status": 200, "uncertain": true }
+		},
+		{
+			"name": "stopping an active stream retains the usage observed so far",
+			"kind": "chat-stream",
+			"endpoint": "/v1/chat/completions",
+			"operation": "agents.run.stream",
+			"request": { "stream": true },
+			"status": 200,
+			"stream": [{ "choices": [{ "index": 0, "delta": { "role": "assistant", "content": "partial note" } }], "usage": { "prompt_tokens": 11, "completion_tokens": 1, "total_tokens": 12 } }],
+			"cancelActiveStream": true,
+			"outcome": { "status": 200, "uncertain": true }
+		},
+		{
+			"name": "connection failure leaves the hold uncertain without a status",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"transportFailure": true,
+			"outcome": { "status": null, "uncertain": true }
+		},
+		{
+			"name": "app refusal stops before external work",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"deny": true
+		},
+		{
+			"name": "HTTP 499 from the provider still represents a dispatched call",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"status": 499,
+			"json": { "error": "Cancelled before provider dispatch." },
+			"outcome": { "status": 499, "uncertain": false }
+		},
+		{
+			"name": "cancellation immediately after reserve releases unused work",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"cancelBeforeDispatch": true,
+			"outcome": { "status": 499, "uncertain": false, "beforeDispatch": true }
+		},
+		{
+			"name": "an expired reservation releases work before dispatch",
+			"kind": "text",
+			"endpoint": "/v1/responses",
+			"operation": "responses.create",
+			"request": { "max_output_tokens": 64 },
+			"expiredDeadline": true,
+			"outcome": { "status": 499, "uncertain": false, "beforeDispatch": true }
+		}
+	]
+}

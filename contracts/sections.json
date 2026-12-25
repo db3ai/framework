@@ -1,0 +1,114 @@
+{
+	"start": {
+		"label": "Getting Started",
+		"shortLabel": "Start",
+		"entry": "welcome",
+		"description": "Install db3, create an app and find the public contracts.",
+		"guideHeadings": ["Create a project from a local release", "Read application configuration", "Install a feature app", "Install a packaged feature app", "Open a packaged feature in the browser", "Show app navigation for the current viewer", "Inspect the app catalogue", "Run app lifecycle hooks", "Manage a feature app online"],
+		"groups": [
+			{ "title": "Create an app", "articles": ["welcome", "starter-app", "app-config", "project-structure"], "packages": ["@db3.ai/create"] },
+			{ "title": "Standalone use", "articles": ["installation", "create-app"], "packages": [] },
+			{ "title": "Application lifecycle", "articles": ["app", "app-api"], "packages": ["@db3.ai/app/config", "@db3.ai/app/apps", "@db3.ai/app/cli"] },
+			{ "title": "Testing and contracts", "articles": ["guide-testing", "testing", "api-reference", "solve-a-problem", "package-app", "package-pure"], "packages": ["@db3.ai/pure"] }
+		]
+	},
+	"requests": {
+		"label": "Handle Requests",
+		"shortLabel": "Requests",
+		"entry": "handle-requests",
+		"description": "Route HTTP requests, validate input, send responses and make outbound network calls.",
+		"guideHeadings": ["Memoize request lookups", "Drain and cancel HTTP work", "Bound request bodies", "Build application links", "Import a linked note", "Guard browser traffic", "Validate request data", "Describe an app API", "Handle HTTP failures", "Read JSON in the browser", "Render a private note", "Render a public guide", "Load assets from a build manifest", "Develop with live browser assets"],
+		"guideSubheadings": {
+			"Guard browser traffic": ["Capture a rendered page into a note"]
+		},
+		"groups": [
+			{ "title": "HTTP and routing", "articles": ["handle-requests", "guide-api"], "packages": ["@db3.ai/app/server", "@db3.ai/app/url"] },
+			{ "title": "Request validation", "articles": [], "packages": ["@db3.ai/app/validation"] },
+			{ "title": "Outbound network", "articles": [], "packages": ["@db3.ai/app/network"] },
+			{ "title": "Server rendering", "articles": [], "packages": ["@db3.ai/app/ssr"] }
+		]
+	},
+	"data-storage": {
+		"label": "Handle Data",
+		"shortLabel": "Data",
+		"entry": "active-record",
+		"description": "Model and query data, cache results, run migrations, and store files.",
+		"guideHeadings": ["Configure a database connection", "Store a native vector", "Design tables from files", "Store flags and counts", "Store decimal values", "Generate numeric primary keys", "Declare choice fields", "Store UUID text", "Store structured JSON", "Normalize string lists", "Store review URLs", "Store titles and long text", "Store review contact emails", "Generate ULID model keys", "Store UTC timestamps", "Describe tables in Cloud", "Link related records", "Generate migrations from models", "Inspect live database schema", "Adopt an existing schema", "Monitor database queries", "Project joined rows", "Page and filter records", "Patch matching records", "Validate record updates", "Explore the app in the console", "Select a cache store", "Share memory cache values", "Derive cache lifetimes from values", "Invalidate a cache key", "Use portable cache keys", "Use a shared Redis cache", "Use S3-compatible storage", "Write public and private media", "Choose managed upload types", "Stream directly to a workspace disk", "Discover storage disks", "Register a custom storage provider", "Inspect and publish local files", "Use portable storage paths", "Back up an application database", "Serialize durable work", "Upload larger Notes attachments", "Preview private images", "Reconstruct uploaded images", "Read spreadsheet pages"],
+		"groups": [
+			{ "title": "Models and queries", "articles": ["active-record-api"], "packages": ["@db3.ai/app/db"] },
+			{ "title": "Migrations", "articles": [], "packages": ["@db3.ai/app/db/migrations"] },
+			{ "title": "Cache and serialization", "articles": [], "packages": ["@db3.ai/app/cache", "@db3.ai/app/serialization"] },
+			{ "title": "Storage and media", "articles": [], "packages": ["@db3.ai/app/storage", "@db3.ai/app/media", "@db3.ai/console"] }
+		]
+	},
+	"realtime": {
+		"label": "Realtime",
+		"shortLabel": "Realtime",
+		"entry": "websocket",
+		"description": "Keep clients in sync with authorized events, WebSockets and notifications.",
+		"guideHeadings": ["Publish a committed application event", "Watch Notes changes", "Connect a browser client", "Bound WebSocket resources", "Watch local session presence", "Collaborate in a room", "Push results from a separate worker", "Connect a machine client", "Read and update the inbox", "Deliver while a notice is unread", "Send a Web Push notification", "Send an Intercom notification"],
+		"groups": [
+			{ "title": "Events and WebSockets", "articles": [], "packages": ["@db3.ai/app/events", "@db3.ai/app/websocket"] },
+			{ "title": "Notifications and inbox", "articles": [], "packages": ["@db3.ai/app/in-app", "@db3.ai/app/notifications", "@db3.ai/app/push", "@db3.ai/notifications-intercom"] },
+			{ "title": "Realtime tutorials", "articles": ["realtime-kanban", "realtime-presence", "realtime-actions", "realtime-jobs", "realtime-chat", "realtime-deployments", "realtime-yjs", "realtime-ai", "realtime-approvals", "realtime-uploads", "realtime-inventory", "realtime-permissions"], "packages": [] }
+		]
+	},
+	"workflows": {
+		"label": "Workflows",
+		"shortLabel": "Workflows",
+		"entry": "flows",
+		"description": "Run flows, schedule work, and recover durable jobs through retries.",
+		"guideHeadings": ["Configure a mail transport", "Send transactional mail", "Preview metered usage", "Collect metered invoices", "Open Stripe billing", "Buy a credit pack with Stripe", "Buy a pack with a saved card", "Start a billing plan", "Check billing standing and spend", "Receive signed invoice events", "Run a Redis-backed queue", "Generate a background job", "Dispatch a job from the console", "Declare jobs in a feature app", "Configure job retries", "Inspect failed deliveries", "Replay a failed queue job", "Chain queue jobs", "Batch queue jobs", "Cancel a waiting delivery", "Prune recorded job history", "Queue a Notes preview", "Replay a Redis queue failure", "Run a queue worker from the console", "Run a MariaDB worker from the console", "Recover from a database outage", "Configure a worker pool", "Run combined or separate roles", "Notes webhook", "Notes hosted form", "Schedule a queued job", "Resolve a local scheduled time", "Operate the Notes schedule", "Notes scheduled workflow", "Edit workflow definition files", "Open the Notes Workflow Designer", "Inspect and replay Notes workflow runs", "Run an agent in a workflow"],
+		"groups": [
+			{ "title": "Flows and orchestration", "articles": [], "packages": ["@db3.ai/app/flows", "@db3.ai/flow-designer"] },
+			{ "title": "Queues and scheduling", "articles": [], "packages": ["@db3.ai/app/queue", "@db3.ai/app/scheduler"] },
+			{ "title": "Application integrations", "articles": [], "packages": ["@db3.ai/app/mail", "@db3.ai/app/billing", "@db3.ai/billing-stripe"] }
+		]
+	},
+	"cloud": {
+		"label": "Cloud",
+		"shortLabel": "Cloud",
+		"entry": "cloud-overview",
+		"description": "Deploy and operate apps, manage environments, and use Dock for local development.",
+		"guideHeadings": ["Configure application logs", "Check application readiness", "Inspect a database queue", "Inspect reverse proxy routes", "Run release roles locally", "Open in Dock", "Open in Studio", "List a release's agents", "Expand a schema before replacing the runtime", "Retire storage across releases", "Reverse an authored app migration"],
+		"groups": [
+			{ "title": "Hosting and deployment", "articles": ["cloud-overview"], "packages": [] },
+			{ "title": "Logging and health", "articles": [], "packages": ["@db3.ai/app/logging", "@db3.ai/app/devtools", "@db3.ai/app/health"] },
+			{ "title": "Dock", "articles": [], "packages": ["db3-dock"] }
+		]
+	},
+	"ai": {
+		"label": "AI",
+		"shortLabel": "AI",
+		"entry": "ai",
+		"description": "Build AI features, tool-using agents, conversations, and provider integrations.",
+		"guideHeadings": ["Configure coding tools", "Add your own AI key", "Configure AI provider failover", "Coordinate provider capacity", "Reserve provider budget", "Spend AI credits", "Track direct AI conversations", "Search saved AI conversations", "Use earlier conversations in an agent", "Generate embeddings and illustrations", "Prepare embedding passages", "Find related notes", "Write and open a versioned workspace file", "Run a browser computer check", "Run a file-defined agent", "Extend an agent in code", "Give an agent a scoped app route", "Use agent skills", "Save or remove an agent", "Register queued agent constructors", "Run an agent from the console", "Preview an agent request", "Build an agent's model input", "Prepare a queued agent and approve its output", "Observe a queued workspace agent", "Edit workspace files with an agent", "Build a defensive security review agent", "Notes AI conversation"],
+		"guideSubheadings": {
+			"Configure AI provider failover": ["Select providers for a call or agent", "Set a provider inactivity limit", "Use hosted web search", "Search a reference file collection"],
+			"Reserve provider budget": ["Budget Notes provider requests"],
+			"Spend AI credits": ["Refill a monthly allowance", "Refill a wallet automatically", "Charge a queued agent run", "Charge a direct agent run", "Charge provider calls made by tools", "Finish cleanup with an empty wallet", "Check the account allowance"],
+			"Write and open a versioned workspace file": ["Write files from a queued workspace agent", "Generate an image in a workspace"],
+			"Use agent skills": ["Prepare a coding workspace"],
+			"Edit workspace files with an agent": ["Inspect workspace images"],
+			"Notes AI conversation": ["Inspect AI usage", "Queue a turn", "Stop a conversation", "Steer a conversation", "Attach an image to an AI turn", "Attach a document to an AI turn", "Read spreadsheet rows in an AI turn", "Compact a long AI conversation", "Inspect conversation context", "Read a saved conversation snapshot", "Notify the user about a conversation", "Reconnect to a running conversation", "Use the Notes assistant in the browser", "Recover from the context limit"]
+		},
+		"groups": [
+			{ "title": "Build with AI", "articles": [], "packages": ["@db3.ai/app/ai", "@db3.ai/app/views"] },
+			{ "title": "Agent recipes", "articles": ["ai-coding-agent", "ai-security-agent"], "packages": [] }
+		]
+	},
+	"auth-security": {
+		"label": "Authentication and Security",
+		"shortLabel": "Security",
+		"entry": "auth",
+		"description": "Authenticate users, enforce permissions, and protect credentials and application secrets.",
+		"guideHeadings": ["Prepare an application key", "Store encrypted model settings", "Activate a workspace feature", "Email a workspace memo", "Extend the account model", "Extend the provider model", "Extend the session model", "Extend the recovery model", "Extend the two-factor model", "Store private password fields", "Use an application password verifier", "Limit failed password sign-ins", "Change a signed-in password", "Issue a session from verified authentication", "Recover a password", "Set a recovery link deadline", "Recover a password through mail", "Manage sign-in providers", "Declare sign-in providers", "Configure Google sign-in", "Persist verified provider metadata", "Set up two-factor sign-in", "Register and use a passkey", "Manage signed-in devices", "Merge two accounts"],
+		"guideSubheadings": {
+			"Manage signed-in devices": ["Reuse bearer checks in a request"]
+		},
+		"groups": [
+			{ "title": "Accounts and access", "articles": ["guide-auth"], "packages": ["@db3.ai/app/auth"] },
+			{ "title": "Credentials and application secrets", "articles": ["cookbook-secrets"], "packages": ["@db3.ai/app/security"] }
+		]
+	}
+}

@@ -17,10 +17,9 @@ const UNQUEUED_CLAIM_MS = 60_000;
 const WAITING = ['claimed', 'queued'] as const;
 
 /**
- * Keeps declared schedules as delayed queue jobs. There is no scheduler process: every
- * process that takes jobs from the queue keeps the next run of each schedule queued, and
- * each run queues the one after it as it starts. A unique (name, minute) occurrence row
- * means one run per minute however many processes do this.
+ * Keeps declared schedules as delayed queue jobs. Workers keep upcoming runs at
+ * startup and each claimed run queues its successor. A unique occurrence row
+ * coordinates these actions with independent scheduler invocations.
  */
 export class Scheduler {
 	readonly #events: ScheduledEvent[] = [];
@@ -130,6 +129,12 @@ export class Scheduler {
 		for (const event of [...this.#events]) await this.#queueNext(event, now);
 	}
 
+	/** Queues the next declared occurrences once and reports errors to the calling scheduler process. */
+	async keepOnce(): Promise<void> {
+		const now = new Date();
+		for (const event of [...this.#events]) await this.#queueNext(event, now, true, false);
+	}
+
 	/**
 	 * Queues one run of a schedule now, beside its regular runs.
 	 *
@@ -167,8 +172,15 @@ export class Scheduler {
 			let cancelled = 0;
 			for (const occurrence of waiting) {
 				if (except.includes(occurrence.jobName ?? '')) continue;
-				if (occurrence.queueJobId && !(await this.queue.cancel(occurrence.queueJobId))) continue;
-				await occurrence.delete();
+				/** Deletes the occurrence in the database scope used by its queue cancellation. */
+				const removeOccurrence = async (): Promise<void> => {
+					await occurrence.delete(ActiveRecord.getScopedDb());
+				};
+				if (occurrence.queueJobId) {
+					if (!(await this.queue.cancel(occurrence.queueJobId, removeOccurrence))) continue;
+				} else {
+					await removeOccurrence();
+				}
 				cancelled++;
 			}
 			return cancelled;
@@ -216,7 +228,7 @@ export class Scheduler {
 	 * from 5 seconds up to every 5 minutes while this process keeps schedules, since otherwise
 	 * nothing would queue the schedule again until a restart.
 	 */
-	async #queueNext(event: ScheduledEvent, after: Date, gated = true): Promise<void> {
+	async #queueNext(event: ScheduledEvent, after: Date, gated = true, retryOnFailure = true): Promise<void> {
 		const owner = gated ? this.#owners.get(event) : undefined;
 		const queue = async (): Promise<void> => {
 			if (!this.#events.includes(event)) return;
@@ -229,6 +241,7 @@ export class Scheduler {
 			const retry = this.#retries.get(event);
 			if (retry) { clearTimeout(retry.timer); this.#retries.delete(event); }
 		} catch (error) {
+			if (!retryOnFailure) throw error;
 			this.log(`The next run of "${event.definition().name}" could not be queued`, error);
 			this.#retryLater(event);
 		}
@@ -287,7 +300,7 @@ export class Scheduler {
 		});
 		let queueJobId: string;
 		try {
-			queueJobId = String(await this.queue.dispatch(job, { delaySeconds, origin: { type: SCHEDULED_OCCURRENCE_ORIGIN, id: occurrence.id as string } }));
+			queueJobId = String(await this.queue.dispatch(job, { delaySeconds, queue: event.queueName, origin: { type: SCHEDULED_OCCURRENCE_ORIGIN, id: occurrence.id as string } }));
 		} catch (error) {
 			await ActiveRecord.withDb(this.database.knex, async () => {
 				occurrence.status = 'failed';

@@ -60,6 +60,7 @@ jobs:
       - name: Check out public source
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node.js
@@ -74,11 +75,35 @@ jobs:
       - name: Type-check source and examples
         run: npm run check
 
+      - name: Verify edition inventory and TypeScript contract fixtures
+        run: node contracts/public-exports.mjs && node --import tsx --test contracts/tests/*.test.ts
+
+      - name: Record edition checks affected by this change
+        env:
+          EDITION_CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          npm run framework:compatibility:test
+          if [ -n "$EDITION_CHANGE_BASE" ] && git cat-file -e "$EDITION_CHANGE_BASE^{commit}" 2>/dev/null; then
+            npm run --silent framework:compatibility -- --plan --base "typescript:$EDITION_CHANGE_BASE" > "$RUNNER_TEMP/edition-check-plan.json"
+          else
+            npm run --silent framework:compatibility:release -- --plan > "$RUNNER_TEMP/edition-check-plan.json"
+          fi
+
+      - name: Retain the edition check plan
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: framework-edition-check-plan
+          path: ${{ runner.temp }}/edition-check-plan.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Test Dock projects, terminals and host routes
         # npm ci skips lifecycle scripts; node-pty ships no Linux prebuilt binary.
         run: npm rebuild node-pty && npm test --workspace db3-dock
 
       - name: Test Pure, Create and Starter
+        env:
+          DB3_CONTRACTS_DIR: ${{ github.workspace }}/contracts
         run: npm test --workspace @db3.ai/pure && npm test --workspace @db3.ai/create && npm test --workspace db3-starter
 
       - name: Install Chromium

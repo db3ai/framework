@@ -53,8 +53,12 @@ test('packed Create generates an independent app that installs, builds and passe
 		assert.equal(manifest.dependencies['@db3.ai/app'], app.version);
 		assert.equal(manifest.scripts.repl, 'db3 repl');
 		assert.equal(manifest.scripts.db3, 'db3');
-		for (const file of ['AGENTS.md', 'plans/README.md', 'client/App.vue', 'client/main.ts', 'index.html', 'server/app.ts', 'apps/social/App.ts', 'apps/social/manifest.json', 'scripts/prepareApps.mjs', 'apps/social/tsconfig.build.json', 'server/cli.config.ts', 'server/database/models.ts', 'server/database/schema.snapshot.json', 'tests/app.test.ts', 'vite.config.ts', 'tsconfig.json']) {
+		for (const file of ['AGENTS.md', 'plans/README.md', 'client/App.vue', 'client/main.ts', 'db3/agents/note-review/agent.json', 'db3/agents/note-review/instructions.md', 'server/agents/index.ts', 'index.html', 'server/app.ts', 'apps/social/App.ts', 'apps/social/manifest.json', 'scripts/prepareApps.mjs', 'apps/social/tsconfig.build.json', 'server/cli.config.ts', 'server/database/models.ts', 'server/database/schema.snapshot.json', 'tests/app.test.ts', 'vite.config.ts', 'tsconfig.json']) {
 			assert.equal(await readFile(join(target, file), 'utf8'), await readFile(join(repositoryRoot, 'apps/starter', file), 'utf8'));
+		}
+		for (const file of ['assistant.html', 'assistant.css', 'assistant.mjs']) {
+			const path = join('public', 'notes', file);
+			assert.deepEqual(await readFile(join(target, path)), await readFile(join(repositoryRoot, 'apps/starter', path)));
 		}
 		assert.match(await readFile(join(target, 'AGENTS.md'), 'utf8'), /class-owning TypeScript files and Vue components with PascalCase/);
 		assert.deepEqual(await readdir(join(target, 'plans')), ['README.md']);
@@ -63,6 +67,16 @@ test('packed Create generates an independent app that installs, builds and passe
 		assert.ok(!(await readdir(join(target, 'server/database'))).includes('migrations.ts'));
 		assert.match(await readFile(join(target, '.env'), 'utf8'), /^OPENAI_API_KEY=$/m);
 		run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', tarballs.pure, tarballs.app], target, environment);
+		const catalogue = JSON.parse(run(npm, ['run', '--silent', 'agents'], target, environment));
+		assert.ok(catalogue.agents.some(agent => agent.name === 'note-review' && agent.kind === 'files+code' && agent.tools.includes('note_word_count') && agent.overrides.includes('tools')));
+		const invalidContext = spawnSync(process.execPath, [join(target, 'node_modules/@db3.ai/app/bin/db3.mjs'),
+			'agents:run', 'note-review', '--message', 'Count the words.', '--context', '{'], {
+			cwd: target, env: environment, encoding: 'utf8', timeout: 30_000,
+		});
+		assert.equal(invalidContext.status, 1, invalidContext.error?.message ?? invalidContext.stderr);
+		const refusal = JSON.parse(invalidContext.stdout.trim());
+		assert.equal(refusal.type, 'run.error');
+		assert.equal(refusal.error.code, 'invalid_context');
 		// Use the framework-owned samples rendered in the guide, with no undocumented code edits.
 		const fragments = JSON.parse(run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', "import { helloGuideSamples } from './packages/app/src/apps/examples/helloGuideSamples.ts'; process.stdout.write(JSON.stringify(helloGuideSamples));"], repositoryRoot, environment));
 		const guide = [
@@ -115,11 +129,13 @@ const database = await createGeneratedTestDatabase('cli');
 try {
 	const env = { ...process.env, DB_DATABASE: database.databaseName };
 	for (const [command, expected] of [['db:check', 1], ['db:migrate', 0], ['db:check', 0], ['db:migrate', 0]]) {
-		const result = spawnSync(process.execPath, ['node_modules/@db3.ai/app/bin/db3.mjs', command], { env, encoding: 'utf8', timeout: 30_000 });
+		const result = spawnSync(process.execPath, ['node_modules/@db3.ai/app/bin/db3.mjs', command], { env, encoding: 'utf8', timeout: command === 'db:migrate' ? 120_000 : 30_000 });
+		assert.ifError(result.error);
 		assert.equal(result.status, expected, result.stdout + result.stderr);
 	}
 	for (const args of [['apps:list'], ['apps:install', 'hello'], ['apps:disable', 'hello'], ['apps:enable', 'hello'], ['apps:uninstall', 'hello'], ['apps:make-migration', 'social', 'no_change'], ['apps:install', 'social'], ['apps:disable', 'social'], ['apps:enable', 'social'], ['apps:uninstall', 'social']]) {
 		const result = spawnSync(process.execPath, ['node_modules/@db3.ai/app/bin/db3.mjs', ...args], { env, encoding: 'utf8', timeout: 30_000 });
+		assert.ifError(result.error);
 		assert.equal(result.status, 0, result.stdout + result.stderr);
 	}
 	// Run the generated app's npm shortcut and query the real migrated database.
@@ -177,8 +193,17 @@ it('validates generated payloads and refuses to silently consume unfinished work
 	await expect(new GenerateReportJob({ message: 'Hello' }).handle()).rejects.toThrow('Implement GenerateReportJob.handle()');
 });
 `);
+		const assistantSource = join(target, 'client/noteAssistant.ts');
+		const assistant = await readFile(assistantSource, 'utf8');
+		assert.match(assistant, /The Notes assistant could not be opened\./);
+		await writeFile(assistantSource, assistant.replace('The Notes assistant could not be opened.', 'The generated assistant could not be opened.'));
 		run(npm, ['run', 'build'], target, environment);
-		run(npm, ['test'], target, environment);
+		assert.match(await readFile(join(target, 'dist/notes/assistant.mjs'), 'utf8'), /The generated assistant could not be opened\./);
+		for (const file of ['auth/merge.html', 'auth/merge.mjs']) {
+			assert.equal(await readFile(join(target, 'dist', file), 'utf8'), await readFile(join(repositoryRoot, 'apps/starter/public', file), 'utf8'));
+		}
+		// The starter runs SQL-backed suites serially to keep memory and pool usage bounded.
+		run(npm, ['test', '--', '--reporter=verbose'], target, environment, { timeout: 900_000, stdio: 'inherit' });
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -191,10 +216,13 @@ it('validates generated payloads and refuses to silently consume unfinished work
  * @param {string[]} args - Command arguments.
  * @param {string} cwd - Isolated consumer directory.
  * @param {NodeJS.ProcessEnv} env - Explicit test environment, including test-only SQL credentials.
- * @returns {string} Captured standard output.
+ * @param {{timeout?: number, stdio?: 'inherit'}} [options] - Overrides for the complete consumer suite.
+ * @returns {string | null} Captured standard output when enabled.
  */
-function run(command, args, cwd, env) {
-	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, timeout: 300_000 });
-	assert.equal(result.status, 0, `${command} ${args.join(' ')} failed:\n${result.stdout}\n${result.stderr}`);
+function run(command, args, cwd, env, options = {}) {
+	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, timeout: 300_000, ...options });
+	assert.ifError(result.error);
+	const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
+	assert.equal(result.status, 0, `${command} ${args.join(' ')} failed.\n${output}`);
 	return result.stdout;
 }

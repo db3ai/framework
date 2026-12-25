@@ -1,0 +1,67 @@
+{
+	"version": 1,
+	"cases": [
+		{
+			"name": "new settings file",
+			"saved": "APP_KEY={key}\n",
+			"generated": true
+		},
+		{
+			"name": "replace an exported blank assignment in place",
+			"dotenv": "APP_NAME=Notes\r\nexport APP_KEY =  \r\nOTHER=keep\r\n",
+			"saved": "APP_NAME=Notes\r\nAPP_KEY={key}\r\nOTHER=keep\r\n",
+			"generated": true
+		},
+		{
+			"name": "preserve a quoted persisted key",
+			"dotenv": "APP_KEY: '  0123456789abcdef0123456789abcdef  ' # fixture\n",
+			"key": "0123456789abcdef0123456789abcdef"
+		},
+		{
+			"name": "prefer an injected key",
+			"environment": " ﻿0123456789abcdef0123456789abcdef ",
+			"dotenv": "APP_KEY=invalid-file-fixture\n"
+		},
+		{
+			"name": "preserve invalid persisted settings for validation",
+			"dotenv": "APP_KEY=invalid-file-fixture\nOTHER=keep\n",
+			"invalid": true
+		},
+		{
+			"name": "preserve invalid injected settings for validation",
+			"environment": "invalid-injected-fixture",
+			"dotenv": "APP_KEY=0123456789abcdef0123456789abcdef\n",
+			"invalid": true
+		},
+		{
+			"name": "preserve a key-like line inside a multiline setting",
+			"dotenv": "BANNER=\"line 1\nAPP_KEY=inside-other-setting\nline 3\"\n",
+			"saved": "BANNER=\"line 1\nAPP_KEY=inside-other-setting\nline 3\"\nAPP_KEY={key}\n",
+			"generated": true
+		},
+		{
+			"name": "override the final blank assignment",
+			"dotenv": "APP_KEY=previous-value\nAPP_KEY=\nOTHER=keep\n",
+			"saved": "APP_KEY=previous-value\nAPP_KEY=\nOTHER=keep\nAPP_KEY={key}\n",
+			"generated": true
+		},
+		{
+			"name": "reuse a key prepared before interruption",
+			"dotenv": "OTHER=keep",
+			"pending": "base64:WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
+			"key": "base64:WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
+			"saved": "OTHER=keep\nAPP_KEY={key}\n"
+		},
+		{
+			"name": "fail when the settings path is a directory",
+			"directory": true,
+			"invalid": true
+		},
+		{
+			"name": "leave read-only settings intact",
+			"dotenv": "APP_KEY=\nOTHER=keep\n",
+			"readOnly": true,
+			"invalid": true
+		}
+	]
+}

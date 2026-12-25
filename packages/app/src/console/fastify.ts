@@ -157,7 +157,7 @@ export async function registerConsoleRoutes(server: FastifyInstance, prefix: str
 			// Events go out as JSON lines while the run happens; closing the request stops the run.
 			const stream = new PassThrough();
 			const abort = new AbortController();
-			request.raw.on('close', () => { if (!stream.writableEnded) abort.abort(); });
+			reply.raw.once('close', () => { if (!stream.writableEnded) abort.abort(); });
 			void service.run(request.params.name, { message, context, conversationId: request.body?.conversationId ?? null }, event => { stream.write(`${JSON.stringify(event)}\n`); }, abort.signal)
 				.catch(error => { stream.write(`${JSON.stringify({ type: 'run.error', conversationId: null, aiRequestId: null, traceId: null, error: { message: error instanceof Error ? error.message : String(error) } })}\n`); })
 				.finally(() => stream.end());

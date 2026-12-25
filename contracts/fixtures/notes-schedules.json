@@ -1,0 +1,78 @@
+{
+	"calendar": [
+		{
+			"name": "the next minute is strictly later",
+			"config": { "every": "minute" },
+			"after": "2026-01-31T23:59:00Z",
+			"due": "2026-02-01T00:00:00Z"
+		},
+		{
+			"name": "hourly cadence uses the UTC hour",
+			"config": { "every": "hour", "timezone": "Asia/Kolkata" },
+			"after": "2026-02-01T04:29:50Z",
+			"due": "2026-02-01T05:00:00Z"
+		},
+		{
+			"name": "the daily default is midnight UTC",
+			"config": {},
+			"after": "2026-03-28T21:00:00Z",
+			"due": "2026-03-29T00:00:00Z"
+		},
+		{
+			"name": "London skips a nonexistent 01:30",
+			"config": { "at": "01:30", "timezone": "Europe/London" },
+			"after": "2026-03-29T00:01:00Z",
+			"due": "2026-03-30T00:30:00Z"
+		},
+		{
+			"name": "London finds the first repeated 01:30",
+			"config": { "at": "01:30", "timezone": "Europe/London" },
+			"after": "2026-10-24T23:59:00Z",
+			"due": "2026-10-25T00:30:00Z"
+		},
+		{
+			"name": "London also finds the second repeated 01:30",
+			"config": { "at": "01:30", "timezone": "Europe/London" },
+			"after": "2026-10-25T00:30:00Z",
+			"due": "2026-10-25T01:30:00Z"
+		},
+		{
+			"name": "an unknown timezone is refused",
+			"config": { "timezone": "Example/Missing" },
+			"after": "2026-01-01T12:00:00Z"
+		}
+	],
+	"definition": {
+		"schemaVersion": 2,
+		"id": "01JD7V0Q8M4V7K9R2S6T3W5X28",
+		"name": "notes-schedule",
+		"inputs": {
+			"body": { "type": "string", "required": true },
+			"visibility": { "type": "string", "default": "private" }
+		},
+		"triggers": {
+			"digest": { "type": "trigger.schedule", "config": { "every": "minute", "input": { "body": "Scheduled memo" } } }
+		},
+		"steps": {
+			"accept": { "type": "flow.run", "flow": "notes-schedule-archive", "config": { "label": "Draft {{input.body}}" } }
+		},
+		"edges": [["input", "accept"]],
+		"outputs": { "saved": { "type": "string", "value": "{{accept.saved}}" } }
+	},
+	"child": {
+		"schemaVersion": 2,
+		"id": "01JD7V0Q8M4V7K9R2S6T3W5X29",
+		"name": "notes-schedule-archive",
+		"inputs": { "label": { "type": "string", "required": true } },
+		"steps": { "archive": { "type": "notes.record", "config": { "label": "{{input.label}}" } } },
+		"edges": [["input", "archive"]],
+		"outputs": { "saved": { "type": "string", "value": "{{archive.saved}}" } }
+	},
+	"occurrence": {
+		"name": "flows.notes-schedule.digest",
+		"seedAfter": "2025-09-25T13:45:10Z",
+		"due": "2025-09-25T13:46:00Z",
+		"latestLabel": "Accepted {{input.body}} ({{input.visibility}})",
+		"output": "Accepted Scheduled memo (private)"
+	}
+}

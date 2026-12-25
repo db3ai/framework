@@ -117,16 +117,21 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 	const registry = Object.values(JSON.parse(registryText) as Record<string, { label: string; description: string; guideHeadings: string[] }>);
 	const native = JSON.parse(snapshots) as { format: number; go: GuideSource; rust: GuideSource };
 	if (native.format !== 1) throw new Error('Unsupported native edition documentation snapshot.');
-	const sources = [
+	const previous = [
 		{ language: 'typescript', label: 'TypeScript', preview: false, guide: { source: 'apps/starter/README.md', markdown: typescript, sha256: digest(typescript) } },
 		{ language: 'go', label: 'Go', preview: true, guide: native.go },
 		{ language: 'rust', label: 'Rust', preview: true, guide: native.rust },
 	] as const;
+	const current = JSON.parse(await readFile(join(root, 'apps/framework/content/editions/guides-0.2.0.json'), 'utf8')) as Record<EditionRelease['language'], GuideSource>;
+	const sources = [
+		...previous.map(({ language, label }) => ({ language, label, guide: current[language], version: '0.2.0', preview: false })),
+		...previous.map(item => ({ ...item, version: '0.1.0' })),
+	];
 	const sharedIds = new Set(marked.lexer(shared)
 		.flatMap(token => token.type === 'heading' ? [slug(token.text)] : []));
 	const contractPath = '/framework/docs/edition-contracts-' + digest(shared).slice(0, 12) + '.md';
 	const contracts = shared.replaceAll(/\/framework\/docs\/edition-contracts-[a-f0-9]+\.md/g, contractPath);
-	const editions: EditionRelease[] = sources.map(({ language, label, preview, guide }) => {
+	const editions: EditionRelease[] = sources.map(({ language, label, preview, guide, version }) => {
 		if (!publicSource(guide.markdown) || digest(guide.markdown) !== guide.sha256) throw new Error(`Invalid ${label} guide snapshot.`);
 		const authored = sections(guide.markdown);
 		const titles = authored.map(section => section.title);
@@ -143,8 +148,8 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		});
 		return {
 			language, label, source: guide.source, sha256: guide.sha256, preview,
-			version: '0.1.0',
-			versionLabel: '0.1 Developer Preview',
+			version,
+			versionLabel: version === '0.1.0' ? '0.1 Developer Preview' : 'v' + version,
 			sections: guideSections,
 		};
 	});
@@ -166,7 +171,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		'/** Generated navigation without the article bodies. */\nexport const guideIndex: Record<string, string> = ' + JSON.stringify(index, null, '\t')
 		+ ';\nexport const versions: { version: string; ids: string[] }[] = ' + JSON.stringify(versions, null, '\t') + ';\n');
 	await writeFile(join(generated, 'edition-links.ts'),
-		`/** Generated edition URLs for lightweight navigation. */\nexport const editionLinks = ${JSON.stringify(editions.map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
+		`/** Generated edition URLs for lightweight navigation. */\nexport const guideVersions = ${JSON.stringify([...new Set(editions.map(item => item.version))])} as const;\nexport const editionLinks = ${JSON.stringify(editions.filter(item => item.version === editions[0]!.version).map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
 	await writeFile(join(generated, 'edition-guides.ts'),
 		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContractPath = ${JSON.stringify(contractPath)};\nexport const editionContractMarkdown = ${JSON.stringify(contracts)};\n`);
 }

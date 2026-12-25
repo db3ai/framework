@@ -1,0 +1,219 @@
+{
+	"version": 1,
+	"cases": [
+		{
+			"name": "explicit subpath",
+			"options": {
+				"baseUrl": "﻿https://NOTES.example.test:443/workspace/// ",
+				"localPort": 3100
+			},
+			"environment": {
+				"APP_URL": "https://fallback.example.test"
+			},
+			"base": "https://NOTES.example.test:443/workspace",
+			"links": [
+				{
+					"reference": "",
+					"value": "https://notes.example.test/workspace/"
+				},
+				{
+					"reference": "notes/one",
+					"value": "https://notes.example.test/workspace/notes/one"
+				},
+				{
+					"reference": "./docs/../café plan",
+					"value": "https://notes.example.test/workspace/caf%C3%A9%20plan"
+				},
+				{
+					"reference": "/sign-in?next=%2Fnotes#continue",
+					"value": "https://notes.example.test/sign-in?next=%2Fnotes#continue"
+				},
+				{
+					"reference": "?page=2#summary",
+					"value": "https://notes.example.test/workspace/?page=2#summary"
+				},
+				{
+					"reference": "#draft 1",
+					"value": "https://notes.example.test/workspace/#draft%201"
+				},
+				{
+					"reference": "?#",
+					"value": "https://notes.example.test/workspace/?#"
+				},
+				{
+					"reference": "//docs.example.test/guide",
+					"value": "https://docs.example.test/guide"
+				},
+				{
+					"reference": "http://external.example.test:80/help",
+					"value": "http://external.example.test/help"
+				},
+				{
+					"reference": "mailto:maintainer@example.test?subject=Notes",
+					"value": "mailto:maintainer@example.test?subject=Notes"
+				},
+				{
+					"reference": "https://[::1",
+					"invalid": true
+				}
+			]
+		},
+		{
+			"name": "international domain",
+			"options": {
+				"baseUrl": "https://bücher.example.test:443/base"
+			},
+			"base": "https://bücher.example.test:443/base",
+			"links": [
+				{
+					"reference": "view",
+					"value": "https://xn--bcher-kva.example.test/base/view"
+				}
+			]
+		},
+		{
+			"name": "IPv6 and default port",
+			"options": {
+				"baseUrl": "http://[::1]:80/tools/"
+			},
+			"base": "http://[::1]:80/tools",
+			"links": [
+				{
+					"reference": "../one",
+					"value": "http://[::1]/one"
+				}
+			]
+		},
+		{
+			"name": "configured environment",
+			"options": {
+				"baseUrl": "",
+				"localPort": 3100
+			},
+			"environment": {
+				"APP_URL": " https://app.example.test/app/ ",
+				"PUBLIC_APP_URL": "http://public.example.test"
+			},
+			"base": "https://app.example.test/app",
+			"links": [
+				{
+					"reference": "../web",
+					"value": "https://app.example.test/web"
+				}
+			]
+		},
+		{
+			"name": "public environment fallback",
+			"options": {
+				"localPort": 3200
+			},
+			"environment": {
+				"APP_URL": "",
+				"PUBLIC_APP_URL": "https://public.example.test/panel/"
+			},
+			"base": "https://public.example.test/panel",
+			"links": [
+				{
+					"reference": "room",
+					"value": "https://public.example.test/panel/room"
+				}
+			]
+		},
+		{
+			"name": "local development port",
+			"options": {
+				"localPort": 3400
+			},
+			"base": "http://localhost:3400",
+			"links": [
+				{
+					"reference": "/health",
+					"value": "http://localhost:3400/health"
+				}
+			]
+		},
+		{
+			"name": "maximum local port",
+			"options": {
+				"localPort": 65535
+			},
+			"base": "http://localhost:65535"
+		},
+		{
+			"name": "missing settings",
+			"options": {},
+			"error": "missing"
+		},
+		{
+			"name": "empty explicit option",
+			"options": {
+				"baseUrl": ""
+			},
+			"environment": {
+				"APP_URL": "",
+				"PUBLIC_APP_URL": ""
+			},
+			"error": "missing"
+		},
+		{
+			"name": "whitespace environment selects invalid base",
+			"options": {
+				"localPort": 3100
+			},
+			"environment": {
+				"APP_URL": " ﻿ ",
+				"PUBLIC_APP_URL": "https://public.example.test"
+			},
+			"error": "base"
+		},
+		{
+			"name": "whitespace explicit selects invalid base",
+			"options": {
+				"baseUrl": "  ",
+				"localPort": 3100
+			},
+			"environment": {
+				"APP_URL": "https://app.example.test"
+			},
+			"error": "base"
+		},
+		{
+			"name": "relative base",
+			"options": {
+				"baseUrl": "/notes",
+				"localPort": 3100
+			},
+			"error": "base"
+		},
+		{
+			"name": "configured non HTTP base",
+			"options": {
+				"baseUrl": "file:///docs",
+				"localPort": 3100
+			},
+			"error": "scheme"
+		},
+		{
+			"name": "invalid configured port",
+			"options": {
+				"baseUrl": "https://notes.example.test:65536",
+				"localPort": 3100
+			},
+			"error": "base"
+		},
+		{
+			"name": "zero port",
+			"options": {
+				"localPort": 0
+			},
+			"error": "port"
+		},
+		{
+			"name": "port out of range",
+			"options": {
+				"localPort": 65536
+			},
+			"error": "port"
+		}
+	]
+}

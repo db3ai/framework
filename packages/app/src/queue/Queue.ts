@@ -79,6 +79,11 @@ export class Queue implements queue.QueueService {
 	 */
 	get driverName(): string { return this.driver.name; }
 
+	/** Releases the owned queue driver after the host has drained its workers. */
+	async close(): Promise<void> {
+		if (this.options.driver !== this.driver || this.options.ownsDriver === true) await this.driver.close?.();
+	}
+
 	/** Reports worker presence to the driver's store and the application-owned sink without changing delivery semantics. */
 	async reportWorker(snapshot: queue.QueueWorkerSnapshot): Promise<void> {
 		await Promise.all([this.driver.reportWorker?.(snapshot), this.options.onWorkerHeartbeat?.(snapshot)]);
@@ -107,17 +112,26 @@ export class Queue implements queue.QueueService {
 		};
 	}
 
-	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
-	async cancel(id: queue.QueueJobId): Promise<boolean> {
-		if (!this.driver.cancel) throw new Error(`Queue driver "${this.driver.name}" cannot cancel a waiting job.`);
+	/** Removes a waiting delivery. Database adapters commit optional owner cleanup with the removal. */
+	async cancel(id: queue.QueueJobId, afterRemoval?: () => Promise<void>): Promise<boolean> {
+		if (this.driver instanceof DatabaseQueueDriver) return this.driver.cancel(id, afterRemoval);
 		if (this.driver instanceof RedisQueueDriver) {
 			return this.driver.cancel(id, async reference => {
-				if (!reference) return;
-				// Lock the saved generation through cancellation so a replacement cannot be cancelled by an old receipt.
-				await this.db.transaction(transaction => cancelSavedRun(transaction, reference));
+				if (reference) {
+					// Lock the generation until both cancellation and owner cleanup commit.
+					await this.db.transaction(async transaction => {
+						await cancelSavedRun(transaction, reference);
+						await afterRemoval?.();
+					});
+				} else {
+					await afterRemoval?.();
+				}
 			});
 		}
-		return this.driver.cancel(id);
+		if (!this.driver.cancel) throw new Error(`Queue driver "${this.driver.name}" cannot cancel a waiting job.`);
+		const removed = await this.driver.cancel(id);
+		if (removed) await afterRemoval?.();
+		return removed;
 	}
 
 	/** Checks active, delayed, reserved and chained payloads after producers have been quiesced; jobs named in `except` don't count. */
@@ -247,6 +261,15 @@ export class Queue implements queue.QueueService {
 				}),
 			};
 		});
+	}
+
+	/**
+	 * Checks the active handler catalogue before accepting a job from the operator console.
+	 * @internal
+	 */
+	async dispatchRegisteredJob(name: string, data: Record<string, unknown>, options: queue.DispatchOptions): Promise<queue.QueueJobId> {
+		if (!await this.handlerForJob(name)) throw new Error(`Unknown or inactive queue job "${name}".`);
+		return this.dispatch(name, data, options);
 	}
 
 	/**
@@ -714,6 +737,7 @@ export class Queue implements queue.QueueService {
 			options.maxJobsPerTick ?? this.maxJobsPerTick(),
 			options.logger,
 			options.verbose ?? false,
+			options.name,
 		);
 
 		worker.start();

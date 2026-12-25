@@ -1,0 +1,10 @@
+{
+	"version": 1,
+	"workspace": "Integration reference workspace",
+	"sibling": "Workspace with no integration",
+	"memo": "Confirm the launch checklist before sharing the release.",
+	"owner": "integration-owner@example.test",
+	"other": "integration-other@example.test",
+	"initialKey": "fixture-workspace-key-a",
+	"rotatedKey": "fixture-workspace-key-b"
+}

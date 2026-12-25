@@ -1,0 +1,80 @@
+{
+	"format": 1,
+	"section": "requests",
+	"backend": "mariadb",
+	"cases": [
+		{
+			"id": "requests.request-scope.v1",
+			"runner": "test-request-context.mjs",
+			"args": ["--notes"],
+			"packaged": true,
+			"profile": "database",
+			"topics": ["Memoize request lookups"]
+		},
+		{
+			"id": "requests.application-links.v1",
+			"runner": "test-request-context.mjs",
+			"args": ["--application-links"],
+			"packaged": true,
+			"profile": "database",
+			"topics": ["Build application links"]
+		},
+		{
+			"id": "requests.link-import.v1",
+			"runner": "test-notes-link-import.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Drain and cancel HTTP work", "Bound request bodies", "Import a linked note"]
+		},
+		{
+			"id": "requests.input-validation.v1",
+			"runner": "test-notes-request-validation.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Validate request data"]
+		},
+		{
+			"id": "requests.http-errors.v1",
+			"runner": "test-notes-http-errors.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Handle HTTP failures"]
+		},
+		{
+			"id": "requests.rendered-pages.v1",
+			"runner": "test-notes-page.mjs",
+			"args": ["--browser"],
+			"profile": "database",
+			"topics": ["Read JSON in the browser", "Render a private note", "Render a public guide", "Load assets from a build manifest"]
+		},
+		{
+			"id": "requests.browser-proxy.v1",
+			"runner": "test-notes-browser-proxy.mjs",
+			"args": [],
+			"sourceRunner": true,
+			"profile": "database",
+			"topics": ["Guard browser traffic"]
+		},
+		{
+			"id": "requests.page-capture.v1",
+			"runner": "test-notes-page-capture.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Capture a rendered page into a note"]
+		},
+		{
+			"id": "requests.live-assets.v1",
+			"runner": "test-notes-vite-development.mjs",
+			"args": ["--browser"],
+			"profile": "database",
+			"topics": ["Develop with live browser assets"]
+		},
+		{
+			"id": "requests.api-description.v1",
+			"runner": "test-notes-route-tools.mjs",
+			"args": ["--images"],
+			"profile": "image-processing",
+			"topics": ["Describe an app API"]
+		}
+	]
+}

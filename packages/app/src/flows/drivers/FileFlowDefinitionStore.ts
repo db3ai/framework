@@ -1,13 +1,20 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { createReadStream } from 'node:fs';
+import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { relative, resolve, sep } from 'node:path';
 
 import { isFlowGraphDefinition, type FlowDefinitionStore, type FlowDefinitionSummary, type FlowDefinitionWriteOptions, type FlowGraphDefinition, type FlowValueDefinition, type FlowValueDefinitions, type StoredFlowDefinition } from '../contracts';
+
+const editDirectory = '.db3-flow-write.lock';
 
 /** Where the flow files are. */
 export interface FileFlowDefinitionStoreOptions {
 	/** Directory containing `*.flow.json` files. */
 	root?: string;
+	/** Maximum bytes in a file when using a local directory. */
+	maxBytes?: number;
+	/** Lists and writes only direct children of the local root. */
+	topLevelOnly?: boolean;
 	/** Where the files are kept instead of a directory, such as a git branch. */
 	source?: FlowFileSource;
 }
@@ -21,8 +28,9 @@ export interface FlowFileSource {
 
 /** A save would overwrite a newer revision. */
 export class FlowDefinitionConflictError extends Error {
-	constructor(public readonly id: string) {
-		super(`Flow definition "${id}" changed after it was loaded.`);
+	/** Identifies the draft and retains a path conflict diagnostic when one is available. */
+	constructor(public readonly id: string, message = `Flow definition "${id}" changed after it was loaded.`) {
+		super(message);
 		this.name = 'FlowDefinitionConflictError';
 	}
 }
@@ -32,11 +40,15 @@ export class FlowDefinitionConflictError extends Error {
  */
 export class FileFlowDefinitionStore implements FlowDefinitionStore {
 	readonly #source: FlowFileSource;
+	readonly #root?: string;
 
+	/** Opens a project-local directory or uses the host's supplied source provider. */
 	constructor(options: FileFlowDefinitionStoreOptions) {
 		if (options.source) this.#source = options.source;
-		else if (options.root) this.#source = directorySource(resolve(options.root));
-		else throw new Error('Give the flow file store a root or a source.');
+		else if (options.root) {
+			this.#root = resolve(options.root);
+			this.#source = directorySource(this.#root, options.maxBytes, options.topLevelOnly ?? false);
+		} else throw new Error('Give the flow file store a root or a source.');
 	}
 
 	/** Every flow, by name. */
@@ -44,14 +56,14 @@ export class FileFlowDefinitionStore implements FlowDefinitionStore {
 		const definitions = await this.#readAll();
 
 		return definitions
-				.map(stored => ({
-					id: stored.definition.id,
-					name: stored.definition.name,
-					...(stored.definition.title ? { title: stored.definition.title } : {}),
-					description: stored.definition.description,
-					inputs: structuredClone(stored.definition.inputs),
-					outputs: outputContract(stored.definition),
-					revision: stored.revision,
+			.map(stored => ({
+				id: stored.definition.id,
+				name: stored.definition.name,
+				...(stored.definition.title ? { title: stored.definition.title } : {}),
+				description: stored.definition.description,
+				inputs: structuredClone(stored.definition.inputs),
+				outputs: outputContract(stored.definition),
+				revision: stored.revision,
 				path: stored.path,
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name));
@@ -73,14 +85,25 @@ export class FileFlowDefinitionStore implements FlowDefinitionStore {
 		definition: FlowGraphDefinition,
 		options: FlowDefinitionWriteOptions = {},
 	): Promise<StoredFlowDefinition> {
+		if (!this.#root) return this.#write(definition, options);
+		await mkdir(this.#root, { recursive: true });
+		const lock = resolve(this.#root, editDirectory);
+		try { await mkdir(lock, { mode: 0o700 }); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new FlowDefinitionConflictError(definition.id);
+			throw error;
+		}
+		try { return await this.#write(definition, options); }
+		finally { await rm(lock, { recursive: true, force: true }); }
+	}
+
+	/** Checks the current revision and stable path before committing one complete replacement. */
+	async #write(definition: FlowGraphDefinition, options: FlowDefinitionWriteOptions): Promise<StoredFlowDefinition> {
 		const storedDefinitions = await this.#readAll();
 		const existing = storedDefinitions.find(stored => stored.definition.id === definition.id) ?? null;
 
-		if (options.expectedRevision && existing?.revision !== options.expectedRevision) {
-			throw new FlowDefinitionConflictError(definition.id);
-		}
-
-		if (options.expectedRevision && !existing) {
+		const expected = options.expectedRevision;
+		if (expected !== undefined && expected !== '' && (existing?.revision ?? null) !== expected) {
 			throw new FlowDefinitionConflictError(definition.id);
 		}
 
@@ -89,7 +112,10 @@ export class FileFlowDefinitionStore implements FlowDefinitionStore {
 		const occupied = storedDefinitions.find(stored => stored.path === path && stored.definition.id !== definition.id);
 
 		if (occupied) {
-			throw new Error(`Flow definition path "${path}" is already used by "${occupied.definition.id}".`);
+			throw new FlowDefinitionConflictError(definition.id, `Flow definition path "${path}" is already used by "${occupied.definition.id}".`);
+		}
+		if (options.uniqueName && storedDefinitions.some(stored => stored.definition.id !== definition.id && stored.definition.name === definition.name)) {
+			throw new FlowDefinitionConflictError(definition.id, `Flow definition name "${definition.name}" is already in use.`);
 		}
 
 		const content = serializeDefinition(definition);
@@ -151,23 +177,51 @@ export class FileFlowDefinitionStore implements FlowDefinitionStore {
  * @param root - Absolute directory.
  * @returns File source.
  */
-function directorySource(root: string): FlowFileSource {
+function directorySource(root: string, maxBytes: number | undefined, topLevelOnly: boolean): FlowFileSource {
+	/** Resolves a normalized provider path beneath the configured directory. */
 	const contained = (path: string) => {
 		const absolutePath = resolve(root, path);
 		if (absolutePath !== root && !absolutePath.startsWith(`${root}${sep}`)) throw new Error('Flow definition path must remain inside the configured root.');
 		return absolutePath;
 	};
 	return {
-		list: async () => (await findDefinitionFiles(root)).map(path => relative(root, path).split(sep).join('/')),
-		read: path => readFile(contained(path), 'utf8'),
+		list: async () => (await findDefinitionFiles(root, topLevelOnly)).map(path => relative(root, path).split(sep).join('/')),
+		read: path => readLocalFlowFile(contained(path), maxBytes),
+		/** Publishes only into ordinary directories inside the local flow root. */
 		async write(path, content) {
+			if (maxBytes !== undefined && Buffer.byteLength(content) > maxBytes) throw new Error('Flow definition exceeds its source byte limit.');
+			if (topLevelOnly && path.includes('/')) throw new Error('Flow definitions belong directly in the configured root.');
 			const absolutePath = contained(path);
-			const temporaryPath = resolve(dirname(absolutePath), `.${basename(absolutePath)}.${process.pid}.${Date.now()}.tmp`);
-			await mkdir(dirname(absolutePath), { recursive: true });
-			await writeFile(temporaryPath, content, 'utf8');
+			await prepareFlowDirectories(root, path);
+			const temporaryPath = resolve(root, editDirectory, 'replacement');
+			await writeFile(temporaryPath, content, { encoding: 'utf8', flag: 'wx' });
 			await rename(temporaryPath, absolutePath);
 		},
 	};
+}
+
+/** Reads a local source without buffering more than the configured limit and one extra byte. */
+async function readLocalFlowFile(path: string, maxBytes?: number): Promise<string> {
+	if (maxBytes === undefined) return readFile(path, 'utf8');
+	const chunks: Buffer[] = [];
+	for await (const chunk of createReadStream(path, { end: maxBytes })) chunks.push(chunk);
+	const contents = Buffer.concat(chunks);
+	if (contents.length > maxBytes) throw new Error('Flow definition exceeds its source byte limit.');
+	return new TextDecoder('utf-8', { fatal: true }).decode(contents);
+}
+
+/** Creates parent directories one at a time and requires a regular destination when replacing. */
+async function prepareFlowDirectories(root: string, path: string): Promise<void> {
+	let directory = root;
+	for (const name of path.split('/').slice(0, -1)) {
+		directory = resolve(directory, name);
+		try { await mkdir(directory); }
+		catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+		if (!(await lstat(directory)).isDirectory()) throw new Error('A flow definition parent must be a regular directory.');
+	}
+	try {
+		if (!(await lstat(resolve(root, path))).isFile()) throw new Error('A flow definition must be a regular file.');
+	} catch (error) { if (!isMissingPathError(error)) throw error; }
 }
 
 /**
@@ -176,7 +230,7 @@ function directorySource(root: string): FlowFileSource {
  * @param root - Absolute directory to scan.
  * @returns Sorted matching definition paths.
  */
-async function findDefinitionFiles(root: string): Promise<string[]> {
+async function findDefinitionFiles(root: string, topLevelOnly: boolean): Promise<string[]> {
 	let entries;
 
 	try {
@@ -191,8 +245,8 @@ async function findDefinitionFiles(root: string): Promise<string[]> {
 	for (const entry of entries) {
 		const path = resolve(root, entry.name);
 
-		if (entry.isDirectory()) {
-			paths.push(...await findDefinitionFiles(path));
+		if (entry.isDirectory() && entry.name !== editDirectory && !topLevelOnly) {
+			paths.push(...await findDefinitionFiles(path, false));
 			continue;
 		}
 
@@ -301,12 +355,14 @@ function revisionFor(content: string): string {
  * @returns Normalized safe definition path.
  */
 function normalizeRelativePath(path: string): string {
-	const normalized = path.replaceAll('\\', '/').replace(/^\.\//, '');
+	const portable = path.replaceAll('\\', '/');
+	const segments = portable.split('/').filter(part => part && part !== '.');
 
-	if (!normalized || normalized.startsWith('/') || normalized.split('/').includes('..')) {
+	if (portable.startsWith('/') || portable.includes('\0') || /^[a-z]:/i.test(segments[0] ?? '') || segments.some(part => part === '..' || part === editDirectory)) {
 		throw new Error('Flow definition path must be a safe relative path.');
 	}
 
+	const normalized = segments.join('/');
 	if (!normalized.endsWith('.flow.json')) {
 		throw new Error('Flow definition files end with .flow.json.');
 	}

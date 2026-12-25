@@ -1,0 +1,17 @@
+{
+	"version": 1,
+	"note": {
+		"title": "Meeting <notes> & café",
+		"body": "Saved notes <b>stay plain</b>.\nA second line, with tea & cake."
+	},
+	"otherNote": {
+		"title": "Other account's note",
+		"body": "Only the second author can read this."
+	},
+	"editedBody": "Saved again after the first render.\nUpdated text stays on two lines.",
+	"missingId": "00000000000000000000000001",
+	"missingTitle": "Note not found",
+	"signInTitle": "Sign in to view this note",
+	"cacheControl": "private, no-store",
+	"robots": "noindex, nofollow"
+}

@@ -1,0 +1,13 @@
+{
+	"version": 1,
+	"email": {
+		"input": "  PERSON@Example.test  ",
+		"stored": "person@example.test",
+		"invalid": "person@example"
+	},
+	"avatar": {
+		"input": "  01arz3ndektsv4rrffq69g5fav  ",
+		"stored": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"invalid": "01ARZ3NDEKTSV4RRFFQ69G5FAI"
+	}
+}

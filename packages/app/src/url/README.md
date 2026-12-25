@@ -2,21 +2,14 @@
 
 ## Runnable links and tests
 
-Copy the installed package's `src/url/examples/` into `examples/`, then run
-`npx tsx examples/runApplicationLinks.ts`. No SQL or network is needed. The lab
-checks base/subpath resolution, invalid configuration, an application-owned
-same-origin redirect guard and recovery. Copy the exact
-`tests/examples/runApplicationLinks.test.ts` into `tests/url/` to extend it.
-`to()` follows standard URL resolution and permits absolute references; it is
-not an open-redirect or remote-fetch protection mechanism.
+Copy the installed `src/url/examples/` into `examples/` and run
+`npx tsx examples/runApplicationLinks.ts`. Extend it with
+`tests/examples/runApplicationLinks.test.ts`. The lab uses local inputs to check
+resolution, invalid settings, same-origin redirects and recovery.
 
-`app().url` is the framework-owned source for the canonical browser-facing
-application URL. It is deliberately separate from a concrete server such as
-Fastify so URL generation also works in queue workers, schedulers, console
-commands, and server-side rendering processes.
-
-Configure a deployed application with `APP_URL` or an explicit `baseUrl`. Apps
-with a separate frontend development server can pass its configured local port:
+Use `app().url` to build browser-facing links from server code, workers and
+console commands. Set `url.baseUrl`, `APP_URL` or `PUBLIC_APP_URL` in that
+order. For local development, pass the browser application's port.
 
 ```ts
 const application = new App({
@@ -32,10 +25,6 @@ application.url.to('/api/oauth/callback');
 // http://localhost:8888/api/oauth/callback
 ```
 
-Application code should use this service instead of reading request host
-headers or reconstructing origins from environment variables. Request headers
-are untrusted and a concrete HTTP server may not exist in background processes.
-
-Future SSR request URLs should be carried by `app().requestContext`; they must
-not mutate the canonical URL used for OAuth callbacks, email links, billing
-returns, publishing, and background jobs.
+Use trusted startup settings for email links, OAuth callbacks and billing
+returns. `to()` also resolves absolute references. Authorize destinations at
+the application boundary when using the result for a redirect or fetch.

@@ -1,0 +1,10 @@
+{
+	"key": "notes:request-projection",
+	"missing": "notes:missing",
+	"nullable": "notes:nullable",
+	"seed": "owner-projection",
+	"nested": "peer-projection",
+	"loaded": "loaded-projection",
+	"replacement": "updated-projection",
+	"failure": "lookup unavailable"
+}

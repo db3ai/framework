@@ -1,0 +1,28 @@
+{
+	"formatVersion": 1,
+	"agents": [{
+		"name": "NoteAssistant",
+		"title": null,
+		"description": null,
+		"model": null,
+		"maxTurns": 8,
+		"reasoningEffort": null,
+		"context": [],
+		"tools": ["read_saved_note"],
+		"instructions": null,
+		"path": null,
+		"revision": null
+	}],
+	"tools": [{
+		"name": "note_word_count",
+		"title": "Count words",
+		"description": "Count words separated by ASCII whitespace in the supplied text.",
+		"parameters": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": { "text": { "type": "string", "maxLength": 20000 } },
+			"required": ["text"],
+			"additionalProperties": false
+		}
+	}]
+}

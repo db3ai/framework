@@ -6,10 +6,12 @@ import type { ImageVariantCacheOptions } from '../image/contracts';
 export interface MediaOptions {
 	/** Responsive-image rendering and disposable cache configuration. */
 	images?: ImageVariantCacheOptions;
-	/**
-	 * Unfinished uploads that arrive in parts (see `app.media.resumableUploads`). `directory`
-	 * must be reachable by every web process of the app; it defaults to `db3-uploads` in the
-	 * system's temporary directory. `lifetimeMs` defaults to one day.
-	 */
-	uploads?: { directory?: string; lifetimeMs?: number };
+
+	/** Storage and retention for resumable uploads shared by the app's web processes. */
+	uploads?: {
+		/** Private shared directory. Defaults to db3-uploads in the system temporary directory. */
+		directory?: string;
+		/** Session receipt lifetime in milliseconds. Defaults to one day. */
+		lifetimeMs?: number;
+	};
 }

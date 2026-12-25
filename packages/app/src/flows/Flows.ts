@@ -1,16 +1,21 @@
-import type { QueueJob } from '../queue';
+import { createHash } from 'node:crypto';
+import { isUlid } from '@db3.ai/pure/ulid';
+import { ActiveRecord } from '../db';
+import { QueueTerminalError, type QueueJob, type QueueableJobContext } from '../queue';
+import { ScheduledOccurrence } from '../scheduler';
+import { SCHEDULED_OCCURRENCE_ORIGIN } from '../scheduler/constants';
 import { FLOW_SERVER_BLOCKS } from './blocks/server';
-import { FLOW_REPLAY_DEFINITION, FLOW_RUN_STATUS } from './constants';
+import { FLOW_REPLAY_DEFINITION } from './constants';
 import type { FlowBlockMetadata, FlowDefinitionSummary, FlowDefinitionWriteOptions, FlowGraphDefinition, FlowReplayOptions, FlowRunOptions, FlowValues, FlowsOptions, StoredFlowDefinition } from './contracts';
 import { FlowBlockRegistry } from './FlowBlockRegistry';
-import { FlowDefinitionError } from './FlowDefinitionError';
+import { FlowDefinitionError, FlowDefinitionNotFoundError } from './FlowDefinitionError';
 import { FlowStartJob } from './FlowStartJob';
 import { FlowStepJob } from './FlowStepJob';
 import { FlowGraphCompiler } from './graph/FlowGraphCompiler';
 import { FLOW_RUN_BLOCK_TYPE } from './blocks/flowCall';
 import { FlowGraphRuntime } from './graph/FlowGraphRuntime';
 import { FlowTriggers } from './triggers/FlowTriggers';
-import { FlowRun, FlowRunEvent, FlowStepRun } from './models';
+import { FlowRun, FlowRunEvent, FlowStepRun, FlowTriggerDelivery } from './models';
 
 const DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024;
 
@@ -88,7 +93,7 @@ export class Flows {
 		const stored = await this.definitions.read(id) ?? await this.#readByName(id);
 
 		if (!stored) {
-			throw new Error(`Flow definition "${id}" was not found.`);
+			throw new FlowDefinitionNotFoundError(id);
 		}
 
 		this.graphs.compile(stored.definition);
@@ -102,7 +107,8 @@ export class Flows {
 	 * @param definition - Flow being saved.
 	 * @throws FlowDefinitionError listing the problems.
 	 */
-	async #checkFlowCalls(definition: FlowGraphDefinition): Promise<void> {
+	async checkDefinition(definition: FlowGraphDefinition): Promise<void> {
+		this.graphs.compile(definition);
 		const issues: { path: string; message: string }[] = [];
 		for (const [name, step] of Object.entries(definition.steps)) {
 			if ((this.blocks.get(step.type)?.kind ?? 'function') !== 'flow' || !step.flow) continue;
@@ -149,8 +155,7 @@ export class Flows {
 		definition: FlowGraphDefinition,
 		options: FlowDefinitionWriteOptions = {},
 	): Promise<StoredFlowDefinition> {
-		this.graphs.compile(definition);
-		await this.#checkFlowCalls(definition);
+		await this.checkDefinition(definition);
 		return await this.definitions.write(definition, options);
 	}
 
@@ -205,6 +210,46 @@ export class Flows {
 	 */
 	async start(flow: string, input: FlowValues): Promise<FlowRun> {
 		return await this.run(flow, input);
+	}
+
+	/** Admits one run for the accepted scheduled delivery, reusing its receipt on redelivery. */
+	async startScheduled(flow: string, input: FlowValues, context: QueueableJobContext): Promise<FlowRun> {
+		const { job, assertOwnership } = context;
+		const origin = job.payload.origin;
+		if (!assertOwnership || origin?.type !== SCHEDULED_OCCURRENCE_ORIGIN || !isUlid(origin.id)) {
+			throw new QueueTerminalError('A scheduled flow start requires its queue reservation.');
+		}
+		const named = isUlid(flow) ? undefined : await this.definition(flow);
+		const flowId = named?.definition.id ?? flow;
+		const key = {
+			flowId, trigger: '@schedule',
+			idempotencyHash: createHash('sha256').update(origin.id).digest('hex'),
+		};
+		const payloadHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+		/** Finds the first run admitted for this scheduled occurrence. */
+		const readReceipt = () => FlowTriggerDelivery.where(key).first();
+		const stored = await readReceipt() ? undefined : named ?? await this.definition(flowId);
+		// The start, its first SQL queue jobs and the receipt commit together. The occurrence lock
+		// prevents another worker from admitting a second run while this delivery is settling.
+		return await FlowRun.getDb().transaction(async transaction => ActiveRecord.withDb(transaction, async () => {
+			await assertOwnership();
+			const occurrence = await ScheduledOccurrence.where('id', origin.id).forUpdate().first();
+			if (occurrence?.kind !== 'job' || occurrence.jobName !== FlowStartJob.jobName
+				|| occurrence.queueJobId !== String(job.id)
+				|| (occurrence.queueJobUuid && occurrence.queueJobUuid !== job.payload.uuid)) {
+				throw new QueueTerminalError('The scheduled flow occurrence does not match this delivery.');
+			}
+			const receipt = await readReceipt();
+			if (receipt) {
+				if (receipt.payloadHash !== payloadHash) throw new QueueTerminalError('The scheduled flow input has changed.');
+				return await FlowRun.findOrFail(receipt.run!.id);
+			}
+			if (!stored) throw new Error('The scheduled flow receipt disappeared before admission.');
+			const run = await this.#graph.start(stored, input);
+			await FlowTriggerDelivery.create({ ...key, payloadHash, run }).save();
+			await assertOwnership();
+			return run;
+		}));
 	}
 
 	/**
@@ -290,13 +335,11 @@ export class Flows {
 	 * @param runId - Flow run ULID.
 	 * @param blockId - Block occurrence ULID.
 	 * @param queueJob - Claimed queue job metadata.
+	 * @param assertOwnership - Checks the lease while committing graph state.
 	 */
-	async processStep(runId: string, blockId: string, queueJob: QueueJob): Promise<void> {
+	async processStep(runId: string, blockId: string, queueJob: QueueJob, assertOwnership?: () => Promise<void>): Promise<void> {
 		const run = await FlowRun.findOrFail(runId);
-
-		if (run.status === FLOW_RUN_STATUS.failed) return;
-
-		await this.#graph.processStep(run, blockId, queueJob);
+		await this.#graph.processStep(run, blockId, queueJob, assertOwnership);
 	}
 }
 

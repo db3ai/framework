@@ -1,0 +1,46 @@
+{
+	"head": {
+		"title": "Notes <examples> & café",
+		"meta": [
+			{ "name": "description", "CONTENT": "Guide <copy>", "http-equiv": "refresh", "onload": "untrusted-attribute" },
+			{ "content": 12, "name": "size" },
+			{ "property": "og:type", "content": "article", "src": "/incorrect-meta-source" }
+		],
+		"link": [
+			{ "rel": "canonical", "href": "https://notes.example.test/guide?topic=notes&version=1" },
+			{ "rel": "stylesheet", "href": "/assets/guide.css", "title": null },
+			{ "rel": "alternate", "href": "ftp://notes.example.test/guide", "defer": true },
+			{ "rel": "alternate", "href": true },
+			{ "rel": "stylesheet", "href": "http://" },
+			{ "rel": "alternate", "href": "//" }
+		],
+		"script": [
+			{ "attributes": { "src": "/assets/guide.js", "defer": true, "async": false, "nonce": "test-nonce", "ONERROR": "untrusted-attribute" } },
+			{ "attributes": { "type": "module", "src": "https://document.invalid/incorrect-script-source" } },
+			{ "attributes": { "type": "module", "src": "//notes.example.test/incorrect-script-source" } },
+			{ "attributes": { "type": "module", "src": "\\/incorrect-script-source" } },
+			{ "attributes": { "type": "module", "src": "https:" } },
+			{ "attributes": { "type": "application/ld+json" }, "content": "{\"headline\":\"Keep </ScRiPt> as text\u2028across two lines\u2029\"}" }
+		]
+	},
+	"contains": [
+		"<title>Notes &lt;examples&gt; &amp; café</title>",
+		"content=\"Guide &lt;copy&gt;\"",
+		"content=\"12\"",
+		"name=\"description\"",
+		"property=\"og:type\"",
+		"href=\"https://notes.example.test/guide?topic=notes&amp;version=1\"",
+		"href=\"/assets/guide.css\"",
+		"src=\"/assets/guide.js\"",
+		" defer",
+		"nonce=\"test-nonce\"",
+		"<\\/ScRiPt>",
+		"\\u2028",
+		"\\u2029"
+	],
+	"excludes": [
+		"onload", "onerror", "http-equiv", "untrusted-attribute", "incorrect-meta-source", "incorrect-script-source", "title=\"null\"", "href=\"true\"",
+		"ftp://", "href=\"http://\"", "href=\"//\"", "src=\"https:\"", " async", "</ScRiPt>", "\u2028", "\u2029"
+	],
+	"structuredData": { "headline": "Keep </ScRiPt> as text\u2028across two lines\u2029" }
+}

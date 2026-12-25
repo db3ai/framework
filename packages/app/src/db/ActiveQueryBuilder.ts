@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 
-import { databaseDialectForConnection } from './dialects';
+import { databaseDialectForConnection, type DatabaseDialect } from './dialects';
 import type {
 	ActiveRecord,
 	ActiveRecordClass,
@@ -11,6 +11,7 @@ import {
 	RecordValidationError,
 } from './FieldType';
 import { RecordNotFoundError } from './errors';
+import { JsonField } from './fields/JsonField';
 import {
 	EntityRef,
 	LinkField,
@@ -180,12 +181,16 @@ export class ActiveQueryBuilder<TRecord extends ActiveRecord> {
 		const rawValue = hasExplicitOperator ? value : operatorOrValue;
 
 		const field = this.getField(fieldNameOrCriteria);
+		const column = this.qualifiedColumn(field);
+		const bound = field.getQueryValue(rawValue);
 
-		this.qb.where(
-			this.qualifiedColumn(field),
-			operator as any,
-			field.getQueryValue(rawValue) as any,
-		);
+		if (bound === null && operator === '=') {
+			this.qb.whereNull(column);
+		} else if (bound === null && (operator === '<>' || operator === '!=')) {
+			this.qb.whereNotNull(column);
+		} else {
+			this.qb.where(column, operator as any, bound as any);
+		}
 
 		return this;
 	}
@@ -371,7 +376,7 @@ export class ActiveQueryBuilder<TRecord extends ActiveRecord> {
 	 */
 	async first(): Promise<TRecord | null> {
 		const row = await this.applySoftDeleteScope(this.qb.clone())
-			.select(this.selectedColumns())
+			.select(this.selectedColumns(true))
 			.first();
 
 		if (!row) {
@@ -411,7 +416,7 @@ export class ActiveQueryBuilder<TRecord extends ActiveRecord> {
 	 */
 	async all(): Promise<TRecord[]> {
 		const rows = await this.applySoftDeleteScope(this.qb.clone())
-			.select(this.selectedColumns());
+			.select(this.selectedColumns(true));
 
 		const records = (rows as DbRow[]).map(row => this.Model.fromDb(row, this.db));
 
@@ -435,7 +440,8 @@ export class ActiveQueryBuilder<TRecord extends ActiveRecord> {
 		const column = fieldName
 			? this.qualifiedColumn(this.getField(fieldName))
 			: '*';
-		const row = await this.applySoftDeleteScope(this.qb.clone())
+		const aggregate = this.qb.clone().clear('select').clear('order').clear('limit').clear('offset');
+		const row = await this.applySoftDeleteScope(aggregate)
 			.count({
 				recordCount: column,
 			})
@@ -709,25 +715,33 @@ export class ActiveQueryBuilder<TRecord extends ActiveRecord> {
 	}
 
 	/**
-	 * Returns table-qualified columns for fields included in model hydration.
+	 * Selects model columns. Hydration consumes JSON documents so a decoded JSON string
+	 * is never mistaken for another document. Raw Knex selections keep driver values.
 	 */
-	private selectedColumns(): string[] {
-		const columns = new Set<string>();
+	private selectedColumns(hydrate = false): Array<string | Knex.Raw> {
+		const columns = new Map<string, string | Knex.Raw>();
+		let jsonDialect: DatabaseDialect | undefined;
 
 		for (const [fieldName, field] of Object.entries(this.Model.getFields())) {
 			if (!this.shouldSelectField(fieldName, field)) continue;
 
-			const schemaColumns = field
-				.getDbSchemaFor(this.Model, fieldName)
-				.columns
-				?.map(column => column.name);
-
-			for (const column of schemaColumns ?? [field.getColumnFor(this.Model, fieldName)]) {
-				columns.add(`${this.Model.table}.${column}`);
+			const dialect = hydrate && field instanceof JsonField
+				? (jsonDialect ??= databaseDialectForConnection(this.db))
+				: undefined;
+			const jsonType = dialect?.knexClient === 'mysql2' ? dialect.columnTypes.json() : undefined;
+			const owned = field.getDbSchema({ model: this.Model, fieldName, dialect }).columns
+				?? [{ name: field.getColumnFor(this.Model, fieldName), type: undefined }];
+			for (const column of owned) {
+				const qualified = `${this.Model.table}.${column.name}`;
+				if (jsonType !== undefined && column.type === jsonType) {
+					columns.set(qualified, this.db.raw('CAST(?? AS CHAR CHARACTER SET utf8mb4) AS ??', [qualified, column.name]));
+				} else if (!columns.has(qualified)) {
+					columns.set(qualified, qualified);
+				}
 			}
 		}
 
-		return [...columns];
+		return [...columns.values()];
 	}
 
 	/**

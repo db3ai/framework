@@ -1,0 +1,76 @@
+{
+	"recipient": "Reader <reader@example.test>",
+	"accepted": "reader@example.test",
+	"subject": "Notes review",
+	"text": "Review the saved note.",
+	"retryKey": "notes/mail-fixture",
+	"cases": [
+		{
+			"name": "default preview",
+			"settings": {},
+			"defaultDirectory": true,
+			"transport": "file",
+			"sender": "Platform <no-reply@platform.local>"
+		},
+		{
+			"name": "app fallback sender",
+			"settings": { "MAIL_TRANSPORT": "File", "MAIL_FROM": "" },
+			"fallbackSender": "Notes <notes@example.test>",
+			"transport": "file",
+			"sender": "Notes <notes@example.test>"
+		},
+		{
+			"name": "unknown primary selects a preview",
+			"settings": {
+				"MAIL_TRANSPORT": "unrecognised",
+				"MAIL_MAILER": "resend",
+				"RESEND_API_KEY": "fixture-resend-key",
+				"MAIL_FROM": "Operator <mail@example.test>"
+			},
+			"fallbackSender": "Notes <notes@example.test>",
+			"transport": "file",
+			"sender": "Operator <mail@example.test>"
+		},
+		{
+			"name": "empty primary selects the legacy Resend setting",
+			"settings": {
+				"MAIL_TRANSPORT": "",
+				"MAIL_MAILER": "ReSeNd",
+				"RESEND_API_KEY": "fixture-resend-key"
+			},
+			"fallbackSender": "Notes <notes@example.test>",
+			"transport": "resend",
+			"sender": "Notes <notes@example.test>",
+			"requestPath": "/resend/emails"
+		},
+		{
+			"name": "primary Mailgun takes precedence",
+			"settings": {
+				"MAIL_TRANSPORT": "MAILGUN",
+				"MAIL_MAILER": "resend",
+				"MAILGUN_API_KEY": "fixture-mailgun-key",
+				"MAILGUN_DOMAIN": "mg.example.test",
+				"MAIL_FROM": "Operator <mail@example.test>"
+			},
+			"fallbackSender": "Notes <notes@example.test>",
+			"transport": "mailgun",
+			"sender": "Operator <mail@example.test>",
+			"requestPath": "/mailgun/v3/mg.example.test/messages"
+		},
+		{
+			"name": "missing Resend credential",
+			"settings": { "MAIL_TRANSPORT": "resend", "RESEND_API_KEY": "" },
+			"reject": true
+		},
+		{
+			"name": "missing Mailgun domain",
+			"settings": { "MAIL_TRANSPORT": "mailgun", "MAILGUN_API_KEY": "fixture-mailgun-key" },
+			"reject": true
+		},
+		{
+			"name": "missing Mailgun credential",
+			"settings": { "MAIL_TRANSPORT": "mailgun", "MAILGUN_DOMAIN": "mg.example.test" },
+			"reject": true
+		}
+	]
+}

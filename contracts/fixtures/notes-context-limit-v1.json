@@ -1,0 +1,26 @@
+{
+	"model": "test-model",
+	"threshold": 12000,
+	"note": { "title": "Release checklist", "body": "Check that storage snapshots restored." },
+	"initial": { "message": "What should I check before release?", "reply": "Verify that the snapshots restored." },
+	"overflow": "Read the note before completing the release review.",
+	"recover": {
+		"message": "Continue from the saved review and give me the next check.",
+		"reply": "Confirm that the restored snapshot opens before release.",
+		"segments": ["Confirm that ", "the restored snapshot ", "opens before release."]
+	},
+	"direct": "Make one more detailed review of the full release.",
+	"stop": {
+		"message": "Hold the provider open until I stop the review.",
+		"followup": "This waiting follow-up should never reach the model.",
+		"fresh": "Start a new review after the stopped turn.",
+		"reply": "The new review started normally."
+	},
+	"tool": { "type": "function_call", "id": "fc_context_limit", "call_id": "call_note_before_limit", "name": "read_saved_note", "arguments": "{}" },
+	"usage": { "input_tokens": 34, "output_tokens": 8, "total_tokens": 42 },
+	"rejectedUsage": { "input_tokens": 7, "output_tokens": 0, "total_tokens": 7 },
+	"providerError": { "type": "invalid_request_error", "code": "context_length_exceeded", "message": "Private fixture trace: original provider request was refused." },
+	"legacyProviderError": { "type": "invalid_request_error", "message": "Your input exceeds the context window of this model. Private fixture trace: legacy diagnostic." },
+	"queuedError": { "code": "context_length_exceeded", "message": "The agent could not complete this run." },
+	"directError": { "code": "context_length_exceeded", "message": "The note assistant could not complete the request." }
+}

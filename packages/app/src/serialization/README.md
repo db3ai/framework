@@ -2,21 +2,19 @@
 
 ## Runnable scalar-state example
 
-Copy `src/serialization/examples/` from the installed package into `examples/`
-and run `npx tsx examples/runExportSerialization.ts`. The registered request
-crosses a real JSON boundary, initializes private state, rejects a missing
-worker registration and invalid state, then recovers. It requires no SQL.
-The website includes `tests/examples/runExportSerialization.test.ts` as an
-exact consumer-copyable test. Model-reference behavior remains covered by the
-separate service SQL tests, not this scalar-identity example.
+Copy `src/serialization/examples/` from the installed package into `examples/`.
+Run `npx tsx examples/runExportSerialization.ts` to restore private state across
+JSON, check invalid state and missing worker registration, and recover.
+The example runs without SQL. Its consumer test is
+`tests/examples/runExportSerialization.test.ts`.
 
 The framework serializer reconstructs one registered root class from durable
 constructor state. It produces a versioned JSON-safe envelope and restores that
 object inside a bootstrapped application process.
 
-Both directions allow at most 64 levels, 20,000 values, 4M text/key characters
-and 256 model references. All state is validated before model lookups, and at
-most eight distinct ActiveRecord lookups run concurrently during restoration.
+Each direction caps state at 64 levels, 20,000 values, four million UTF-16
+units across text and keys, and 256 model references. Restore validates all
+state first and admits eight distinct record lookups at a time.
 
 The service is available through `app().serializer`. Its application-scoped
 allowlist is available through `app().serializer.registry`.
@@ -50,14 +48,12 @@ app().serializer.registry.registerClass('report.request', ReportRequest);
 app().serializer.registry.registerModel('app.website', Website);
 ```
 
-Registration is idempotent for the same name and constructor. Reusing a name
-or constructor for a different entry throws. The names are durable wire
-contracts, so stored payloads must be migrated or discarded before a name
-changes.
+Registration trims ECMAScript whitespace. Names use 1–200 ASCII letters,
+digits or `@._:/-`. Duplicate pairs are idempotent. Conflicting names or types
+throw. Stored payloads resolve names exactly. Migrate or retire them before
+renaming a registration.
 
-Every producer and worker process must install the same registrations during
-boot. A process-local registration performed only while dispatching cannot make
-the constructor available to another queue worker.
+Install the same registrations at boot in every producer and worker.
 
 ## Root constructor contract
 
@@ -110,6 +106,10 @@ Constructor state supports ordinary JSON values:
 - dense arrays; and
 - plain objects through their normal enumerable string properties.
 
+Numbers use binary64. `JSON.parse()` rounds `9007199254740993` to
+`9007199254740992`. Use decimal strings for exact large integers. Negative
+zero is rejected. Numeric model IDs must be safe integers.
+
 Registered ActiveRecord instances are the only non-JSON values supported
 inside that state. Nested application classes, `undefined`, `bigint`, `Date`,
 functions, maps, sets, custom object prototypes, sparse arrays, invalid
@@ -150,8 +150,6 @@ as ordinary constructor state and perform that optional lookup in the workflow.
 
 ## Envelope and validation
 
-The wire shape is explicit and versioned:
-
 ```json
 {
 	"format": "platform.serialized-object",
@@ -161,10 +159,10 @@ The wire shape is explicit and versioned:
 }
 ```
 
-The complete envelope is validated before any database query or root
-constructor call.
+The serializer validates state before queries or construction. Diagnostic
+paths follow saved property order and fit within 500 UTF-16 code units.
 
-Use a real JSON boundary when verifying durable values:
+Verify through JSON:
 
 ```ts
 const payload = app().serializer.serialize(value);

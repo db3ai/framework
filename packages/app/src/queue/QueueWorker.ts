@@ -50,13 +50,14 @@ export class QueueWorker implements queue.QueueWorkerLifecycle {
 		maxJobsPerTick = Number(process.env.QUEUE_WORKER_MAX_JOBS_PER_TICK || DEFAULT_MAX_JOBS_PER_TICK),
 		private readonly logger?: queue.QueueLogger,
 		private readonly verbose = false,
+		private readonly name?: string,
 	) {
 		const requested = typeof selection === 'string' ? { queues: [selection] } : selection;
 		intervalMs ??= requested.intervalMs ?? Number(process.env.QUEUE_WORKER_INTERVAL_MS || DEFAULT_WORKER_INTERVAL_MS);
 		const concurrency = requested.concurrency ?? 1;
 		this.#stagger = requested.stagger ?? false;
 		if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 32) throw new Error('Worker concurrency must be an integer between 1 and 32.');
-		this.#slots = concurrency === 1 ? [] : Array.from({ length: concurrency }, () => new QueueWorker(queueManager, { ...requested, concurrency: 1 }, intervalMs, maxJobsPerTick, logger, verbose));
+		this.#slots = concurrency === 1 ? [] : Array.from({ length: concurrency }, () => new QueueWorker(queueManager, { ...requested, concurrency: 1 }, intervalMs, maxJobsPerTick, logger, verbose, name));
 		this.#queues = requested.queues === '*' ? '*' : normalizeQueueNames(requested.queues ?? ['default']);
 		if (this.#queues !== '*' && this.#queues.length === 0) throw new Error('A worker must select at least one queue.');
 		this.#excludeQueues = new Set(normalizeQueueNames(requested.excludeQueues ?? []));
@@ -65,7 +66,7 @@ export class QueueWorker implements queue.QueueWorkerLifecycle {
 			+ (this.#excludeQueues.size ? ` excluding ${[...this.#excludeQueues].join(', ')}` : '');
 		this.intervalMs = normalizeWorkerIntervalMs(intervalMs);
 		this.maxJobsPerTick = normalizeMaxJobsPerTick(maxJobsPerTick);
-		const reporter = new QueueWorkerReporter({ queues: this.#queues, excludeQueues: [...this.#excludeQueues] }, snapshot => this.queueManager.reportWorker(snapshot), this.logger);
+		const reporter = new QueueWorkerReporter({ queues: this.#queues, excludeQueues: [...this.#excludeQueues] }, snapshot => this.queueManager.reportWorker(snapshot), this.logger, name);
 		if (this.#slots.length) for (const slot of this.#slots) slot.#presence = reporter.lane();
 		this.#presence = this.#slots.length ? { start() {}, update() {}, finished() {}, stop: async () => {} } : reporter.lane();
 	}
@@ -87,9 +88,10 @@ export class QueueWorker implements queue.QueueWorkerLifecycle {
 		this.#stopping = false;
 		this.#waitController = new AbortController();
 
-		this.logger?.info(this.verbose
-			? `[queue] Worker started for "${this.queue}" (interval ${this.intervalMs}ms, max ${this.maxJobsPerTick} jobs/tick).`
-			: `[queue] Worker started for "${this.queue}".`);
+		const details: string[] = [];
+		if (this.name) details.push(`worker ${JSON.stringify(this.name)}`);
+		if (this.verbose) details.push(`interval ${this.intervalMs}ms, max ${this.maxJobsPerTick} jobs/tick`);
+		this.logger?.info(`[queue] Worker started for "${this.queue}"${details.length ? ` (${details.join(', ')})` : ''}.`);
 		this.#presence.start();
 		if (this.#stagger) {
 			this.#startupTimer = setTimeout(() => {

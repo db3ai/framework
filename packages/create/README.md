@@ -3,8 +3,9 @@
 [db3.ai](https://db3.ai/) · [Starter guide](https://db3.ai/framework/docs/starter-app) · [Framework documentation](https://db3.ai/framework)
 
 Creates an independent Vue/DOM Studio + Fastify app using `@db3.ai/app`.
-The starter has password registration/login, private notes and optional AI note
-summaries. The developer supplies their own server-side OpenAI key.
+The starter has password registration/login, private notes and optional AI
+summaries and conversations on saved notes. The developer supplies their own
+server-side OpenAI key.
 
 ## Develop the starter in this repository
 
@@ -113,6 +114,20 @@ The generated `tests/app.test.ts` exercises the actual starter against disposabl
 SQL databases and mocks only OpenAI HTTP. Consumer checks must use packed
 framework/creator artifacts and the published DOM Studio package, never sibling
 workspace aliases. Docker validation is separate from native MariaDB validation.
+
+## Create a Go or Rust project from a local release
+
+Use the same creator tarball and a staged native candidate. For Go, run:
+
+```sh
+npm exec --yes --package=/path/to/db3.ai-create-0.1.0.tgz -- create-db3 my-app --edition go --release /path/to/native-preview
+```
+
+Use `--edition rust` for Rust. The creator copies editable Notes sources and
+the matching framework artifacts, verifies the file checksums and writes the
+shared contract digest into the project. Follow the generated README to
+configure the database and build with the edition's toolchain.
+[Stage and verify the native candidate](https://github.com/db3ai/framework/blob/framework-v0.2.0/contracts/README.md#create-a-project-from-a-local-release)
 
 Create is included in the framework-only public source export. The source
 workspace remains private in npm metadata to prevent accidental publication;

@@ -114,6 +114,12 @@ export class MediaFile extends ActiveRecord {
 				comment: 'App-owned non-indexed file metadata such as dimensions, prompts, or provider ids.',
 			}),
 
+			retiredAt: field.timestamp({
+				column: 'retired_at',
+				hidden: true,
+				comment: 'Time a versioned item made this file unavailable while its bytes await deletion.',
+			}),
+
 			createdAt: field.timestamp({
 				column: 'created_at',
 				auto: 'create',
@@ -137,6 +143,7 @@ export class MediaFile extends ActiveRecord {
 	declare visibility: typeof MEDIA_FILE_VISIBILITY[keyof typeof MEDIA_FILE_VISIBILITY] | null;
 	declare source: string | null;
 	declare meta: Record<string, unknown> | null;
+	declare retiredAt: Date | null;
 	declare createdAt: Date | null;
 	declare updatedAt: Date | null;
 }

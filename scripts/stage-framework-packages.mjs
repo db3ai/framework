@@ -12,12 +12,15 @@ const REPOSITORY_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DEFAULT_OUTPUT_ROOT = join(REPOSITORY_ROOT, 'dist', 'framework-packages');
 const TYPESCRIPT_CLI = join(REPOSITORY_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const PACKAGE_ORDER = ['pure', 'app', 'create'];
-const SUPPORTED_PACKAGES = new Set(PACKAGE_ORDER);
-const PUBLIC_PACKAGE_NAMES = {
+const PACKAGE_NAMES = {
 	pure: '@db3.ai/pure',
 	app: '@db3.ai/app',
 	create: '@db3.ai/create',
+	'billing-stripe': '@db3.ai/billing-stripe',
+	'notifications-intercom': '@db3.ai/notifications-intercom',
 };
+const SUPPORTED_PACKAGES = new Set(Object.keys(PACKAGE_NAMES));
+const PRIVATE_ADAPTERS = new Set(['billing-stripe', 'notifications-intercom']);
 const options = parseArguments(process.argv.slice(2));
 
 assertSafeOutputRoot(options.outputRoot);
@@ -45,7 +48,7 @@ function parseArguments(args) {
 			const packageName = args[index + 1];
 
 			if (!packageName || !SUPPORTED_PACKAGES.has(packageName)) {
-				throw new Error('--package must be followed by "pure", "app" or "create".');
+				throw new Error(`--package must name one of ${[...SUPPORTED_PACKAGES].join(', ')}.`);
 			}
 
 			packageNames.push(packageName);
@@ -153,7 +156,7 @@ function isWithin(candidate, parent) {
 /**
  * Compiles and assembles one framework package without changing its workspace manifest.
  *
- * @param {'app' | 'pure' | 'create'} packageName - Framework workspace package to stage.
+ * @param {'app' | 'pure' | 'create' | 'billing-stripe' | 'notifications-intercom'} packageName - Framework workspace package to stage.
  * @param {string} outputRoot - Parent directory for generated packages.
  * @param {string | null} repositoryUrl - Exact public GitHub source URL, when established.
  * @returns {Promise<void>}
@@ -201,10 +204,10 @@ async function stagePackage(packageName, outputRoot, repositoryUrl) {
 	}
 	await rewriteCompiledSpecifiers(join(stageRoot, 'dist'));
 	await copyPackageAssets(packageName, packageRoot, stageRoot);
-	await writePublishManifest(packageName, packageRoot, stageRoot, repositoryUrl);
+	await writePackageManifest(packageName, packageRoot, stageRoot, repositoryUrl);
 	await rm(buildRoot, { recursive: true, force: true });
 
-	console.log(`Staged ${PUBLIC_PACKAGE_NAMES[packageName]} at ${stageRoot}.`);
+	console.log(`Staged ${PACKAGE_NAMES[packageName]} at ${stageRoot}.`);
 }
 
 /**
@@ -236,7 +239,13 @@ async function stageCreatePackage(outputRoot, repositoryUrl) {
 	for (const file of await listStarterFiles(starterRoot)) {
 		const target = join(stageRoot, 'template', file);
 		await mkdir(dirname(target), { recursive: true });
-		await cp(join(starterRoot, file), target);
+		if (file === 'README.md') {
+			// The independent app has no parent repository. Keep release-specific contract links usable after installation.
+			const guide = await readFile(join(starterRoot, file), 'utf8');
+			await writeFile(target, guide.replaceAll('](../../', '](https://github.com/db3ai/framework/blob/framework-v0.2.0/'));
+		} else {
+			await cp(join(starterRoot, file), target);
+		}
 	}
 	delete manifest.private;
 	delete manifest.scripts;
@@ -249,7 +258,7 @@ async function stageCreatePackage(outputRoot, repositoryUrl) {
 		manifest.publishConfig.provenance = true;
 	}
 	await writeFile(join(stageRoot, 'package.json'), `${JSON.stringify(manifest, null, '\t')}\n`, 'utf8');
-	console.log(`Staged ${PUBLIC_PACKAGE_NAMES.create} at ${stageRoot}.`);
+	console.log(`Staged ${PACKAGE_NAMES.create} at ${stageRoot}.`);
 }
 
 /**
@@ -355,7 +364,7 @@ async function listFiles(directory) {
 /**
  * Copies consumer documentation, examples, and agent-scaffold assets into a package.
  *
- * @param {'app' | 'pure'} packageName - Package being staged.
+ * @param {'app' | 'pure' | 'billing-stripe' | 'notifications-intercom'} packageName - Package being staged.
  * @param {string} packageRoot - Workspace package root.
  * @param {string} stageRoot - Generated package root.
  * @returns {Promise<void>}
@@ -368,6 +377,8 @@ async function copyPackageAssets(packageName, packageRoot, stageRoot) {
 	if (existsSync(repositoryLicense)) {
 		await cp(repositoryLicense, join(stageRoot, 'LICENSE'));
 	}
+
+	if (PRIVATE_ADAPTERS.has(packageName)) return;
 
 	if (packageName === 'pure') {
 		await cp(join(packageRoot, 'examples'), join(stageRoot, 'examples'), { recursive: true });
@@ -419,19 +430,18 @@ async function copyProductionSource(sourceDirectory, targetDirectory) {
 }
 
 /**
- * Creates a publishable manifest whose exports point at compiled runtime and type files.
+ * Records compiled entry points and preserves the distribution scope of local adapters.
  *
- * @param {'app' | 'pure'} packageName - Package being staged.
+ * @param {'app' | 'pure' | 'billing-stripe' | 'notifications-intercom'} packageName - Package being staged.
  * @param {string} packageRoot - Workspace package root.
  * @param {string} stageRoot - Generated package root.
  * @param {string | null} repositoryUrl - Exact public GitHub source URL, when established.
  * @returns {Promise<void>}
  */
-async function writePublishManifest(packageName, packageRoot, stageRoot, repositoryUrl) {
+async function writePackageManifest(packageName, packageRoot, stageRoot, repositoryUrl) {
 	const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
 	const rootExport = builtExport(manifest.exports['.']);
 
-	delete manifest.private;
 	delete manifest.scripts;
 	delete manifest.devDependencies;
 	delete manifest.repository;
@@ -444,27 +454,31 @@ async function writePublishManifest(packageName, packageRoot, stageRoot, reposit
 			typeof target === 'string' && target.startsWith('./src/') ? builtExport(target) : target,
 		]),
 	);
-	const files = packageName === 'app'
-		? ['dist', 'README.md', 'agent-instructions.md', 'bin', 'templates', 'src']
-		: ['dist', 'examples', 'README.md'];
+	const files = {
+		app: ['dist', 'README.md', 'agent-instructions.md', 'bin', 'templates', 'src'],
+		pure: ['dist', 'examples', 'README.md'],
+		'billing-stripe': ['dist', 'README.md'],
+		'notifications-intercom': ['dist', 'README.md'],
+	}[packageName];
 
 	if (existsSync(join(stageRoot, 'LICENSE'))) {
 		files.push('LICENSE');
 	}
 
 	manifest.files = files;
-	manifest.publishConfig = {
-		access: 'public',
-		registry: 'https://registry.npmjs.org/',
-	};
-
-	if (repositoryUrl) {
-		manifest.repository = {
-			type: 'git',
-			url: repositoryUrl,
-			directory: `packages/${packageName}`,
+	if (PRIVATE_ADAPTERS.has(packageName)) {
+		manifest.private = true;
+		delete manifest.publishConfig;
+	} else {
+		delete manifest.private;
+		manifest.publishConfig = {
+			access: 'public',
+			registry: 'https://registry.npmjs.org/',
 		};
-		manifest.publishConfig.provenance = true;
+		if (repositoryUrl) {
+			manifest.repository = { type: 'git', url: repositoryUrl, directory: `packages/${packageName}` };
+			manifest.publishConfig.provenance = true;
+		}
 	}
 
 	await writeFile(

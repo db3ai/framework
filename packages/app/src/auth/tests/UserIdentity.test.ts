@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { Auth, type AuthOptions, UserIdentity } from '../index';
+import { describe, expect, it } from 'vitest';
+import { App } from '@db3.ai/app/server';
+import { createGeneratedTestDatabase } from '@db3.ai/app/db/test/db';
+import { AuthProvider, AuthToken, UserIdentity } from '../index';
+
+const providerAvatar = 'https://example.com/google-avatar.png';
+const accountAvatar = 'https://example.com/custom-avatar.png';
 
 describe('UserIdentity avatar', () => {
 	it('persists and serializes the account avatar URL', async () => {
@@ -20,18 +25,11 @@ describe('UserIdentity avatar', () => {
 	});
 
 	it('backfills a missing account avatar from a verified provider', async () => {
-		const harness = existingProviderHarness(null);
-
-		await expect(harness.auth.authenticateProvider('google', {})).resolves.toBe(harness.user);
-		expect(harness.user.avatarUrl).toBe('https://example.com/google-avatar.png');
-		expect(harness.user.save).toHaveBeenCalledTimes(1);
+		await expect(signInWithProviderAvatar(null)).resolves.toBe(providerAvatar);
 	});
 
 	it('preserves an account avatar when a provider reports another image', async () => {
-		const harness = existingProviderHarness('https://example.com/custom-avatar.png');
-
-		await expect(harness.auth.authenticateProvider('google', {})).resolves.toBe(harness.user);
-		expect(harness.user.avatarUrl).toBe('https://example.com/custom-avatar.png');
+		await expect(signInWithProviderAvatar(accountAvatar)).resolves.toBe(accountAvatar);
 	});
 });
 
@@ -46,71 +44,32 @@ describe('UserIdentity preferences', () => {
 });
 
 /**
- * Creates an auth harness for an account with an existing Google provider.
+ * Signs in an existing linked account through the real Auth store and reads its persisted avatar.
  *
  * @param avatarUrl - Existing account avatar value.
- * @returns Auth service and observable account test double.
+ * @returns Avatar after the provider sign-in transaction commits.
  */
-function existingProviderHarness(avatarUrl: string | null): {
-	auth: Auth;
-	user: {
-		avatarUrl: string | null;
-		lastLoginAt: Date | null;
-		get(field: string): unknown;
-		save: ReturnType<typeof vi.fn>;
-		setDb: ReturnType<typeof vi.fn>;
-	};
-} {
-	const user = {
-		avatarUrl,
-		lastLoginAt: null as Date | null,
-		get: (field: string): unknown => field === 'id' ? 'user-1' : null,
-		save: vi.fn(async () => undefined),
-		setDb: vi.fn(),
-	};
-	const providerRecord = {
-		userId: 'user-1',
-		applyProfile: vi.fn(),
-		markUsed: vi.fn(),
-		save: vi.fn(async () => undefined),
-	};
-	const providerModel = {
-		query: vi.fn(() => ({
-			where: vi.fn(() => ({
-				where: vi.fn(() => ({
-					first: vi.fn(async () => providerRecord),
-				})),
-			})),
-		})),
-	};
-	const identityModel = {
-		primaryKey: 'id',
-		identityField: 'email',
-		findByPk: vi.fn(async () => user),
-	};
-	const auth = new Auth({
-		db: {
-			knex: vi.fn(),
-		},
-		identityModel,
-		providerModel,
-		providers: {
-			google: {
-				provider: 'google',
-				async verify() {
-					return {
-						provider: 'google',
-						providerUserId: 'google-user-1',
-						email: 'steve@example.com',
-						avatarUrl: 'https://example.com/google-avatar.png',
-					};
-				},
-			},
-		},
-	} as unknown as AuthOptions);
-
-	return {
-		auth,
-		user,
-	};
+async function signInWithProviderAvatar(avatarUrl: string | null): Promise<string | null | undefined> {
+	const database = await createGeneratedTestDatabase('auth_avatar');
+	const email = 'avatar@example.test';
+	let application: App | undefined;
+	try {
+		application = new App({ db: database.db, auth: { providers: { password: true, google: {
+			provider: 'google',
+			/** Supplies verified display claims at the simulated external boundary. */
+			async verify() { return { provider: 'google', providerUserId: 'google-user-1', email, avatarUrl: providerAvatar }; },
+		} } } });
+		await application.db.install(UserIdentity, AuthProvider, AuthToken);
+		const { user } = await application.auth.registerWithPassword({ name: 'Avatar fixture', email, password: 'Existing avatar password 12' });
+		user.avatarUrl = avatarUrl;
+		await user.save();
+		await application.auth.linkProvider(user, 'google', {});
+		const signedIn = await application.auth.authenticateProvider('google', {});
+		expect(signedIn?.id).toBe(user.id);
+		const saved = await UserIdentity.findByPk(user.id!, application.db.knex);
+		expect(saved?.avatarUrl).toBe(signedIn?.avatarUrl);
+		return saved?.avatarUrl;
+	} finally {
+		try { await application?.close(); } finally { await database.destroy(); }
+	}
 }

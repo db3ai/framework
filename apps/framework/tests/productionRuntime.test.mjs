@@ -125,7 +125,7 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 	const home = await server.inject('/framework/docs');
 	assert.equal(home.statusCode, 200);
 	assert.match(home.body, /Follow a request through the app/);
-	for (const edition of ['go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.2', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
+	for (const edition of ['go/0.2.0', 'rust/0.2.0', 'typescript/0.2.0', 'go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.2', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
 		const base = '/framework/docs/' + edition + '/';
 		const page = await server.inject(base + 'app');
 		const md = await server.inject(base + 'app.md');

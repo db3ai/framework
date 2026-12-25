@@ -236,7 +236,12 @@ test('complete AI context contains every registered article and verified source'
 	// Agent runs spending billing credits add their AI and Billing README sections.
 	// Credits wallets, plans and holds add the Billing guide.
 	// The Markdown AI prompt box adds its console guide section and example.
-	assert.ok(contentBytes < 2_110_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 2.11 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
+	// Account for the exact multi-language Notes reference separately and reject duplicates.
+	const starter = readFileSync(new URL('../../starter/README.md', import.meta.url), 'utf8');
+	const starterBytes = Buffer.byteLength(starter.replaceAll('https://db3.ai/framework/', 'https://db3.ai/'));
+	assert.equal(llmsFullText().split(starter.trim()).length, 2);
+	assert.ok(starterBytes < 100_000, 'Keep the Notes reference under 100 kB.');
+	assert.ok(contentBytes - starterBytes < 2_110_000, `Production llms-full.txt is ${productionBytes} bytes including ${starterBytes} bytes of Notes and ${mountOverhead} bytes of mount paths.`);
 	assert.doesNotMatch(document, /github\.com\/steve-obrien\/platform|git@github\.com:steve-obrien\/platform|\/Users\/steve\//);
 });
 

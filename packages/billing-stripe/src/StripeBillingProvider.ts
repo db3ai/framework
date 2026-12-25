@@ -1,5 +1,6 @@
+import { isIPv4 } from 'node:net';
 import Stripe from 'stripe';
-import { BillingWebhookSignatureError, type BillingCard, type BillingCheckoutPurchase, type BillingPackPurchase, type BillingPlanPurchase, type BillingChargeResult, type BillingInvoiceLine, type BillingProvider, type BillingProviderEvent, type BillingRiskContext } from '@db3.ai/app/billing';
+import { BillingWebhookSignatureError, normalizeStripeSnapshot, type AuthenticatedBillingWebhook, type BillingPackPurchase, type BillingPlanPurchase, type BillingChargeResult, type BillingInvoiceLine, type BillingProvider, type BillingProviderEvent, type BillingRiskContext } from '@db3.ai/app/billing';
 
 /** The parts of the Stripe client this provider uses; a real `Stripe` instance satisfies it. */
 export type StripeBillingClient = Pick<Stripe, 'customers' | 'checkout' | 'billingPortal' | 'invoices' | 'invoiceItems' | 'invoicePayments' | 'paymentMethods' | 'setupIntents' | 'charges' | 'coupons' | 'webhooks'>;
@@ -11,7 +12,12 @@ export interface StripeBillingProviderOptions {
 	readonly webhookSecret?: string;
 	/** Injected client for tests. */
 	readonly client?: StripeBillingClient;
+	/** Trusted API origin override. HTTP is available only on loopback. */
+	readonly apiOrigin?: string;
 }
+
+type InvoiceDraft = Pick<Parameters<BillingProvider['chargeInvoice']>[0], 'providerId' | 'bindDraft'>;
+type StripeInvoiceItem = { amount: number; description: string };
 
 /** Creates the Stripe provider for `new App({ billing: { provider } })`. */
 export function stripeBillingProvider(options: StripeBillingProviderOptions = {}): StripeBillingProvider {
@@ -28,17 +34,21 @@ export class StripeBillingProvider implements BillingProvider {
 	readonly #client: StripeBillingClient | undefined;
 	readonly #secretKey: string | undefined;
 	readonly #webhookSecret: string | undefined;
+	readonly #stripeConfig: Stripe.StripeConfig | undefined;
 
+	/** Configures a Stripe SDK client, optionally using a caller-owned API origin. */
 	constructor(options: StripeBillingProviderOptions = {}) {
 		this.#client = options.client;
 		this.#secretKey = options.secretKey ?? process.env.STRIPE_SECRET_KEY;
 		this.#webhookSecret = options.webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET;
+		this.#stripeConfig = options.apiOrigin ? stripeClientConfig(options.apiOrigin) : undefined;
 	}
 
+	/** Creates the authenticated SDK client on first use. */
 	get #stripe(): StripeBillingClient {
 		if (this.#client) return this.#client;
 		if (!this.#secretKey) throw new Error('STRIPE_SECRET_KEY is not set.');
-		return (this.#lazy ??= new Stripe(this.#secretKey));
+		return (this.#lazy ??= new Stripe(this.#secretKey, this.#stripeConfig));
 	}
 
 	#lazy: Stripe | undefined;
@@ -100,15 +110,23 @@ export class StripeBillingProvider implements BillingProvider {
 		return { url: session.url };
 	}
 
-	async chargeInvoice(input: { customerId: string; currency: string; lines: readonly BillingInvoiceLine[]; description: string; idempotencyKey: string; risk: BillingRiskContext }) {
-		return this.#invoice(input.customerId, input.currency, input.lines.map((line) => ({ amount: line.amount, description: lineText(line) })), input.description, input.idempotencyKey, input.risk);
+	/** Collects a frozen usage invoice, reusing its provider draft on later attempts. */
+	async chargeInvoice(input: Parameters<BillingProvider['chargeInvoice']>[0]) {
+		return this.#invoice(input.customerId, input.currency, input.lines.map((line) => ({ amount: line.amount, description: lineText(line) })), input.description, input.idempotencyKey, input.risk, input);
 	}
 
-	async chargeOnce(input: { customerId: string; currency: string; amount: number; description: string; idempotencyKey: string; risk: BillingRiskContext }) {
-		return this.#invoice(input.customerId, input.currency, [{ amount: input.amount, description: input.description }], input.description, input.idempotencyKey, input.risk);
+	/** Charges one saved pack and uses the same draft checkpoint as metered invoices. */
+	async chargeOnce(input: Parameters<BillingProvider['chargeOnce']>[0]) {
+		return this.#invoice(input.customerId, input.currency, [{ amount: input.amount, description: input.description }], input.description, input.idempotencyKey, input.risk, input);
 	}
 
+	/** Verifies the Stripe signature and maps the snapshot using the configured Stripe client. */
 	async parseWebhook(rawBody: Buffer, signature: string): Promise<BillingProviderEvent> {
+		return this.authenticateWebhook(rawBody, signature).resolve();
+	}
+
+	/** Returns the authenticated event ID before retrieving or updating any Stripe objects. */
+	authenticateWebhook(rawBody: Buffer, signature: string): AuthenticatedBillingWebhook {
 		if (!this.#webhookSecret) throw new Error('STRIPE_WEBHOOK_SECRET is not set.');
 		let event: Stripe.Event;
 		try {
@@ -117,125 +135,107 @@ export class StripeBillingProvider implements BillingProvider {
 		} catch (error) {
 			throw new BillingWebhookSignatureError(error instanceof Error ? error.message : undefined);
 		}
-		const base = { eventId: event.id };
-		switch (event.type) {
-			case 'checkout.session.completed': {
-				const session = event.data.object;
-				if (session.mode === 'payment' && (session.metadata?.db3_credits || session.metadata?.db3_plan)) return { ...base, ...await this.#packPaid(session) } as BillingProviderEvent;
-				if (session.mode !== 'setup' || !session.setup_intent || !session.customer) break;
-				const intent = await this.#stripe.setupIntents.retrieve(id(session.setup_intent));
-				if (!intent.payment_method) break;
-				const customerId = id(session.customer);
-				const paymentMethod = id(intent.payment_method);
-				await this.#stripe.customers.update(customerId, { invoice_settings: { default_payment_method: paymentMethod } });
-				return { ...base, customerId, type: 'card.saved', card: await this.#card(paymentMethod) };
-			}
-			case 'customer.updated': {
-				const customer = event.data.object;
-				const previous = event.data.previous_attributes as { invoice_settings?: unknown } | undefined;
-				const method = customer.invoice_settings?.default_payment_method;
-				if (!previous?.invoice_settings) break;
-				if (!method) return { ...base, customerId: customer.id, type: 'card.removed' };
-				return { ...base, customerId: customer.id, type: 'card.saved', card: await this.#card(id(method)) };
-			}
-			case 'invoice.paid': {
-				const invoice = event.data.object;
-				return { ...base, customerId: id(invoice.customer!), type: 'charge.paid', providerId: invoice.id!, amount: invoice.amount_paid };
-			}
-			case 'invoice.payment_failed': {
-				const invoice = event.data.object;
-				return { ...base, customerId: id(invoice.customer!), type: 'charge.failed', providerId: invoice.id!, reason: invoice.last_finalization_error?.message ?? 'payment failed' };
-			}
-			case 'charge.refunded': {
-				const charge = event.data.object;
-				const invoice = await this.#invoiceForCharge(charge);
-				if (invoice) return { ...base, customerId: id(charge.customer!), type: 'charge.refunded', providerId: invoice, amount: charge.amount_refunded };
-				break;
-			}
-			case 'charge.dispute.created': {
-				const dispute = event.data.object;
-				const charge = await this.#stripe.charges.retrieve(id(dispute.charge));
-				const invoice = await this.#invoiceForCharge(charge);
-				if (invoice) return { ...base, customerId: id(charge.customer!), type: 'charge.disputed', providerId: invoice, amount: dispute.amount };
-				break;
-			}
-			case 'radar.early_fraud_warning.created': {
-				const warning = event.data.object;
-				const charge = await this.#stripe.charges.retrieve(id(warning.charge));
-				const invoice = await this.#invoiceForCharge(charge);
-				if (invoice) return { ...base, customerId: id(charge.customer!), type: 'charge.fraud_warning', providerId: invoice };
-				break;
-			}
-		}
-		return { ...base, customerId: '', type: 'ignored', providerType: event.type };
+		return {
+			eventId: event.id,
+			/** Resolves the event only when billing needs a new receipt. */
+			resolve: () => this.#normalizeWebhook(event),
+		};
 	}
 
-	async #invoice(customerId: string, currency: string, items: { amount: number; description: string }[], description: string, key: string, risk: BillingRiskContext): Promise<BillingChargeResult> {
+	/** Resolves Stripe snapshot fields and preserves full payment-mode Checkout support. */
+	async #normalizeWebhook(event: Stripe.Event): Promise<BillingProviderEvent> {
+		return normalizeStripeSnapshot(event, {
+			/** Looks up the card used in a completed setup intent. */
+			setupIntent: id => this.#stripe.setupIntents.retrieve(id),
+			/** Reads the provider-verified card details. */
+			paymentMethod: id => this.#stripe.paymentMethods.retrieve(id),
+			/** Saves the default card with the setup intent's idempotency key. */
+			setDefaultCard: (customer, method, idempotencyKey) => this.#stripe.customers.update(customer, { invoice_settings: { default_payment_method: method } }, { idempotencyKey }),
+			/** Finds the charge named on a reversal notice. */
+			charge: id => this.#stripe.charges.retrieve(id),
+			/** Lists payments matching the charge's PaymentIntent. */
+			invoicePayments: intent => this.#stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intent }, limit: 1 }),
+			/** Resolves the Checkout details used to credit the purchased pack. */
+			checkoutSession: id => this.#stripe.checkout.sessions.retrieve(id, { expand: ['payment_intent', 'discounts.coupon', 'discounts.promotion_code'] }),
+			/** Resolves the bonus configured on an unexpanded coupon. */
+			coupon: id => this.#stripe.coupons.retrieve(id),
+		});
+	}
+
+	/** Binds a draft before attaching lines, then pays only that invoice off-session. */
+	async #invoice(customerId: string, currency: string, items: StripeInvoiceItem[], description: string, key: string, risk: BillingRiskContext, draft?: InvoiceDraft): Promise<BillingChargeResult> {
+		if (items.length === 0 || items.length > 250) throw new Error('Invalid Stripe invoice inputs.');
 		const stripe = this.#stripe;
-		const draft = await stripe.invoices.create({
-			customer: customerId,
-			currency,
-			description,
-			collection_method: 'charge_automatically',
-			auto_advance: false,
-			pending_invoice_items_behavior: 'exclude',
-			metadata: riskMetadata(risk),
+		let invoice = draft?.providerId ? await stripe.invoices.retrieve(draft.providerId) : await stripe.invoices.create({
+			customer: customerId, currency, description, collection_method: 'charge_automatically',
+			auto_advance: false, pending_invoice_items_behavior: 'exclude', metadata: riskMetadata(risk),
 		}, { idempotencyKey: `${key}:create` });
-		for (const [index, item] of items.entries()) {
-			await stripe.invoiceItems.create({ customer: customerId, invoice: draft.id!, currency, amount: item.amount, description: item.description }, { idempotencyKey: `${key}:item:${index}` });
+		if (!invoice.id || !invoice.customer || id(invoice.customer) !== customerId || invoice.currency !== currency
+			|| (draft?.providerId ? invoice.id !== draft.providerId : invoice.status !== 'draft')) {
+			throw new Error('Stripe invoice does not match the saved customer or currency.');
 		}
-		const invoice = await stripe.invoices.finalizeInvoice(draft.id!, {}, { idempotencyKey: `${key}:finalize` });
-		if (invoice.status === 'paid') return { providerId: invoice.id!, status: 'paid' };
+		const providerId = invoice.id;
+		if (!draft?.providerId) await draft?.bindDraft?.(providerId);
+		if (invoice.status === 'draft') {
+			const attached = draft?.providerId ? await this.#attachedInvoiceItems(providerId, currency, items) : new Set<number>();
+			for (const [index, item] of items.entries()) {
+				if (attached.has(index)) continue;
+				await stripe.invoiceItems.create({ customer: customerId, invoice: providerId, currency, amount: item.amount,
+					description: item.description, metadata: { db3_line_index: String(index) } }, { idempotencyKey: `${key}:item:${index}` });
+			}
+			invoice = await stripe.invoices.finalizeInvoice(providerId, {}, { idempotencyKey: `${key}:finalize` });
+			if (invoice.id !== providerId) throw new Error('Stripe changed the saved invoice reference.');
+		}
+		const hosted = invoice.hosted_invoice_url;
+		if (invoice.status === 'paid') return { providerId, status: 'paid' };
+		if (invoice.status === 'void' || invoice.status === 'uncollectible') return { providerId, status: 'failed', ...(hosted ? { payUrl: hosted } : {}) };
+		if (invoice.status !== 'open') throw new Error('Stripe returned an unexpected invoice status.');
 		try {
-			const paid = await stripe.invoices.pay(invoice.id!, { off_session: true }, { idempotencyKey: `${key}:pay` });
-			return paid.status === 'paid' ? { providerId: paid.id!, status: 'paid' } : { providerId: paid.id!, status: 'pending', ...(paid.hosted_invoice_url ? { payUrl: paid.hosted_invoice_url } : {}) };
+			const paid = await stripe.invoices.pay(providerId, { off_session: true }, { idempotencyKey: `${key}:pay` });
+			if (paid.id !== providerId || (paid.status !== 'paid' && paid.status !== 'open')) throw new Error('Stripe returned an unexpected invoice payment.');
+			const payUrl = paid.hosted_invoice_url ?? hosted;
+			return paid.status === 'paid' ? { providerId, status: 'paid' } : { providerId, status: 'pending', ...(payUrl ? { payUrl } : {}) };
 		} catch (error) {
 			const code = (error as { code?: string }).code;
-			if (code === 'invoice_payment_intent_requires_action') return { providerId: invoice.id!, status: 'pending', ...(invoice.hosted_invoice_url ? { payUrl: invoice.hosted_invoice_url } : {}) };
-			if ((error as { type?: string }).type === 'StripeCardError') return { providerId: invoice.id!, status: 'failed', ...(invoice.hosted_invoice_url ? { payUrl: invoice.hosted_invoice_url } : {}) };
+			if (code === 'invoice_payment_intent_requires_action') return { providerId, status: 'pending', ...(hosted ? { payUrl: hosted } : {}) };
+			if ((error as { type?: string }).type === 'StripeCardError') return { providerId, status: 'failed', ...(hosted ? { payUrl: hosted } : {}) };
 			throw error;
 		}
 	}
 
-	/** A paid pack or plan checkout: the card becomes the default, and a coupon's `db3_credits` metadata adds credits. */
-	async #packPaid(completed: Stripe.Checkout.Session) {
-		const session = await this.#stripe.checkout.sessions.retrieve(completed.id, { expand: ['payment_intent', 'discounts.coupon', 'discounts.promotion_code'] });
-		const metadata = session.metadata ?? {};
-		if (!session.customer || session.payment_status === 'unpaid' || !session.invoice) return { customerId: '', type: 'ignored' as const, providerType: 'checkout.session.completed' };
-		const customerId = id(session.customer);
-		const purchase: BillingCheckoutPurchase = metadata.db3_plan ? { plan: metadata.db3_plan } : { bucket: metadata.db3_bucket ?? '', wallet: metadata.db3_wallet ?? null, credits: Number(metadata.db3_credits) };
-		let card: BillingCard | null = null;
-		const intent = session.payment_intent && typeof session.payment_intent !== 'string' ? session.payment_intent : null;
-		if (intent?.payment_method) {
-			const paymentMethod = id(intent.payment_method);
-			await this.#stripe.customers.update(customerId, { invoice_settings: { default_payment_method: paymentMethod } });
-			card = await this.#card(paymentMethod);
+	/** Verifies and skips line items already attached to a bound draft, even after idempotency keys expire. */
+	async #attachedInvoiceItems(invoice: string, currency: string, items: readonly StripeInvoiceItem[]): Promise<Set<number>> {
+		const seen = new Set<number>();
+		let startingAfter: string | undefined;
+		for (;;) {
+			const page = await this.#stripe.invoiceItems.list({ invoice, limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) });
+			for (const remote of page.data) {
+				const index = remote.metadata?.db3_line_index;
+				const number = Number(index);
+				const item = typeof index === 'string' && /^\d+$/.test(index) && Number.isSafeInteger(number) ? items[number] : undefined;
+				if (!item || seen.has(number) || remote.currency !== currency || remote.amount !== item.amount || remote.description !== item.description) {
+					throw new Error('Stripe draft items do not match the saved invoice.');
+				}
+				seen.add(number);
+			}
+			if (!page.has_more) return seen;
+			const cursor = page.data.at(-1)?.id;
+			if (!cursor || cursor === startingAfter) throw new Error('Stripe returned an invalid invoice item cursor.');
+			startingAfter = cursor;
 		}
-		let bonusCredits = 0;
-		for (const discount of session.discounts ?? []) {
-			const promotion = discount.promotion_code && typeof discount.promotion_code !== 'string' ? discount.promotion_code.promotion.coupon : null;
-			const ref = discount.coupon ?? promotion;
-			if (!ref) continue;
-			const coupon = typeof ref === 'string' ? await this.#stripe.coupons.retrieve(ref) : ref;
-			bonusCredits += wholeOrZero(coupon.metadata?.db3_credits);
-		}
-		return { customerId, type: 'checkout.paid' as const, checkoutId: session.id, providerId: id(session.invoice), amount: session.amount_total ?? 0, card, purchase, bonusCredits };
 	}
 
-	async #card(paymentMethodId: string): Promise<BillingCard> {
-		const method = await this.#stripe.paymentMethods.retrieve(paymentMethodId);
-		const card = method.card;
-		if (!card) throw new Error(`Stripe payment method ${paymentMethodId} is not a card.`);
-		return { brand: card.brand, last4: card.last4, fingerprint: card.fingerprint ?? method.id, country: card.country ?? null, expMonth: card.exp_month, expYear: card.exp_year };
-	}
+}
 
-	/** Every db3 charge is an invoice; find the invoice a card charge paid. */
-	async #invoiceForCharge(charge: Stripe.Charge): Promise<string | null> {
-		if (!charge.payment_intent) return null;
-		const payments = await this.#stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: id(charge.payment_intent) }, limit: 1 });
-		const invoice = payments.data[0]?.invoice;
-		return invoice ? id(invoice) : null;
+/** Constrains the optional SDK endpoint to an HTTPS origin or the local HTTP fixture. */
+function stripeClientConfig(input: string): Stripe.StripeConfig {
+	const url = new URL(input);
+	const loopback = url.hostname === 'localhost' || url.hostname === '[::1]' || isIPv4(url.hostname) && url.hostname.startsWith('127.');
+	if (url.username || url.password || url.href !== url.origin + '/' || !(url.protocol === 'https:' || url.protocol === 'http:' && loopback)) {
+		throw new Error('Provide an HTTPS Stripe API origin or HTTP loopback origin.');
 	}
+	return { host: url.hostname.replace(/^\[|\]$/g, ''), port: url.port || (url.protocol === 'https:' ? 443 : 80),
+		protocol: url.protocol === 'https:' ? 'https' : 'http', maxNetworkRetries: 0, timeout: 5_000 };
 }
 
 function id(value: string | { id: string }): string {
@@ -248,11 +248,6 @@ function riskMetadata(risk: BillingRiskContext): Record<string, string> {
 		db3_account_created_at: risk.accountCreatedAt.toISOString(),
 		...(risk.ipAddress ? { db3_ip_address: risk.ipAddress } : {}),
 	};
-}
-
-function wholeOrZero(value: string | undefined): number {
-	const number = Number(value);
-	return Number.isSafeInteger(number) && number > 0 ? number : 0;
 }
 
 function lineText(line: BillingInvoiceLine): string {

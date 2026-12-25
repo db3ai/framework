@@ -1,0 +1,22 @@
+{
+	"format": 1,
+	"applicationKey": "base64:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+	"publicKey": "BJO_fvN4-PwfQl7KyJ--iseJcgQxtDlkrmygCv-XMR0Fpo8QyozMia5q9KuMNM6ENLVOCRVdEqv5Z6blWyARGpk",
+	"zeroSeedPublicKey": "BJfRc2hvbjntLbjSatN5yFmcxSgxAZWntChETYMmcj1C7VgFbJEatUU6rL56cX5c2nOc5amSkZTILchLNoGV_70",
+	"subject": "https://notes.example.test",
+	"providerHost": "push-provider.example.test",
+	"receiverPrivate": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+	"receiverPublic": "BI7VfsK49edekZIye1HlZhyHyOXbAXByEwmlF_xuEEaxVIHorjs50yN3jkUcse_rVB4TJadmft2HfGj69wUAdXU",
+	"auth": "dGVzdCBicm93c2VyIGtleQ",
+	"senderPrivate": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+	"salt": "Zml4ZWQgcHVzaCBzYWx0IQ",
+	"wire": "Zml4ZWQgcHVzaCBzYWx0IQAAEABBBL-X0O4YZqrG-Agm663ELz2B4ba48pj10-vnVCt8tIOn3o8U3d6aoudlsuYOzmDPobCVaDqPb2Kvi6zuf036GOq953meCaSjiWZnbrVN4iXOo3qGhYuTPnzPCUHsXl4OehHihqH_pRkD_wtD807BDOBbKWrPVfXlkZQ1diYI_COpgGJqaCHAeuNc5Hic-7rXCQV1WVdfvs9WjqZqD_iOY-DSRC8T_ksvZs3KWoWsMJiRBcuJUbA",
+	"message": {
+		"title": "Note ready",
+		"body": "Your saved note is ready to review.",
+		"href": "/notes/1",
+		"tag": "note:1"
+	},
+	"ttl": 7200,
+	"urgency": "high"
+}

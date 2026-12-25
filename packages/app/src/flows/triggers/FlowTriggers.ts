@@ -229,19 +229,23 @@ export class FlowTriggers {
 			const resolved = resolveReferences(value, { input: {}, steps: {}, env: this.#env() });
 			return typeof resolved === 'string' && resolved ? resolved : undefined;
 		};
+		const turnstileSiteKey = text('turnstileSiteKey');
+		if (config.turnstileSiteKey !== undefined && !turnstileSiteKey) throw new FlowTriggerError(503, 'This form is not set up yet.');
 		return {
 			title: text('title'),
 			intro: text('intro'),
 			submit: text('submit'),
 			thanks: text('thanks'),
 			fields: Array.isArray(config.fields) ? config.fields.map(String) : undefined,
-			turnstileSiteKey: text('turnstileSiteKey'),
+			turnstileSiteKey,
 		};
 	}
 
 	#formHeaders(trigger: FlowGraphTrigger): Record<string, string> {
 		const embed = trigger.config?.embedOn;
-		const ancestors = Array.isArray(embed) && embed.length ? embed.map(String).join(' ') : '*';
+		const ancestors = Array.isArray(embed) && embed.length
+			? (embed.every(validFrameSource) ? embed.join(' ') : "'none'")
+			: '*';
 		return {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
@@ -251,16 +255,22 @@ export class FlowTriggers {
 	}
 
 	async #turnstile(secret: string, response: string | undefined, remoteIp: string | undefined): Promise<boolean> {
-		if (!response) return false;
+		if (!response || Buffer.byteLength(response) > 2048) return false;
 		const body = new URLSearchParams({ secret, response, ...(remoteIp ? { remoteip: remoteIp } : {}) });
 		try {
-			const answer = await (this.options.fetch ?? fetch)(TURNSTILE_VERIFY, { method: 'POST', body });
+			const answer = await (this.options.fetch ?? fetch)(TURNSTILE_VERIFY, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(5000) });
+			if (!answer.ok) return false;
 			const result = await answer.json() as { success?: boolean };
 			return result.success === true;
 		} catch {
 			return false;
 		}
 	}
+}
+
+/** Accepts one CSP source token per entry before composing frame-ancestors. */
+function validFrameSource(value: FlowValue): value is string {
+	return typeof value === 'string' && value.length > 0 && !/[^\x21-\x7e]|[;,]/.test(value);
 }
 
 function digest(value: string): string {

@@ -138,7 +138,8 @@ describe('DatabaseQueueDriver', () => {
 			knex: vi.fn(),
 		} as unknown as Database;
 		const patch = vi.fn(async () => 1);
-		const attemptsWhere = vi.fn(() => ({ patch }));
+		const leaseWhere = vi.fn(() => ({ patch }));
+		const attemptsWhere = vi.fn(() => ({ where: leaseWhere }));
 		const idWhere = vi.fn(() => ({ where: attemptsWhere }));
 
 		vi.spyOn(QueuedJob, 'where').mockImplementation(idWhere as never);
@@ -147,6 +148,7 @@ describe('DatabaseQueueDriver', () => {
 		await expect(new DatabaseQueueDriver(db).touch(testJob(), 90)).resolves.toBe(true);
 		expect(idWhere).toHaveBeenCalledWith('id', 1);
 		expect(attemptsWhere).toHaveBeenCalledWith('attempts', 1);
+		expect(leaseWhere).toHaveBeenCalledWith('reservedAt', '>', 1_699_999_910);
 		expect(patch).toHaveBeenCalledWith({
 			reservedAt: 1_700_000_000,
 		});
@@ -167,13 +169,15 @@ describe('DatabaseQueueDriver', () => {
 			},
 		]);
 		const limit = vi.fn(() => ({ all }));
-		const orderBy = vi.fn(() => ({ limit }));
+		const tieBreaker = vi.fn(() => ({ limit }));
+		const orderBy = vi.fn(() => ({ orderBy: tieBreaker }));
 
 		vi.spyOn(FailedJob, 'query').mockReturnValue({ orderBy } as never);
 
 		const failures = await new DatabaseQueueDriver(db).failedJobs(25);
 
 		expect(orderBy).toHaveBeenCalledWith('failedAt', 'desc');
+		expect(tieBreaker).toHaveBeenCalledWith('id', 'desc');
 		expect(limit).toHaveBeenCalledWith(25);
 		expect(failures).toEqual([
 			{

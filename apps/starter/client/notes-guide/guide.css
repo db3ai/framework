@@ -1,0 +1,8 @@
+main {
+	max-width: 42rem;
+	margin: 2rem auto;
+	padding: 0 1rem;
+	font: 1rem / 1.6 system-ui, sans-serif;
+}
+
+h1, p { overflow-wrap: anywhere; }

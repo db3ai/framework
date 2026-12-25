@@ -28,11 +28,12 @@ export class WebSocketClient {
 	get state(): WebSocketClientState { return this.#state; }
 
 	/** Starts once, or explicitly retries after credentials/policy have been repaired. */
-	connect(): void {
+	connect(): void;
+	connect(): Promise<void> | undefined {
 		if (!this.#stopped) return;
 		this.#stopped = false;
 		this.#attempt = 0;
-		void this.#open();
+		return this.#open();
 	}
 
 	/** Closes the socket, cancels reconnect and fences late token/network results. */
