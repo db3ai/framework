@@ -2,7 +2,7 @@ import { applyDiff, applyPatchTool, shellTool, tool, type ApplyPatchOperation, t
 import sharp, { type OutputInfo } from 'sharp';
 import { z } from 'zod';
 import type { AgentRunContext, AgentTool } from '../contracts/Agent';
-import { CodingCommands, type CodingCommandOptions } from './codingCommands';
+import { boundOutput, CodingCommands, type CodingCommandOptions } from './codingCommands';
 import type { CodingWorkspace } from './CodingWorkspace';
 
 /** Options shared by the coding tools of one agent: the limits of its commands. */
@@ -210,19 +210,4 @@ export function workspacePath(value: string): string {
 		throw new Error(`Use a relative path inside the workspace: ${value}`);
 	}
 	return path;
-}
-
-/**
- * Keeps both ends of long output and repairs surrogate pairs split by the UTF-16 limit.
- *
- * @param text - Command output.
- * @param limit - Characters to keep.
- * @returns Bounded output.
- */
-function boundOutput(text: string, limit: number): string {
-	if (limit <= 0) return '';
-	if (text.length <= limit) return text;
-	const tail = Math.floor(limit / 2);
-	const value = `${text.slice(0, limit - tail)}\n… ${text.length - limit} characters omitted …\n${text.slice(text.length - tail)}`;
-	return Buffer.from(value).toString();
 }

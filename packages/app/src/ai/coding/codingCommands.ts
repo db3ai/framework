@@ -227,14 +227,16 @@ function outputSection(text: string, limit: number): string {
 }
 
 /**
- * Keeps the start and end of long output, which is where errors usually are.
+ * Keeps both ends of long output and repairs surrogate pairs split by the UTF-16 limit.
  *
  * @param text - Command output.
  * @param limit - Characters to keep.
  * @returns Bounded output.
  */
 export function boundOutput(text: string, limit: number): string {
+	if (limit <= 0) return '';
 	if (text.length <= limit) return text;
-	const half = Math.floor(limit / 2);
-	return `${text.slice(0, half)}\n… ${text.length - limit} characters omitted …\n${text.slice(-half)}`;
+	const tail = Math.floor(limit / 2);
+	const value = `${text.slice(0, limit - tail)}\n… ${text.length - limit} characters omitted …\n${text.slice(text.length - tail)}`;
+	return Buffer.from(value).toString();
 }
