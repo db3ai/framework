@@ -43,6 +43,9 @@ describe('AI model pricing', () => {
 		expect(calculateAIRequestCostUSD('gpt-6.2-sol', { ...usage, serviceTier: 'ultrafast' }, afterChange)).toBe(0.003636);
 		expect(calculateAIRequestCostUSD('gpt-6.2-astra', { ...usage, serviceTier: 'ultrafast' }, beforeChange)).toBe(0.007272);
 		expect(calculateAIRequestCostUSD('gpt-6.1-sol', { ...usage, serviceTier: 'ultrafast' }, beforeChange)).toBe(0.003636);
+		expect(calculateAIRequestCostUSD('gpt-6.3-astra', { ...usage, serviceTier: 'fast' }, beforeChange)).toBe(0.004848);
+		expect(calculateAIRequestCostUSD('gpt-6.3-astra', { ...usage, serviceTier: 'ultrafast' }, afterChange)).toBeNull();
+		expect(calculateAIRequestCostUSD('gpt-6.3-astra', { ...usage, serviceTier: 'flex' }, beforeChange)).toBeNull();
 		expect(calculateAIRequestCostUSD('gpt-6.2-sol', { ...usage, serviceTier: 'flex' }, beforeChange)).toBeNull();
 		expect(calculateAIRequestCostUSD('gpt-5.6-sol', { ...usage, serviceTier: 'ultrafast' }, beforeChange)).toBeNull();
 	});
@@ -170,6 +173,7 @@ describe('AI model pricing', () => {
 	});
 
 	it.each([
+		['gpt-6.3-astra', 0.002424],
 		['gpt-6.2-astra', 0.002424],
 		['gpt-6.2-sol', 0.000606],
 		['gpt-6-astra', 0.00306],
@@ -187,6 +191,7 @@ describe('AI model pricing', () => {
 	});
 
 	it.each([
+		['gpt-6.3-astra', 272_001, 3.512016],
 		['gpt-6.2-astra', 272_001, 3.512016],
 		['gpt-6.2-sol', 272_001, 0.878004],
 		['gpt-6-astra', 272_000, 2.37],
