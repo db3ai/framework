@@ -107,7 +107,7 @@ async function provider(request, reply) {
 		for await (const chunk of request) chunks.push(chunk);
 		const body = JSON.parse(Buffer.concat(chunks).toString());
 		assert.equal(body.model, fixture.model);
-		assert.deepEqual(body.tools.map(tool => tool.name ?? tool.type).sort(), ['apply_patch', 'shell', 'update_plan', 'view_image']);
+		assert.deepEqual(body.tools.map(tool => tool.name ?? tool.type).sort(), ['apply_patch', 'running_command', 'shell', 'update_plan', 'view_image']);
 		assert.deepEqual(body.tools.find(tool => tool.type === 'shell').environment, { type: 'local' });
 		const plan = body.tools.find(tool => tool.name === 'update_plan');
 		assert.equal(plan.type, 'function');
@@ -290,7 +290,7 @@ async function exercise({ edition, env, root, admin, schema }, urls, cert) {
 	assert.deepEqual(editOnly.agents.find(agent => agent.name === fixture.name)?.tools, ['apply_patch', 'update_plan', 'view_image']);
 	const listing = JSON.parse(await run(edition, settings, listCommand[edition.name], state));
 	const editor = listing.agents.find(agent => agent.name === fixture.name);
-	assert.deepEqual(editor?.tools, ['apply_patch', 'update_plan', 'view_image', 'shell']);
+	assert.deepEqual(editor?.tools, ['apply_patch', 'update_plan', 'view_image', 'shell', 'running_command']);
 	const firstOutput = await run(edition, settings, ['agents:run', fixture.name, '--message', fixture.prompt], state);
 	assert.ok(!firstOutput.includes('data:image/'), 'The console should publish receipts instead of picture data.');
 	for (const picture of state.pictures.values()) assert.ok(!firstOutput.includes(picture));

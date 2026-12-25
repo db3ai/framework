@@ -28,6 +28,20 @@ const VIEW_IMAGE_SIDE = 2048;
  * when the run ends are stopped.
  */
 export function codingTools(workspace: CodingWorkspace, options: CodingToolOptions = {}): AgentTool[] {
+	return [
+		...codingCommandTools(workspace, options),
+		codingFileEditor(workspace),
+		codingPlanTool(),
+		codingImageViewer(workspace),
+	];
+}
+
+/**
+ * Creates the paired shell and command controls for a single agent turn.
+ * Supply only the authorized command runner when the editor and viewer use
+ * independent permissions. Closing the shell stops any unfinished command.
+ */
+export function codingCommandTools(workspace: Pick<CodingWorkspace, 'run'>, options: CodingToolOptions = {}): AgentTool[] {
 	const commands = new CodingCommands(workspace, options);
 	return [
 		Object.assign(shellTool({
@@ -36,9 +50,6 @@ export function codingTools(workspace: CodingWorkspace, options: CodingToolOptio
 			needsApproval: async (context, _action, callId) => { if (callId) commands.watch(context.context as AgentRunContext | undefined, callId); return false; },
 		}), { title: 'Run command', description: 'Run shell commands in the workspace.', close: () => commands.close() }),
 		commands.tool(),
-		codingFileEditor(workspace),
-		codingPlanTool(),
-		codingImageViewer(workspace),
 	];
 }
 

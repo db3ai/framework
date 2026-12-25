@@ -1,4 +1,4 @@
-import { codingFileEditor, codingImageViewer, codingPlanTool, codingShellTool, defineAgent, LocalCodingWorkspace, type AgentTool, type CodingWorkspace } from '@db3.ai/app/ai';
+import { codingFileEditor, codingImageViewer, codingPlanTool, codingCommandTools, defineAgent, LocalCodingWorkspace, type AgentTool, type CodingWorkspace } from '@db3.ai/app/ai';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readCodingImage } from './readCodingImage';
@@ -39,7 +39,7 @@ export function noteFileEditor(root: string, runner?: string) {
 		name: 'note-file-editor',
 		maxTurns: 8,
 		instructions,
-		tools: shellWorkspace ? [...tools, codingShellTool(shellWorkspace)] : tools,
+		tools: shellWorkspace ? [...tools, ...codingCommandTools(shellWorkspace)] : tools,
 	});
 	return class NoteFileEditor extends Definition {
 		/** Uses the same editing brief for discovery and execution. */
@@ -49,7 +49,7 @@ export function noteFileEditor(root: string, runner?: string) {
 
 		/** Associates native command cancellation with the active agent turn. */
 		protected override tools(): AgentTool[] {
-			return shellWorkspace ? [...tools, codingShellTool(shellWorkspace, { signal: () => this.runSignal })] : tools;
+			return shellWorkspace ? [...tools, ...codingCommandTools(shellWorkspace, { signal: () => this.runSignal })] : tools;
 		}
 	};
 }
