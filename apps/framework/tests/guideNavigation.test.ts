@@ -36,7 +36,7 @@ test('tagged navigation contains only release-owned articles and valid first ste
 		const ids = tag.articles.map(article => article.id);
 		assert.deepEqual(availableGroups(tag.version).flatMap(group => group.ids).sort(), ids.sort());
 		for (const [id] of firstSteps) assert.ok(ids.includes(id));
-		assert.ok(!ids.includes('dock'));
+		assert.equal(ids.includes('dock'), !tag.version.startsWith('v0.1.'));
 		assert.equal(guidePath('typescript', tag.version, 'app'), '/framework/docs/typescript/' + tag.version + '/app');
 	}
 	assert.equal(guidePath('typescript', 'main', 'app'), '/framework/docs/app');

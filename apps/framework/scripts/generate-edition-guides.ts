@@ -108,11 +108,12 @@ function renderGuide(markdown: string): { html: string; topics: EditionTopic[] }
 
 /** Compiles the three complete guides and their edition-neutral contract references. */
 export async function generateEditionGuides(root: string, generated: string): Promise<void> {
-	const [registryText, typescript, snapshots, shared] = await Promise.all([
+	const [registryText, typescript, snapshots, previousContracts, currentContracts] = await Promise.all([
 		readFile(join(root, 'apps/framework/content/editions/sections.json'), 'utf8'),
 		readFile(join(root, 'apps/framework/content/editions/typescript.md'), 'utf8'),
 		readFile(join(root, 'apps/framework/content/editions/native.json'), 'utf8'),
 		readFile(join(root, 'apps/framework/content/editions/contracts.md'), 'utf8'),
+		readFile(join(root, 'apps/framework/content/editions/contracts-0.2.0.md'), 'utf8'),
 	]);
 	const registry = Object.values(JSON.parse(registryText) as Record<string, { label: string; description: string; guideHeadings: string[] }>);
 	const native = JSON.parse(snapshots) as { format: number; go: GuideSource; rust: GuideSource };
@@ -127,18 +128,36 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		...previous.map(({ language, label }) => ({ language, label, guide: current[language], version: '0.2.0', preview: false })),
 		...previous.map(item => ({ ...item, version: '0.1.0' })),
 	];
-	const sharedIds = new Set(marked.lexer(shared)
-		.flatMap(token => token.type === 'heading' ? [slug(token.text)] : []));
-	const contractPath = '/framework/docs/edition-contracts-' + digest(shared).slice(0, 12) + '.md';
-	const contracts = shared.replaceAll(/\/framework\/docs\/edition-contracts-[a-f0-9]+\.md/g, contractPath);
+	const references: Record<string, { path: string; markdown: string }> = {};
+	for (const [version, content] of Object.entries({ '0.1.0': previousContracts, '0.2.0': currentContracts })) {
+		const path = '/framework/docs/edition-contracts-' + digest(content).slice(0, 12) + '.md';
+		const markdown = content.replaceAll(/\/framework\/docs\/edition-contracts-[a-f0-9]+\.md/g, path);
+		references[version] = { path, markdown };
+	}
 	const editions: EditionRelease[] = sources.map(({ language, label, preview, guide, version }) => {
 		if (!publicSource(guide.markdown) || digest(guide.markdown) !== guide.sha256) throw new Error(`Invalid ${label} guide snapshot.`);
+		const { markdown: shared, path: contractPath } = references[version];
+		const sharedIds = new Set(marked.lexer(shared)
+			.flatMap(token => token.type === 'heading' ? [slug(token.text)] : []));
+		// Historical snapshots predate complete links. A new release must resolve every contract it cites.
+		if (version !== '0.1.0') {
+			marked.walkTokens(marked.lexer(guide.markdown), token => {
+				if (token.type !== 'link') return;
+				const anchor = contractId(token.href);
+				if (anchor && !sharedIds.has(anchor)) throw new Error(`${label} ${version} references a missing contract: ${anchor}.`);
+			});
+		}
 		const authored = sections(guide.markdown);
 		const titles = authored.map(section => section.title);
 		if (JSON.stringify(titles) !== JSON.stringify(registry.map(section => section.label))) throw new Error(`${label} guide sections do not match the registry.`);
 		const guideSections: EditionSection[] = authored.map((section, index) => {
 			const definition = registry[index]!;
-			const markdown = publicMarkdown(section.body, guide.source, sharedIds, contractPath);
+			const sourceMarkdown = publicMarkdown(section.body, guide.source, sharedIds, contractPath);
+			// Availability belongs to the hosted service and can change after a framework tag.
+			const markdown = language === 'typescript' ? sourceMarkdown : sourceMarkdown.replace(
+				'### Inspect a database queue\n',
+				'### Inspect a database queue\n\n> **Cloud preview.** The hosted Cloud agent currently reads TypeScript database queues only. The following steps require a preview agent and Cloud server with native queue support. Redis workers can share jobs independently of this dashboard.\n',
+			);
 			const rendered = renderGuide(markdown);
 			const expected = definition.guideHeadings.map(slug);
 			if (JSON.stringify(rendered.topics.map(topic => topic.id).filter(id => expected.includes(id))) !== JSON.stringify(expected)) {
@@ -173,5 +192,5 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 	await writeFile(join(generated, 'edition-links.ts'),
 		`/** Generated edition URLs for lightweight navigation. */\nexport const guideVersions = ${JSON.stringify([...new Set(editions.map(item => item.version))])} as const;\nexport const editionLinks = ${JSON.stringify(editions.filter(item => item.version === editions[0]!.version).map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
 	await writeFile(join(generated, 'edition-guides.ts'),
-		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContractPath = ${JSON.stringify(contractPath)};\nexport const editionContractMarkdown = ${JSON.stringify(contracts)};\n`);
+		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContracts: Record<string, { path: string; markdown: string }> = ${JSON.stringify(references)};\n`);
 }

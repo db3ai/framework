@@ -9,6 +9,11 @@ and SHA-256 digest of each guide. Use the TypeScript starter README from
 comparing each digest with its source. Check the three files before publishing
 the website. An API reference snapshot is a separate step, described below.
 
+The 0.2.0 reference is `contracts-0.2.0.md`. It matches `contracts/README.md`
+in both native repositories. The generation step checks the links in each guide.
+The 0.1.0 reference keeps its historical filename and content address. Each
+release index links to the same contract snapshot as its guide pages.
+
 When adding a version, capture all three documents together, register the version
 in the guide generator and reader, and extend navigation and runtime tests.
 Keep previous files unchanged so that existing links continue to resolve.

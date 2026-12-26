@@ -2,7 +2,7 @@ import { archives } from '../client/tagged.js';
 import { editionPages } from '../client/guideSections.js';
 import { guideIntroduction } from '../client/documentationMarkdown.js';
 import { editionIndexPath, editionReleases } from '../client/editionGuides.js';
-import { editionContractMarkdown, editionContractPath } from '../client/generated/edition-guides.js';
+import { editionContracts } from '../client/generated/edition-guides.js';
 import { editionPath } from '../client/siteRoutes.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { docArticles } from '../client/docs.js';
@@ -56,9 +56,11 @@ export function registerDocumentationFeeds(
 		return sendDocument(reply, 'text/plain; charset=utf-8', robotsDocument);
 	});
 
-	server.get(editionContractPath, async (_request, reply) =>
-		sendDocument(reply, 'text/markdown; charset=utf-8', editionContractMarkdown),
-	);
+	for (const { path, markdown } of Object.values(editionContracts)) {
+		server.get(path, async (_request, reply) =>
+			sendDocument(reply, 'text/markdown; charset=utf-8', markdown),
+		);
+	}
 	for (const { version, articles } of archives) {
 		const base = editionPath('typescript', version, 'llms.txt').slice(0, -'llms.txt'.length);
 		const archiveIndex = ['# TypeScript · framework-' + version];
@@ -81,7 +83,7 @@ export function registerDocumentationFeeds(
 			`# db3 Framework for ${release.label}`,
 			`Version: ${release.version}`,
 			...pages.map(section => `- [${section.title}](${new URL(editionPath(release.language, release.version, section.id) + '.md', origin)})`),
-			`- [Shared behaviour contracts](${new URL(editionContractPath, origin)})`,
+			`- [Shared behaviour contracts](${new URL(editionContracts[release.version].path, origin)})`,
 		].join('\n\n') + '\n';
 		server.get(editionIndexPath(release), async (_request, reply) =>
 			sendDocument(reply, 'text/plain; charset=utf-8', index),
