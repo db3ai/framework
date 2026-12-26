@@ -5,12 +5,14 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-25
+## [0.2.0] - 2026-12-26
 
 - Create generates a Notes starter with passkeys, recovery, file workspaces,
   background jobs and AI examples. Apply migrations to a fresh database.
 - Cross-edition acceptance covers requests, data, realtime, workflows,
   Cloud, AI and authentication with checks for source and packaged applications.
+- Retrying a managed upload after a lost response recovers the saved file.
+  Rejected uploads return the HTTP error even if the body is still arriving.
 - For long-running coding tasks, scope each tool set to one turn. Limit captured
   output locally while preserving the provider's requested output limit.
 - Keep the 0.1.2 Redis job format. Drain older queues before switching prefixes.

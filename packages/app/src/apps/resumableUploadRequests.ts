@@ -134,7 +134,7 @@ export async function answerResumableUpload(
 async function finish(target: Target, upload: ResumableUpload, service: unknown, actor: { id: string }, query: Record<string, unknown>): Promise<unknown> {
 	const uploads = app().media.resumableUploads;
 	try {
-		const result = await callAppRoute(target.route, { service, actor, body: uploads.read(upload), params: target.params, query }, upload.name);
+		const result = await callAppRoute(target.route, { service, actor, body: uploads.read(upload), params: target.params, query }, upload.name, upload.id);
 		await uploads.finish(upload, result);
 		return result;
 	} catch (error) {

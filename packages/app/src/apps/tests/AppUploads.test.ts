@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import sharp from 'sharp';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -95,6 +95,17 @@ afterEach(async () => {
 });
 
 describe('upload routes', () => {
+	it('preserves the HTTP error response when access is refused before reading the upload', async () => {
+		const origin = await server.listen({ host: '127.0.0.1', port: 0 });
+		const response = await fetch(origin + '/api/apps/files/boxes/one/files', {
+			method: 'POST', body: Buffer.alloc(128 * 1024),
+			headers: { authorization: 'stranger', 'content-type': 'application/octet-stream', 'x-file-name': '%ZZ' },
+		});
+		expect(response.status).toBe(403);
+		expect(await response.json()).toEqual({ message: 'Not your box.' });
+		expect(await MediaFile.query().count()).toBe(0);
+	});
+
 	it('stores documents in media with the type their kind decides', async () => {
 		const pdf = await send('Quote.pdf', Buffer.from('%PDF-1.7\nsynthetic'));
 		expect(pdf.statusCode).toBe(201);
@@ -179,6 +190,22 @@ describe('resumable uploads', () => {
 		const again = await part(location, video.length, Buffer.alloc(0));
 		expect(again.json()).toEqual(last.json());
 		expect(await MediaFile.query().count()).toBe(1);
+	});
+
+	it('recovers a committed file when the process stopped before saving the upload response', async () => {
+		const location = String((await start('Holiday.mov', video.length)).headers.location);
+		const stage = join(root, 'parts', location.split('/').at(-1)!);
+		const pending = await readFile(stage + '.json');
+		const first = await part(location, 0, video);
+		expect(first.statusCode).toBe(201);
+		// Restore the exact on-disk state after the media commit and before the staging receipt.
+		await writeFile(stage + '.part', video);
+		await writeFile(stage + '.json', pending);
+		const replay = await part(location, video.length, Buffer.alloc(0));
+		expect(replay.statusCode).toBe(201);
+		expect(replay.json()).toEqual(first.json());
+		expect(await MediaFile.query().count()).toBe(1);
+		expect(await MediaItem.where({ type: 'file' }).count()).toBe(1);
 	});
 
 	it('refuses the wrong caller, kind, size or bytes before the rest is sent', async () => {

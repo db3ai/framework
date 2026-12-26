@@ -27,9 +27,10 @@ function parse(schema: ZodType | undefined, value: unknown, part: string) {
  * Runs a route's handler after checking the request against its declared input. HTTP and AI tool
  * calls both go through here, so a route accepts exactly the same calls from people and agents.
  * On an upload route `body` is the request stream and `fileName` the name sent with it; the file
- * is stored first and reaches `handle` as `file`.
+ * is stored first and reaches `handle` as `file`. Only the server-side resumable session supplies
+ * an upload ID, so a retry after a media commit can recover the original placement.
  */
-export async function callAppRoute<TService>(route: AppRoute<TService>, context: AppRouteContext<TService>, fileName?: string): Promise<unknown> {
+export async function callAppRoute<TService>(route: AppRoute<TService>, context: AppRouteContext<TService>, fileName?: string, uploadId?: string): Promise<unknown> {
 	const input = route.input;
 	const checked: AppRouteContext<TService> = {
 		...context,
@@ -39,7 +40,7 @@ export async function callAppRoute<TService>(route: AppRoute<TService>, context:
 	if (route.download) return sendRouteFile(route, checked);
 	if (!route.handle) throw new Error(`${route.method} ${route.path} has no handle.`);
 	if (route.upload && !route.upload.library) return route.handle({ ...checked, ...await receiveRouteUpload(route, checked, fileName) });
-	if (route.upload) return route.handle({ ...checked, body: undefined, file: await storeRouteUpload(route, checked, fileName) });
+	if (route.upload) return route.handle({ ...checked, body: undefined, file: await storeRouteUpload(route, checked, fileName, uploadId) });
 	if (context.body instanceof Readable) {
 		context.body.destroy();
 		throw new AppRouteError(400, 'Send JSON.');
@@ -70,7 +71,7 @@ async function sendRouteFile<TService>(route: AppRoute<TService>, context: AppRo
 }
 
 /** Stores the file an upload route receives, once the route has chosen its library. */
-async function storeRouteUpload<TService>(route: AppRoute<TService>, context: AppRouteContext<TService>, fileName: string | undefined) {
+async function storeRouteUpload<TService>(route: AppRoute<TService>, context: AppRouteContext<TService>, fileName: string | undefined, uploadId?: string) {
 	const upload = route.upload!;
 	const stream = context.body;
 	if (!(stream instanceof Readable)) throw new AppRouteError(400, 'Send the file as application/octet-stream.');
@@ -78,7 +79,7 @@ async function storeRouteUpload<TService>(route: AppRoute<TService>, context: Ap
 		const library = await upload.library!({ service: context.service, actor: context.actor, params: context.params, query: context.query });
 		if (!fileName) throw new AppRouteError(400, 'Send the file name in x-file-name.');
 		if (upload.types === 'any') throw new Error(`${route.method} ${route.path} stores files in media, so it names the kinds it takes.`);
-		return (await app().media.storeUpload({ library, stream, name: fileName, types: upload.types, maxBytes: routeUploadMaxBytes(upload, fileName), folderPath: upload.folderPath, source: 'upload' })).file;
+		return (await app().media.storeUpload({ library, stream, name: fileName, types: upload.types, maxBytes: routeUploadMaxBytes(upload, fileName), folderPath: upload.folderPath, source: 'upload', uploadId })).file;
 	} catch (error) {
 		stream.destroy();
 		if (error instanceof MediaUploadError) throw new AppRouteError(400, error.message);
