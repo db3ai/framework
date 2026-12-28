@@ -28,6 +28,8 @@ export interface QueueLogger {
  * Runtime controls for a queue worker with backend-owned idle waiting.
  */
 export interface QueueWorkerOptions {
+	/** Labels this worker in operational logs and presence records. */
+	name?: string;
 	/**
 	 * SQL polling delay and transport-error backoff in milliseconds.
 	 */

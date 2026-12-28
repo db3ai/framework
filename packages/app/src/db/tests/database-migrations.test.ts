@@ -9,6 +9,8 @@ import {
 	ActiveRecord,
 	type FieldBuilder,
 	mariaDbDialect,
+	mysqlDialect,
+	postgresDialect,
 } from '../index';
 import {
 	collectModelSchema,
@@ -349,6 +351,18 @@ describe('Knex migration rendering', () => {
 });
 
 describe('DatabaseMigrationManager generation', () => {
+	it.each([mysqlDialect, postgresDialect])('requires MariaDB for generated migrations with $name', async dialect => {
+		const directory = await makeTemporaryDirectory();
+		const client = makeClient();
+		expect(() => new DatabaseMigrationManager({
+			db: client,
+			models: [MigrationRequest],
+			dialect,
+			migrationsDirectory: join(directory, 'migrations'),
+			snapshotFile: join(directory, 'schema.snapshot.json'),
+		})).toThrow('Generated database migrations currently support MariaDB only.');
+	});
+
 	it('generates one deterministic migration and then reports a no-op', async () => {
 		const directory = await makeTemporaryDirectory();
 		const client = makeClient();
@@ -519,6 +533,8 @@ describe('DatabaseMigrationManager generation', () => {
 				applied: [],
 				baselined: ['20260801123456_initial_model_schema.ts'],
 			});
+			await expect(manager.rollback()).rejects.toThrow('Adopted migrations are forward-only.');
+			expect(await generatedDatabase.db.schema.hasTable('migration_ai_requests')).toBe(true);
 
 			await generatedDatabase.db.schema.dropTable(`${migrationTableName}_lock`);
 			await generatedDatabase.db.schema.dropTable(migrationTableName);

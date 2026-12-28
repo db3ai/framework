@@ -1,0 +1,95 @@
+{
+	"name": "note-review",
+	"run": {
+		"model": "fixture-file-agent-model",
+		"reasoningEffort": "low",
+		"maxTurns": 100,
+		"context": { "language": "Welsh" },
+		"prompt": "Count the words in the supplied excerpt.",
+		"tool": "note_word_count",
+		"extraTool": "fixture_extra_word_count",
+		"arguments": { "text": "one\ttwo\u000bthree\nfour" },
+		"result": { "count": 4 },
+		"reply": "The excerpt contains four words.",
+		"instructions": "# Review a note\n\nReview only the excerpt supplied by the caller. Respond in Welsh when a language is supplied.\nUse note_word_count for a requested word count.",
+		"editedInstructions": "Edited prompt.",
+		"overlaySuffix": "\n\nWhen asked for a count, begin with the number."
+	},
+	"overrides": {
+		"alias": "brief-review",
+		"title": "Brief review",
+		"fixedInstructions": "Summarise the excerpt in {{context.language}}.",
+		"model": "fixture-code-model",
+		"maxTurns": 2,
+		"standalone": "standalone-review",
+		"missing": "unwritten-review",
+		"absentSource": "not-yet-authored"
+	},
+	"template": {
+		"input": "{{context.string}}|{{\u000bcontext.reference\uFEFF}}|{{context.json}}|{{context.flag}}|{{context.absent}}|{{context.empty}}|{{other.name}}",
+		"context": { "string": "Note", "reference": { "id": 23 }, "json": { "label": "review" }, "flag": false, "empty": null },
+		"output": "Note|23|{\"label\":\"review\"}|false|||{{other.name}}"
+	},
+	"format": [
+		{
+			"definition": {
+				"reasoningEffort": "none",
+				"title": "Review <notes> & symbols: \\u2028, \u2028, \u2029",
+				"context": [
+					{
+						"browser": false,
+						"name": "language",
+						"description": ""
+					},
+					{
+						"browser": true,
+						"description": "Display locale",
+						"name": "locale"
+					}
+				],
+				"tools": [
+					{
+						"name": "note_word_count",
+						"kind": "function"
+					}
+				],
+				"version": 1,
+				"description": "",
+				"model": "",
+				"name": "note-review",
+				"maxTurns": 8
+			},
+			"instructions": "# Review  \r\nCheck the note.\r\r\n\t\uFEFF ",
+			"formatted": {
+				"json": "{\n\t\"version\": 1,\n\t\"name\": \"note-review\",\n\t\"title\": \"Review <notes> & symbols: \\\\u2028, \u2028, \u2029\",\n\t\"maxTurns\": 8,\n\t\"reasoningEffort\": \"none\",\n\t\"context\": [\n\t\t{\n\t\t\t\"name\": \"language\"\n\t\t},\n\t\t{\n\t\t\t\"name\": \"locale\",\n\t\t\t\"description\": \"Display locale\",\n\t\t\t\"browser\": true\n\t\t}\n\t],\n\t\"tools\": [\n\t\t{\n\t\t\t\"kind\": \"function\",\n\t\t\t\"name\": \"note_word_count\"\n\t\t}\n\t]\n}\n",
+				"instructions": "# Review  \nCheck the note.\n",
+				"revision": "8eec5e3b791e6a250b43ae76faef51122283b1675032546414cdc4c46d7ea0b9"
+			}
+		},
+		{
+			"definition": {
+				"name": "blank-instructions",
+				"version": 1
+			},
+			"instructions": " \r\n\t ",
+			"formatted": {
+				"json": "{\n\t\"version\": 1,\n\t\"name\": \"blank-instructions\",\n\t\"context\": [],\n\t\"tools\": []\n}\n",
+				"instructions": "",
+				"revision": "2d207f94200b0c0ee83597053d4a4933daec61f0b69803cb88734f0a47b6880b"
+			}
+		}
+	],
+	"invalid": [
+		"{\"version\":2,\"name\":\"note-review\"}",
+		"{\"version\":1,\"name\":\"../notes\"}",
+		"{\"version\":1,\"Name\":\"note-review\"}",
+		"{\"version\":1,\"name\":\"note-review\",\"title\":null}",
+		"{\"version\":1,\"name\":\"note-review\",\"context\":null}",
+		"{\"version\":1,\"name\":\"note-review\",\"maxTurns\":101}",
+		"{\"version\":1,\"name\":\"note-review\",\"maxTurns\":1.5}",
+		"{\"version\":1,\"name\":\"note-review\",\"reasoningEffort\":\"fast\"}",
+		"{\"version\":1,\"name\":\"note-review\",\"tools\":[{\"kind\":\"command\",\"name\":\"fixture\"}]}",
+		"{\"version\":1,\"name\":\"note-review\",\"context\":[{\"name\":\"language\"},{\"name\":\"language\"}]}",
+		"{\"version\":1,\"name\":\"note-review\",\"context\":[{\"name\":\"language\",\"browser\":null}]}"
+	]
+}

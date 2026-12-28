@@ -4,6 +4,102 @@ import type { AIProviderBudgetInput, AIProviderBudgetResult } from '../contracts
 
 const context: Omit<AIProviderBudgetInput, 'request'> = { provider: 'openai', model: 'gpt-6-sol', operation: 'agents.run.attempt', aiRequest: null, rootAiRequest: null };
 
+interface BudgetCase {
+	name: string;
+	endpoint: string;
+	operation: string;
+	request: Record<string, unknown>;
+	replace?: Record<string, unknown>;
+	settlementFails?: boolean;
+	status?: number;
+	json?: Record<string, unknown>;
+	raw?: string;
+	stream?: Array<Record<string, unknown>>;
+	deny?: boolean;
+	cancelBeforeDispatch?: boolean;
+	expiredDeadline?: boolean;
+	cancelActiveStream?: boolean;
+	transportFailure?: boolean;
+	outcome?: Omit<AIProviderBudgetResult, 'payload'>;
+}
+
+const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/ai-provider-budget-v1.json', import.meta.url), 'utf8')) as {
+	version: number;
+	model: string;
+	user: string;
+	scope: string;
+	cases: BudgetCase[];
+};
+
+describe('shared provider HTTP budget contract v1', () => {
+	/** Exercises the same simulated HTTP responses and accounting evidence as the two native adapters. */
+	it.each(fixture.cases)('$name', async entry => {
+		expect(fixture.version).toBe(1);
+		const controller = new AbortController();
+		const body = { ...entry.request, model: fixture.model };
+		const wire = entry.stream?.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')
+			?? entry.raw ?? JSON.stringify(entry.json);
+		let reserves = 0;
+		let dispatches = 0;
+		const outcomes: AIProviderBudgetResult[] = [];
+		const diagnostics: unknown[] = [];
+		const call = providerBudgetFetch(async (_url, init) => {
+			dispatches++;
+			expect(reserves).toBe(1);
+			expect(JSON.parse(String(init!.body))).toEqual({ ...body, ...entry.replace });
+			if (entry.transportFailure) throw new TypeError('provider connection closed');
+			const responseBody = entry.cancelActiveStream ? new ReadableStream({
+				/** Emits the partial response and leaves the stream open until the consumer cancels. */
+				start(stream) { stream.enqueue(new TextEncoder().encode(wire)); },
+			}) : wire;
+			return new Response(responseBody, { status: entry.status, headers: {
+				'content-type': entry.stream ? 'text/event-stream' : 'application/json',
+			} });
+		}, `https://provider.test${entry.endpoint}`, { body: JSON.stringify(body), signal: controller.signal }, {
+			...context, operation: entry.operation, user: fixture.user, scope: fixture.scope,
+		}, async input => {
+			reserves++;
+			expect(input).toMatchObject({ provider: 'openai', endpoint: entry.endpoint, model: fixture.model,
+				operation: entry.operation, user: fixture.user, scope: fixture.scope, request: body });
+			if (entry.deny) throw new Error('budget exhausted');
+			if (entry.cancelBeforeDispatch) controller.abort(new Error('cancelled after reserve'));
+			return {
+				request: entry.replace ? { ...input.request, ...entry.replace } : undefined,
+				deadline: entry.expiredDeadline ? new Date(0) : undefined,
+				/** Captures evidence before simulating a failure in the application's accounting store. */
+				async settle(outcome) {
+					outcomes.push(outcome);
+					if (entry.settlementFails) throw new Error('bookkeeping offline');
+				},
+			};
+		}, error => { diagnostics.push(error); });
+		if (entry.deny || entry.cancelBeforeDispatch || entry.expiredDeadline) {
+			await expect(call).rejects.toThrow(entry.deny ? 'budget exhausted' : entry.expiredDeadline ? 'deadline passed' : 'cancelled after reserve');
+			expect(dispatches).toBe(0);
+		} else if (entry.transportFailure) {
+			await expect(call).rejects.toThrow('provider connection closed');
+			expect(dispatches).toBe(1);
+		} else {
+			const response = await call;
+			expect(response.status).toBe(entry.status);
+			if (entry.cancelActiveStream) {
+				const reader = response.body!.getReader();
+				const frame = await reader.read();
+				expect(new TextDecoder().decode(frame.value)).toBe(wire);
+				await reader.cancel();
+			} else {
+				expect(await response.text()).toBe(wire);
+			}
+			expect(dispatches).toBe(1);
+		}
+		const last = entry.stream?.at(-1);
+		const payload = entry.cancelBeforeDispatch || entry.expiredDeadline ? { error: 'Cancelled before provider dispatch.' }
+			: entry.json ?? last?.response ?? last ?? null;
+		expect(outcomes).toEqual(entry.outcome ? [{ ...entry.outcome, payload }] : []);
+		expect(diagnostics).toHaveLength(entry.settlementFails ? 1 : 0);
+	});
+});
+
 describe('provider budget HTTP lifecycle', () => {
 	it('reserves every HTTP call before external work and applies bounded replacement requests', async () => {
 		const events: string[] = [];
@@ -93,3 +189,4 @@ describe('provider budget HTTP lifecycle', () => {
 	});
 
 });
+import { readFileSync } from 'node:fs';

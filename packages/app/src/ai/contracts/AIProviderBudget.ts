@@ -24,6 +24,8 @@ export interface AIProviderBudgetResult {
 	payload: Record<string, unknown> | null;
 	/** Transport failure, cancellation or a stream without a terminal response. */
 	uncertain: boolean;
+	/** Set only when the transport was never invoked. An upstream HTTP 499 is still a dispatch. */
+	beforeDispatch?: true;
 }
 
 /** App-owned durable hold. Settlement must tolerate cancellation and repeated delivery. */

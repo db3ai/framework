@@ -1,0 +1,159 @@
+{
+	"snapshot": {
+		"formatVersion": 1,
+		"dialect": "mariadb",
+		"tables": [
+			{
+				"name": "inspect_accounts",
+				"comment": "Reviewed account storage",
+				"columns": [
+					{ "name": "created", "type": "int", "nullable": false, "primary": false, "unique": false, "default": 0, "comment": null },
+					{ "name": "enabled", "type": "tinyint(1)", "nullable": false, "primary": false, "unique": false, "default": false, "comment": null },
+					{ "name": "id", "type": "int auto_increment", "nullable": false, "primary": true, "unique": false, "comment": null },
+					{ "name": "label", "type": "varchar(80)", "nullable": false, "primary": false, "unique": true, "default": "O'Brien", "comment": "Reviewed label" },
+					{ "name": "library_path", "type": "varchar(2048)", "nullable": false, "primary": false, "unique": false, "default": "/", "comment": null },
+					{ "name": "payload", "type": "json", "nullable": true, "primary": false, "unique": false, "default": null, "comment": null },
+					{ "name": "weight", "type": "decimal(10,2)", "nullable": false, "primary": false, "unique": false, "default": 1.25, "comment": null }
+				],
+				"indexes": [
+					{ "name": "inspect_library_path", "columns": [{ "name": "created" }, { "name": "library_path" }], "unique": true, "type": "normal" },
+					{ "name": "inspect_order", "columns": [{ "name": "created", "order": "desc" }, { "name": "id" }], "unique": false, "type": "normal" },
+					{ "name": "inspect_unique", "columns": [{ "name": "label" }], "unique": true, "type": "normal" }
+				],
+				"foreignKeys": []
+			},
+			{
+				"name": "inspect_aux",
+				"comment": null,
+				"columns": [
+					{ "name": "embedding", "type": "vector(2)", "nullable": false, "primary": false, "unique": false, "comment": null },
+					{ "name": "id", "type": "int", "nullable": false, "primary": true, "unique": false, "comment": null }
+				],
+				"indexes": [{ "name": "inspect_vector", "columns": [{ "name": "embedding" }], "unique": false, "type": "vector" }],
+				"foreignKeys": []
+			},
+			{
+				"name": "inspect_notes",
+				"comment": null,
+				"columns": [
+					{ "name": "body", "type": "varchar(120)", "nullable": false, "primary": false, "unique": false, "comment": null },
+					{ "name": "id", "type": "int", "nullable": false, "primary": true, "unique": false, "comment": null },
+					{ "name": "owner_id", "type": "int", "nullable": false, "primary": false, "unique": false, "comment": null },
+					{ "name": "spare", "type": "varchar(40)", "nullable": true, "primary": false, "unique": false, "comment": null }
+				],
+				"indexes": [],
+				"foreignKeys": [
+					{ "name": "inspect_owner", "column": "owner_id", "referencesTable": "inspect_accounts", "referencesColumn": "id", "onDelete": "RESTRICT", "onUpdate": "CASCADE" }
+				]
+			}
+		]
+	},
+	"prepare": [
+		"CREATE TABLE inspect_accounts (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, created INT NOT NULL DEFAULT 0, enabled BOOLEAN NOT NULL DEFAULT 0, label VARCHAR(80) NOT NULL DEFAULT 'O''Brien' COMMENT 'Live label description', library_path VARCHAR(2048) CHARACTER SET utf8mb4 NOT NULL DEFAULT '/', payload JSON DEFAULT NULL, weight DECIMAL(10,2) NOT NULL DEFAULT 1.25, UNIQUE KEY inspect_unique(label), UNIQUE KEY inspect_library_path(created,library_path), KEY inspect_order(created DESC,id ASC)) ENGINE=InnoDB",
+		"CREATE TABLE inspect_aux (id INT NOT NULL PRIMARY KEY, embedding VECTOR(2) NOT NULL, VECTOR INDEX inspect_vector(embedding) DISTANCE=cosine) ENGINE=InnoDB",
+		"CREATE TABLE inspect_notes (id INT NOT NULL PRIMARY KEY, owner_id INT NOT NULL, body VARCHAR(120) NOT NULL, spare VARCHAR(40) NULL, CONSTRAINT inspect_owner FOREIGN KEY(owner_id) REFERENCES inspect_accounts(id) ON DELETE RESTRICT ON UPDATE CASCADE) ENGINE=InnoDB",
+		"INSERT INTO inspect_accounts (id, payload) VALUES (1, '{\"state\":\"draft\"}')",
+		"INSERT INTO inspect_notes(id, owner_id, body) VALUES (1, 1, 'A shared draft')"
+	],
+	"cases": [
+		{ "label": "exact match", "schemaMatches": true, "compatible": true },
+		{
+			"label": "extra columns, indexes, and tables",
+			"schemaMatches": true, "compatible": true,
+			"change": [
+				"ALTER TABLE inspect_notes ADD COLUMN next_field INT NULL, ADD KEY next_index(next_field)",
+				"CREATE TABLE inspect_next (id INT NOT NULL PRIMARY KEY)"
+			],
+			"restore": ["DROP TABLE inspect_next", "ALTER TABLE inspect_notes DROP COLUMN next_field"]
+		},
+		{
+			"label": "compatible nullable expansion",
+			"schemaMatches": false, "compatible": true,
+			"change": ["ALTER TABLE inspect_notes MODIFY body VARCHAR(120) NULL"],
+			"restore": ["ALTER TABLE inspect_notes MODIFY body VARCHAR(120) NOT NULL"],
+			"observations": [{ "table": "inspect_notes", "collection": "columns", "name": "body", "set": { "nullable": true } }]
+		},
+		{
+			"label": "changed type and defaults",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_accounts MODIFY created BIGINT NOT NULL DEFAULT 2, ALTER enabled SET DEFAULT 1, ALTER weight SET DEFAULT 2.50"],
+			"restore": ["ALTER TABLE inspect_accounts MODIFY created INT NOT NULL DEFAULT 0, ALTER enabled SET DEFAULT 0, ALTER weight SET DEFAULT 1.25"],
+			"observations": [
+				{ "table": "inspect_accounts", "collection": "columns", "name": "created", "set": { "type": "bigint", "default": 2 } },
+				{ "table": "inspect_accounts", "collection": "columns", "name": "enabled", "set": { "default": true } },
+				{ "table": "inspect_accounts", "collection": "columns", "name": "weight", "set": { "default": 2.5 } }
+			]
+		},
+		{
+			"label": "LONGTEXT with an unrelated check",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_accounts MODIFY payload LONGTEXT DEFAULT NULL, ADD CONSTRAINT inspect_label_nonempty CHECK (char_length(label) > 0)"],
+			"restore": ["ALTER TABLE inspect_accounts DROP CONSTRAINT inspect_label_nonempty, MODIFY payload JSON DEFAULT NULL"],
+			"observations": [{ "table": "inspect_accounts", "collection": "columns", "name": "payload", "set": { "type": "longtext" } }]
+		},
+		{
+			"label": "prefix index and changed index order",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_accounts DROP KEY inspect_unique, ADD UNIQUE KEY inspect_unique(label(16)), DROP KEY inspect_order, ADD KEY inspect_order(created ASC, id ASC)"],
+			"restore": ["ALTER TABLE inspect_accounts DROP KEY inspect_unique, ADD UNIQUE KEY inspect_unique(label), DROP KEY inspect_order, ADD KEY inspect_order(created DESC, id ASC)"],
+			"observations": [
+				{ "table": "inspect_accounts", "collection": "columns", "name": "label", "set": { "unique": false } },
+				{ "table": "inspect_accounts", "collection": "indexes", "name": "inspect_unique", "remove": true },
+				{ "table": "inspect_accounts", "collection": "indexes", "name": "inspect_order", "set": { "columns": [{ "name": "created", "order": "asc" }, { "name": "id" }] } }
+			]
+		},
+		{
+			"label": "a prefix in place of a full long unique key",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_accounts DROP KEY inspect_library_path, ADD UNIQUE KEY inspect_library_path(created,library_path(64))"],
+			"restore": ["ALTER TABLE inspect_accounts DROP KEY inspect_library_path, ADD UNIQUE KEY inspect_library_path(created,library_path)"],
+			"observations": [{ "table": "inspect_accounts", "collection": "indexes", "name": "inspect_library_path", "remove": true }]
+		},
+		{
+			"label": "changed foreign key action",
+			"schemaMatches": false, "compatible": false,
+			"change": [
+				"ALTER TABLE inspect_notes DROP FOREIGN KEY inspect_owner",
+				"ALTER TABLE inspect_notes ADD CONSTRAINT inspect_owner FOREIGN KEY(owner_id) REFERENCES inspect_accounts(id) ON DELETE CASCADE ON UPDATE CASCADE"
+			],
+			"restore": [
+				"ALTER TABLE inspect_notes DROP FOREIGN KEY inspect_owner",
+				"ALTER TABLE inspect_notes ADD CONSTRAINT inspect_owner FOREIGN KEY(owner_id) REFERENCES inspect_accounts(id) ON DELETE RESTRICT ON UPDATE CASCADE"
+			],
+			"observations": [{ "table": "inspect_notes", "collection": "foreignKeys", "name": "inspect_owner", "set": { "onDelete": "CASCADE" } }]
+		},
+		{
+			"label": "composite key in place of a single-column reference",
+			"schemaMatches": false, "compatible": false,
+			"change": [
+				"ALTER TABLE inspect_accounts ADD UNIQUE KEY inspect_reference_pair(id,label)",
+				"ALTER TABLE inspect_notes ADD COLUMN owner_label VARCHAR(80) NOT NULL DEFAULT 'O''Brien', DROP FOREIGN KEY inspect_owner",
+				"ALTER TABLE inspect_notes ADD CONSTRAINT inspect_owner FOREIGN KEY(owner_id,owner_label) REFERENCES inspect_accounts(id,label) ON DELETE RESTRICT ON UPDATE CASCADE"
+			],
+			"restore": [
+				"ALTER TABLE inspect_notes DROP FOREIGN KEY inspect_owner",
+				"ALTER TABLE inspect_accounts DROP KEY inspect_reference_pair",
+				"ALTER TABLE inspect_notes DROP COLUMN owner_label",
+				"ALTER TABLE inspect_notes ADD CONSTRAINT inspect_owner FOREIGN KEY(owner_id) REFERENCES inspect_accounts(id) ON DELETE RESTRICT ON UPDATE CASCADE"
+			],
+			"observations": [{ "table": "inspect_notes", "collection": "foreignKeys", "name": "inspect_owner", "remove": true }]
+		},
+		{
+			"label": "missing named vector index",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_aux DROP KEY inspect_vector"],
+			"restore": ["ALTER TABLE inspect_aux ADD VECTOR INDEX inspect_vector(embedding) DISTANCE=cosine"],
+			"observations": [{ "table": "inspect_aux", "collection": "indexes", "name": "inspect_vector", "remove": true }]
+		},
+		{
+			"label": "missing column and a view in place of a table",
+			"schemaMatches": false, "compatible": false,
+			"change": ["ALTER TABLE inspect_notes DROP COLUMN spare", "DROP TABLE inspect_aux", "CREATE VIEW inspect_aux AS SELECT id FROM inspect_accounts"],
+			"restore": ["DROP VIEW inspect_aux", "CREATE TABLE inspect_aux (id INT NOT NULL PRIMARY KEY, embedding VECTOR(2) NOT NULL, VECTOR INDEX inspect_vector(embedding) DISTANCE=cosine) ENGINE=InnoDB", "ALTER TABLE inspect_notes ADD COLUMN spare VARCHAR(40) NULL"],
+			"observations": [
+				{ "table": "inspect_notes", "collection": "columns", "name": "spare", "remove": true },
+				{ "name": "inspect_aux", "remove": true }
+			]
+		}
+	]
+}

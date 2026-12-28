@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { ActiveRecord } from '../db';
 import { isQueueableJobClass, queueableJobName } from '../queue';
 import type { ScheduledTaskDefinition, ScheduledJobSource } from '../scheduler';
@@ -396,6 +397,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 				this.#registerBackgroundWork(id, definition, service);
 				await definition.start?.({ app: this.#host, service, defer: cleanup => { this.#cleanup.push(cleanup); } });
 			}
+			for (const [id, schedules] of this.#schedules) await this.#rememberSchedules(id, schedules);
 			this.#booted = true;
 		} catch (error) {
 			try { await this.#dispose(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], 'App startup and cleanup failed.'); }
@@ -408,7 +410,10 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		const jobs = definition.jobs ?? [];
 		const names = new Set(jobs.map(queueableJobName));
 		if (jobs.length) this.#cleanup.push(this.#host.queue.registerJobs(id, jobs, operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation))));
-		if (!definition.schedule) return;
+		if (!definition.schedule) {
+			this.#schedules.set(id, []);
+			return;
+		}
 		const registration = this.#host.scheduler.register(id, scope => definition.schedule!({
 			/** Ensures declared classes and factory results can be reconstructed by independently booted workers. */
 			job: source => {
@@ -425,6 +430,22 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		}, service), operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation)));
 		this.#cleanup.push(registration.close);
 		this.#schedules.set(id, registration.definitions);
+	}
+
+	/** Retains observed schedule metadata for this installed release without changing lifecycle state. */
+	async #rememberSchedules(id: string, schedules: ScheduledTaskDefinition[]): Promise<void> {
+		const record = this.#records.get(id);
+		if (record?.state !== 'enabled' || record.version !== this.#definitions[id]?.manifest.version
+			|| isDeepStrictEqual(record.description.schedules ?? [], schedules)) return;
+		const description = { ...record.description, schedules };
+		try {
+			// An older compatible process cannot overwrite a newer receipt or re-enable a withdrawn app.
+			await this.#host.db.knex(SubAppInstallation.table)
+				.where({ id: record.id, version: record.version, state: 'enabled' })
+				.update({ description: JSON.stringify(description) });
+		} catch (error) {
+			this.#host.log.warn({ appId: id, err: error }, 'Could not retain app schedule metadata.');
+		}
 	}
 
 	/**

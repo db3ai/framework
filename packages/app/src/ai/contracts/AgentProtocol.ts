@@ -184,6 +184,8 @@ export interface AgentRunUsage {
 	cachedTokens: number | null;
 	/** Input tokens written into a billable provider prompt cache. */
 	cacheWriteTokens: number | null;
+	/** Measured subset of cache writes with a twelve-hour lifetime. */
+	cacheWrite12hTokens?: number | null;
 }
 
 /**

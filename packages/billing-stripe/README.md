@@ -2,6 +2,16 @@
 
 Stripe provider for [`@db3.ai/app/billing`](../app/src/billing/README.md).
 
+Build the private adapter archive from the framework workspace before installing
+it in a standalone application.
+
+```sh
+npm run framework:package -- --package billing-stripe
+npm pack ./dist/framework-packages/billing-stripe
+```
+
+Install the resulting tarball with the matching framework release.
+
 ```ts
 import { App } from '@db3.ai/app';
 import { stripeBillingProvider } from '@db3.ai/billing-stripe';
@@ -25,4 +35,6 @@ Prices are not created in Stripe; each charge is a Stripe invoice built from
 - Webhook events used: `checkout.session.completed`, `customer.updated`,
   `invoice.paid`, `invoice.payment_failed`, `charge.refunded`,
   `charge.dispute.created`, `radar.early_fraud_warning.created`. Others are
-  stored and ignored.
+  stored and ignored. Setup-mode Checkout uses a stable key when setting
+  the default card. The provider shares the saved-card, invoice and reversal
+  mappings with `stripeWebhookVerifier` in `@db3.ai/app/billing`.

@@ -136,6 +136,11 @@
 .fe-runs .list small { grid-column: 1 / -1; color: var(--fe-fg-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .fe-runs .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--fe-fg-2) }
 .fe-runs .empty { padding: 10px; color: var(--fe-fg-3); font-size: 12px }
+.fe-replay { display: flex; flex-wrap: wrap; gap: 6px }
+.fe-timeline summary { cursor: pointer }
+.fe-timeline ol { margin: 8px 0 0; padding-inline-start: 20px; max-height: 240px; overflow: auto; font-size: 12px }
+.fe-timeline li { padding: 4px 0 }
+.fe-timeline time { display: block; color: var(--fe-fg-3); font-size: 11px }
 
 .fe-file pre { margin: 0; padding: 14px 16px; font-family: var(--fe-mono); font-size: 12px; line-height: 1.6; white-space: pre; tab-size: 2 }
 .fe-file .bar { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 9px 16px; border-bottom: 1px solid var(--fe-line); background: var(--fe-panel); font-size: 12px; color: var(--fe-fg-2) }

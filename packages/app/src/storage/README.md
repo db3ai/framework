@@ -9,12 +9,12 @@ It needs only temporary local storage and removes that directory afterwards.
 `tests/examples/runStreamExport.test.ts` is the consumer-copyable behavioral
 check. Remote moves and HTTP disconnects need separate adapter/driver tests.
 
-`@db3.ai/app/storage` provides a Laravel-style storage service with named
-disks. App code can write to the default disk through `app.storage` or select a
-configured disk with `app.storage.disk(name)`.
+`app.storage` uses the default disk. Use `app.storage.disk(name)` to select
+another. Managed file records and ULID references belong in Media.
 
-The storage service is the lower-level file API. Managed file records, ULID
-references, and database-backed file metadata should sit above this layer.
+`diskNames()` lists known names without opening disks. `defaultDiskName`
+identifies the default. Register custom factories with `registerDriver`, or
+bind an instance with `setDisk` to replace future lookups.
 
 ## Configure disks
 
@@ -54,46 +54,29 @@ backed by Flystorage's `FileStorage` and `LocalStorageAdapter`.
 
 ## Day-To-Day Usage
 
-Most app code should use the default disk unless it has a good reason to choose
-a specific backend. `write(...)` and `put(...)` do the same thing. `put(...)`
-matches Laravel naming, while `write(...)` is convenient in the REPL.
-
 ### Write A Text File
 
 ```ts
 await app().storage.write('my/test-file.txt', 'hello i am a test file');
 ```
 
-Or, using the Laravel-style name:
-
-```ts
-await app().storage.put('my/test-file.txt', 'hello i am a test file');
-```
+`put(...)` is an alias for `write(...)`.
 
 ### Read A Text File
 
-```ts
-const text = await app().storage.readToString('my/test-file.txt');
-```
-
-`getText(...)` is also available when you want to pass a Node text encoding.
+`readToString(path)` decodes UTF-8 and consumes one leading BOM.
+`getText(path, encoding)` accepts a Node encoding and preserves the UTF-8 BOM.
 
 ### Read A Stream
 
-`read(...)` follows Flystorage's API and returns a readable stream:
+Use `read(path)` to stream. Destroy partial reads. Use `readStorageBytes` to set a byte limit.
 
 ```ts
-const stream = await app().storage.read('my/test-file.txt');
+import { readStorageBytes } from '@db3.ai/app/storage';
+const bytes = await readStorageBytes(app().storage, 'my/test-file.txt', 64_000);
 ```
 
-Use `get(...)` when you intentionally want the whole file buffered:
-
-```ts
-const buffer = await app().storage.readToBuffer('my/test-file.txt');
-const bytes = await app().storage.readToUint8Array('my/test-file.txt');
-```
-
-`get(...)` is also available as a shorter alias for `readToBuffer(...)`.
+`get`, `readToBuffer` and `readToUint8Array` buffer the full file.
 
 ### Write JSON
 
@@ -127,8 +110,7 @@ await app().storage.delete('my/test-file.txt');
 
 ### List Directory Contents
 
-`list(...)` returns a lazy, provider-neutral async listing for local and remote
-disks. Set `deep` when descendants below the immediate directory are needed:
+`list(...)` streams disk entries. Set `deep` to include descendants.
 
 ```ts
 const listing = app().storage.disk('local').list('reports', {
@@ -140,17 +122,10 @@ for await (const entry of listing) {
 }
 ```
 
-Collect a listing when the complete result is intentionally needed in memory:
+Call `listing.toArray()` when the full result fits in memory.
 
-```ts
-const entries = await app().storage.disk('local').list('reports', {
-	deep: true,
-}).toArray();
-```
-
-Pass an empty path or omit it to list from the disk root. Listings expose the
-same framework entry shape for every driver; callers do not need to know whether
-the selected disk is local or S3-compatible.
+Use an empty path to list the root. Local entries omit size and time. S3 files
+expose size (zero if omitted) and any provider modification time.
 
 For local disks, `path(...)` returns the absolute filesystem path:
 
@@ -312,14 +287,18 @@ const storage = new Storage({
 Spaces, MinIO, and other S3-compatible services. Use `forcePathStyle: true`
 when the provider expects path-style bucket URLs.
 
+A public URL template such as `https://files.example.test/{uri}` expands
+the encoded, prefixed key. S3 packages load when the app opens a disk.
+Moves wait for copy confirmation before retiring the source. `delete(path)`
+reports presence at HEAD after DELETE succeeds, even for a missing key.
+A refused request throws.
+[Amazon S3 CopyObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html)
+
 ## Path safety
 
-Storage paths are always relative to the disk root. Absolute paths, null bytes,
-and parent-directory traversal are rejected before the driver touches the
-filesystem. File operations reject empty paths; `list('')` deliberately allows
-an empty path to list the disk root. Every path segment also rejects Windows
-device names, alternate data streams, invalid characters, and trailing dots or
-spaces so the same key cannot alias a different file on another host.
+Storage resolves slash and dot aliases inside the disk root. Keys that leave
+the root, reserved device names, invalid characters and trailing dots or spaces
+are refused. Use `list('')` for the root directory.
 
 ## Runnable example and testing
 

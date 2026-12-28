@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuthProvider, AuthToken, AuthTwoFactor, PasswordLoginAttempt, PasswordResetToken, TwoFactorCodeError, TwoFactorRequiredError, UserIdentity, base32Decode, base32Encode, matchTotp, totpCode, totpStep, totpUri } from '@db3.ai/app/auth';
+import { AuthProvider, AuthToken, AuthTwoFactor, PasswordLoginAttempt, PasswordResetToken, TwoFactorCodeError, TwoFactorRequiredError, UserIdentity, base32Decode, base32Encode, hashRecoveryCode, matchTotp, totpCode, totpStep, totpUri } from '@db3.ai/app/auth';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { Security } from '@db3.ai/app/security';
 import { App } from '@db3.ai/app/server';
@@ -98,8 +98,28 @@ describe('two-factor sign-in', () => {
 		const { email, secret } = await protectedAccount();
 		const challenge = await challengeFor(email);
 		await expect(application.auth.completeTwoFactor(`${challenge.slice(0, -2)}xx`, totpCode(secret, totpStep()))).rejects.toThrow('expired');
-		const expired = application.security.encryptJson({ userId: 'someone', expiresAt: Date.now() - 1 }, { additionalAuthenticatedData: 'auth:two-factor-challenge' });
+		const pending = application.security.decryptJson<{ userId: string; nonce: string; expiresAt: number }>(challenge, { additionalAuthenticatedData: 'auth:two-factor-challenge' });
+		const expired = application.security.encryptJson({ ...pending, expiresAt: Date.now() - 1 }, { additionalAuthenticatedData: 'auth:two-factor-challenge' });
 		await expect(application.auth.completeTwoFactor(expired, totpCode(secret, totpStep()))).rejects.toThrow('expired');
+	});
+
+	it('accepts existing eight-character recovery codes and leaves proof available after a failed token insert', async () => {
+		const { email, user } = await protectedAccount();
+		const legacy = 'k7qp-3mzx';
+		const row = await AuthTwoFactor.query(application.db.knex).where('userId', user.id).firstOrFail();
+		row.recoveryCodes = [hashRecoveryCode(legacy)];
+		await row.save();
+		const challenge = await challengeFor(email);
+		await application.db.knex.raw("CREATE TRIGGER reject_two_factor_token BEFORE INSERT ON auth_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture rejected auth session'");
+		try {
+			await expect(application.auth.completeTwoFactor(challenge, legacy)).rejects.toThrow('fixture rejected auth session');
+		} finally {
+			await application.db.knex.raw('DROP TRIGGER reject_two_factor_token');
+		}
+		expect((await application.auth.twoFactorStatus(user)).recoveryCodesLeft).toBe(1);
+		const issued = await application.auth.completeTwoFactor(challenge, legacy);
+		expect(issued.user.id).toBe(user.id);
+		expect((await application.auth.twoFactorStatus(user)).recoveryCodesLeft).toBe(0);
 	});
 
 	it('turns off with a code, and new recovery codes replace the old ones', async () => {

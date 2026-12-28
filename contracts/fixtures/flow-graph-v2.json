@@ -1,0 +1,246 @@
+{
+	"blocks": [
+		{
+			"type": "notes.normalise",
+			"name": "Normalise note",
+			"inputs": {
+				"body": {
+					"type": "string",
+					"required": true
+				}
+			},
+			"outputs": {
+				"body": {
+					"type": "string",
+					"required": true
+				}
+			}
+		},
+		{
+			"type": "notes.summary",
+			"name": "Summarise note",
+			"inputs": {
+				"body": {
+					"type": "string",
+					"required": true
+				}
+			},
+			"outputs": {
+				"summary": {
+					"type": "string",
+					"required": true
+				}
+			}
+		},
+		{
+			"type": "notes.record",
+			"name": "Record note result",
+			"inputs": {
+				"label": {
+					"type": "string",
+					"required": true
+				}
+			},
+			"outputs": {
+				"saved": {
+					"type": "string",
+					"required": true
+				}
+			}
+		}
+	],
+	"order": [
+		"normalise",
+		"route",
+		"summarise",
+		"private",
+		"review",
+		"archive"
+	],
+	"archiveAncestors": [
+		"normalise",
+		"private",
+		"review",
+		"route",
+		"summarise"
+	],
+	"routeExits": [
+		"summary",
+		"other"
+	],
+	"invalid": [
+		{
+			"at": [
+				"schemaVersion"
+			],
+			"value": 1,
+			"issue": "schemaVersion"
+		},
+		{
+			"at": [
+				"steps",
+				"summarise",
+				"type"
+			],
+			"value": "notes.missing",
+			"issue": "steps.summarise.type"
+		},
+		{
+			"at": [
+				"steps",
+				"summarise",
+				"config",
+				"body"
+			],
+			"value": [
+				"wrong"
+			],
+			"issue": "steps.summarise.config.body"
+		},
+		{
+			"at": [
+				"steps",
+				"summarise",
+				"config",
+				"body"
+			],
+			"value": "{{private.saved}}",
+			"issue": "steps.summarise.config.body"
+		},
+		{
+			"at": [
+				"steps",
+				"summarise",
+				"config",
+				"body"
+			],
+			"value": "{{normalise.missing}}",
+			"issue": "steps.summarise.config.body"
+		},
+		{
+			"at": [
+				"outputs",
+				"normalised",
+				"value"
+			],
+			"value": "{{input.missing}}",
+			"issue": "outputs.normalised.value.value"
+		},
+		{
+			"at": [
+				"edges",
+				2,
+				0
+			],
+			"value": "route",
+			"issue": "edges[2]"
+		},
+		{
+			"at": [
+				"edges",
+				3,
+				0
+			],
+			"value": "route.missing",
+			"issue": "edges[3]"
+		},
+		{
+			"at": [
+				"edges",
+				5
+			],
+			"value": [
+				"private",
+				"archive"
+			],
+			"issue": "edges[6]"
+		},
+		{
+			"at": [
+				"edges",
+				1,
+				0
+			],
+			"value": "archive",
+			"issue": "edges"
+		},
+		{
+			"at": [
+				"edges",
+				4,
+				1
+			],
+			"value": "archive",
+			"issue": "steps.review"
+		},
+		{
+			"at": [
+				"triggers",
+				"web",
+				"config",
+				"token"
+			],
+			"value": "inline-token",
+			"issue": "triggers.web.config"
+		}
+	],
+	"replay": {
+		"input": { "body": "replay this note" },
+		"replacement": { "body": "updated input" },
+		"label": "replayed {{normalise.body}}",
+		"original": "stored replay this note",
+		"latest": "replayed replay this note",
+		"replaced": "replayed updated input"
+	},
+	"runs": [
+		{
+			"name": "Private note",
+			"input": {
+				"body": "  keep private  "
+			},
+			"output": {
+				"normalised": "keep private",
+				"saved": "stored keep private",
+				"summary": null,
+				"review": null
+			},
+			"skipped": [
+				"review",
+				"summarise"
+			]
+		},
+		{
+			"name": "Summary",
+			"input": {
+				"visibility": "summary",
+				"body": "  prepare summary  "
+			},
+			"output": {
+				"normalised": "prepare summary",
+				"saved": "stored prepare summary",
+				"summary": "Summary of prepare summary",
+				"review": null
+			},
+			"skipped": [
+				"private",
+				"review"
+			]
+		},
+		{
+			"name": "Provider failure takes the review exit",
+			"input": {
+				"visibility": "summary",
+				"body": "provider unavailable"
+			},
+			"output": {
+				"normalised": "provider unavailable",
+				"saved": "stored provider unavailable",
+				"summary": null,
+				"review": "review: Provider unavailable."
+			},
+			"skipped": [
+				"private"
+			]
+		}
+	]
+}

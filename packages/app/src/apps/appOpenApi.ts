@@ -29,6 +29,7 @@ const operationId = (entry: AppRouteEntry) => entry.route.method.toLowerCase() +
  * An OpenAPI 3.1 document made from the route table the router serves, so the docs list every route
  * there is and none that isn't. Each operation has the route's summary, its risk in `x-db3-risk`,
  * its AI tool in `x-db3-tool`, and its parameters and body from the route's `input` schemas.
+ * Upload operations expose the accepted extensions and byte limit in `x-db3-upload`.
  */
 export function appOpenApi(entries: readonly AppRouteEntry[], options: AppOpenApiOptions): Json {
 	const tools = new Map(options.tools?.map(tool => [tool.route, tool.name]));
@@ -38,9 +39,16 @@ export function appOpenApi(entries: readonly AppRouteEntry[], options: AppOpenAp
 		const { route } = entry;
 		const declared: Json = route.input?.params ? inputJsonSchema(route.input.params).properties ?? {} : {};
 		const query = route.input?.query ? inputJsonSchema(route.input.query) : undefined;
+		const upload = route.upload && {
+			accept: route.upload.types === 'any' ? '' : mediaUploadAccept(route.upload.types),
+			maxBytes: route.upload.maxBytes,
+			...(route.upload.maxBytesByType && { maxBytesByType: route.upload.maxBytesByType }),
+		};
 		const parameters = [
 			...routeParams(route.path).map(name => ({ name, in: 'path', required: true, schema: declared[name] ?? { type: 'string' } })),
 			...Object.entries((query?.properties ?? {}) as Json).map(([name, schema]) => ({ name, in: 'query', required: (query?.required as string[] | undefined)?.includes(name) ?? false, schema })),
+			...(upload ? [{ name: 'x-file-name', in: 'header', required: true,
+				description: 'File name, URI-encoded; its extension decides the kind.', schema: { type: 'string' } }] : []),
 		];
 		const path = appRoutePath(entry, options.mount);
 		paths[path] ??= {};
@@ -51,7 +59,11 @@ export function appOpenApi(entries: readonly AppRouteEntry[], options: AppOpenAp
 			...(route.risk ? { 'x-db3-risk': route.risk } : {}),
 			...(tools.has(route) ? { 'x-db3-tool': tools.get(route) } : {}),
 			...(parameters.length ? { parameters } : {}),
-			...(route.upload ? { parameters: [...parameters, { name: 'x-file-name', in: 'header', required: true, description: 'File name, URI-encoded; its extension decides the kind.', schema: { type: 'string' } }], requestBody: { required: true, description: `One file of at most ${route.upload.maxBytes} bytes: ${route.upload.types === 'any' ? 'any kind' : mediaUploadAccept(route.upload.types)}`, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } } } : {}),
+			...(upload ? {
+				'x-db3-upload': upload,
+				requestBody: { required: true, description: `One file of at most ${upload.maxBytes} bytes: ${upload.accept || 'any kind'}`,
+					content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+			} : {}),
 			...(route.input?.body ? { requestBody: { required: true, content: { 'application/json': { schema: inputJsonSchema(route.input.body) } } } } : {}),
 			responses: { [String(route.status ?? 200)]: { description: 'Done' }, default: { $ref: '#/components/responses/Error' } },
 		};

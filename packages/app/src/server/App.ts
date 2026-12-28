@@ -261,7 +261,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 			{
 				onLifecycleError: failure => this.log.error({ err: failure.error, component: 'queue', source: failure.source, hook: failure.hook, jobId: failure.event.jobId, jobName: failure.event.jobName, action: failure.event.action }, 'Queue lifecycle handler failed'),
 				...this.options.queue,
-				// A process that takes jobs keeps the app's schedules queued; there is no scheduler process.
+				// Workers reconcile scheduled work when they start taking deliveries.
 				onWorkerStart: async () => {
 					await this.options.queue?.onWorkerStart?.();
 					await this.scheduler.keep();
@@ -390,6 +390,7 @@ export class App<TApps extends SubAppDefinitions = {}> {
 		clearActiveApp(this);
 
 		await release(() => (this.services.get('scheduler') as Scheduler | undefined)?.close());
+		await release(() => (this.services.get('queue') as Queue | undefined)?.close());
 		await release(() => (this.services.get('events') as Events | undefined)?.clear());
 		await release(() => (this.services.get('cache') as Cache | undefined)?.close());
 		await release(() => (this.services.get('log') as Log | undefined)?.close());

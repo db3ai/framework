@@ -2,13 +2,17 @@ import { ActiveRecord } from '@db3.ai/app/db';
 import { agentAdmission } from './agentAdmission';
 import type { AgentQueueOptions } from './contracts/AgentStreamingOptions';
 import { AgentStreamRecorder } from './AgentStreamRecorder';
-import { AgentCompactionHistory } from './AgentCompactionHistory';
+import { AgentConversationReadError } from './AgentConversations';
+import { AgentCompactionHistory, compactionAccount, hostedToolAccount, type ProviderUsageCheckpoint } from './AgentCompactionHistory';
+import { decodeHostedAgentImage, matchesHostedImage, maximumHostedImageReplayBytes, readHostedImageReceipt, type HostedImageReceipt } from './hostedImage';
 import { AgentToolEvents } from './AgentToolEvents';
 import { AIProviderRetryError } from './AIProviderRetryError';
+import { AIProviderBudgetDeniedError } from './AIProviderBudgetDeniedError';
 import { AIProviderStoppedError } from './AIProviderStoppedError';
+import { AIProviderTimeoutError } from './AIProviderTimeoutError';
 import { aiExecutionContext } from './AiExecutionContext';
-import { Agent as SdkAgent, Runner, generateTraceId, type AgentInputItem, type AgentOutputType, type ApplyPatchCallItem, type FunctionCallItem, type FunctionCallResultItem, type ShellCallItem, type ShellCallResultItem, type ModelRequest, type ModelSettings, type RunStreamEvent, type Usage } from '@openai/agents';
-import { JobRunStoppedError, isQueueRetryLaterError } from '@db3.ai/app/queue';
+import { Agent as SdkAgent, Runner, Usage, generateTraceId, type AgentInputItem, type AgentOutputType, type ApplyPatchCallItem, type FunctionCallItem, type FunctionCallResultItem, type ShellCallItem, type ShellCallResultItem, type ModelRequest, type ModelResponse, type ModelSettings, type RunStreamEvent } from '@openai/agents';
+import { JobRunStoppedError, QueueTerminalError, isQueueRetryLaterError } from '@db3.ai/app/queue';
 import type * as queue from '@db3.ai/app/queue';
 import type { Serializable, SerializedValueEnvelope } from '@db3.ai/app/serialization';
 import { agentMarkdownWithCitations, normalizedAgentCitations, type AgentCitation } from '@db3.ai/pure';
@@ -22,12 +26,14 @@ import { AI_MESSAGE_ROLE, AI_MESSAGE_TOOL_STATE, AiMessage, type AiMessageToolSt
 import { AI_REQUEST_STATUS, AiRequest } from './AiRequest';
 import { AI_PROVIDER, AIQuotaDeferredError, AIRateLimitDeferredError, isFailoverableFailure, openAIProviderError, responsesRateLimitEndpoint, simulatedProviderOutage, type AIProviderAttempt, type AIProviderAttemptFailure, type AIProviderSelection, type AIRateLimitLease } from './index';
 import { AIAllowanceExceededError } from './AIErrors.js';
+import { AIContextLimitError, AI_CONTEXT_LIMIT_EXCEEDED, isOpenAIContextLimitError } from './OpenAIProviderError';
 import { BillingCreditsExhaustedError } from '@db3.ai/app/billing';
 import type { AIUsageCharge } from './contracts/AI';
 import { estimateTokensFromText } from './Estimates.js';
 import type { AIServiceTier } from './contracts/AIServiceTier';
 import { assertAIServiceTier, effectiveAIServiceTier } from './aiServiceTier';
 import { calculateAIHostedToolCost, calculateAIRequestCostUSD, calculateAIRequestEntriesCostUSD, combineAIRequestCostUSD, type AIRequestCostUsageEntry } from './modelPricing.js';
+import type { ProviderReportedCostSummary } from './ProviderCosts.js';
 import { AgentRunJob } from './AgentRunJob.js';
 import { withoutOpenAIQuotaRetryMetadata } from './OpenAIQuotaRetry.js';
 import { agentCitationFromStreamRecord, agentCitationsFromFinalModelResponse, rememberAgentCitation } from './agentCitations.js';
@@ -278,7 +284,9 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			const payload = agentErrorPayload(error, `Unable to run ${this.agentName}.`);
 
 			if (state) {
-				await this.recordRunStatus('failed', () => this.failTrackedRun(state!, payload.message, openAIProviderError(error).code), payload.message);
+				const code = error instanceof AIAllowanceExceededError || error instanceof BillingCreditsExhaustedError
+					|| payload.code === AI_CONTEXT_LIMIT_EXCEEDED ? payload.code : inactivityFailureCode(error) ?? openAIProviderError(error).code;
+				await this.recordRunStatus('failed', () => this.failTrackedRun(state!, payload.message, code), payload.message);
 				// After the status transaction commits: settling may charge a card (auto top-up).
 				await this.#settleCredits(String(state.rootAiRequest.id));
 			}
@@ -480,20 +488,25 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			}
 			if (isQueueRetryLaterError(error)) { if (this.#recorder?.claimed) await this.recordRunStatus('waiting'); throw error; }
 			const providerError = openAIProviderError(error);
-			const message = error instanceof Error ? error.message : `Unable to run ${this.agentName}.`;
+			const contextLimit = isOpenAIContextLimitError(error) ? new AIContextLimitError() : null;
+			const creditCode = error instanceof BillingCreditsExhaustedError ? 'credits_exhausted'
+				: error instanceof AIAllowanceExceededError ? error.publicCode : null;
+			const code = contextLimit?.code ?? creditCode ?? inactivityFailureCode(error) ?? providerError.code;
+			const message = contextLimit?.message ?? (error instanceof Error ? error.message : `Unable to run ${this.agentName}.`);
+			const queueFailure = contextLimit || creditCode ? new QueueTerminalError(message) : error;
 			if (state && (!this.#recorder || this.#recorder.claimed)) {
-				if (context && context.willRetry?.(error) !== false && this.#recorder) {
+				if (!contextLimit && context && context.willRetry?.(queueFailure) !== false && this.#recorder) {
 					await context.assertOwnership?.();
 					await app().ai.conversations.settleQueuedRetry(payload.aiRequestId!, context.job.attempts);
 				} else {
-					await this.recordRunStatus('failed', () => this.failTrackedRun(state!, message, providerError.code), message);
+					await this.recordRunStatus('failed', () => this.failTrackedRun(state!, message, code), message);
 					// Provider work done before the failure still cost money; settled after the status
 					// transaction commits, because settling may charge a card (auto top-up).
 					await this.#settleCredits(String((state as agent.AgentPersistenceState).rootAiRequest.id));
-					await ended(providerError.code ?? 'agent_failed', message);
+					await ended(code ?? 'agent_failed', message);
 				}
 			}
-			throw error;
+			throw queueFailure;
 		} finally {
 			await this.#recorder?.close();
 			this.#recorder = undefined;
@@ -516,6 +529,12 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * work when root.response.providerFinalized is true (a settlement-only retry).
 	 */
 	protected async beforeQueuedRun(_root: AiRequest, _conversation: AiConversation): Promise<void> {}
+
+	/**
+	 * Checks saved provider output before the queue publishes completion.
+	 * A retry reuses the checkpoint and may call this hook again for the same root.
+	 */
+	protected async beforeQueuedCompletion(_root: AiRequest, _conversation: AiConversation): Promise<void> {}
 
 	/**
 	 * Resumes only settlement for a queued run whose provider output is durable.
@@ -955,11 +974,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 		return {
 			instructions: sections.join('\n\n'),
-			input: await this.buildInput({
+			input: [...await this.buildInput({
 				message,
 				files,
 				previousMessages,
-			}),
+			})],
 			modelSettings: this.modelSettings(),
 			outputType: this.outputType(),
 			tools,
@@ -977,12 +996,24 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	private sdkAgent(
 		invocation: PreparedAgentInvocation,
 		model: string,
+		admitComputer?: (name: string, callId: string) => Promise<void>,
 	): SdkAgent<agent.AgentRunContext, AgentOutputType<unknown>> {
+		const tools = admitComputer ? invocation.tools.map(tool => {
+			if (tool.type !== 'computer') return tool;
+			return { ...tool,
+				/** Persists this browser call before the SDK can send any input. */
+				async needsApproval(context, action, callId) {
+					if (!callId) throw new QueueTerminalError('The computer call lacks its provider identity.');
+					await admitComputer(tool.name, callId);
+					return tool.needsApproval(context, action, callId);
+				},
+			} satisfies typeof tool;
+		}) : invocation.tools;
 		return new SdkAgent<agent.AgentRunContext, AgentOutputType<unknown>>({
 			name: this.sdkAgentName,
 			instructions: invocation.instructions,
 			model,
-			tools: invocation.tools,
+			tools,
 			...(invocation.outputType ? { outputType: invocation.outputType } : {}),
 		});
 	}
@@ -1208,10 +1239,45 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	private async queuedRunContinuation(state: agent.AgentPersistenceState): Promise<agent.AgentModelInput> {
 		const messages = await app().ai.models.message.where('conversation', state.conversation.id)
 			.where('aiRequest', state.rootAiRequest.id).orderBy('sequence', 'asc').all();
+		if (messages.some(message => recordValue(message.metadata)?.nativeComputer === true)) {
+			throw new QueueTerminalError('Computer use requires a new authorized browser run.');
+		}
+		const receipts: Array<{ message: AiMessage; receipt: NonNullable<ReturnType<typeof savedHostedReceipt>> }> = [];
+		for (const message of messages) {
+			const receipt = savedHostedReceipt(message);
+			if (!receipt) continue;
+			if (state.recoveredHostedToolAccount && state.recoveredHostedToolAccount !== receipt.account) {
+				throw new QueueTerminalError('AI hosted tool continuation has conflicting provider accounts.');
+			}
+			state.recoveredHostedToolAccount = receipt.account;
+			receipts.push({ message, receipt });
+		}
+		if (state.recoveredHostedToolAccount && !app().ai.resolveProviders(this.provider(), state.model)
+			.some(attempt => hostedToolAccount(attempt) === state.recoveredHostedToolAccount)) {
+			throw new QueueTerminalError('AI hosted tool continuation requires its original provider account and model.');
+		}
+		const hosted = new Map<string, { messageId: string; item: AgentInputItem }>();
+		let remainingImageBytes = maximumHostedImageReplayBytes;
+		for (const { message, receipt } of receipts) {
+			let item = receipt.item;
+			if (item.type === 'hosted_tool_call' && item.name === 'image_generation_call' && item.status === 'completed') {
+				const image = readHostedImageReceipt(receipt.id, recordValue(message.contentJson)?.result);
+				if (!image || image.byteCount > remainingImageBytes) throw new QueueTerminalError('The saved hosted image could not be reopened.');
+				remainingImageBytes -= image.byteCount;
+				item = { ...item, providerData: { type: item.name, result: await this.loadHostedImage(state, image) } };
+			}
+			hosted.set(receipt.id, { messageId: String(message.id), item });
+		}
 		const unresolved = unresolvedToolCallIds(messages);
 		for (const message of [...messages]) {
 			if (!message.toolCallId || !unresolved.delete(message.toolCallId)) continue;
-			const result = await this.recoverQueuedToolCall(message, state.rootAiRequest);
+			let result = await this.recoverQueuedToolCall(message, state.rootAiRequest);
+			if (result === undefined) {
+				for (const view of this.views()) {
+					result = await view.recoverToolCall?.(message, state.rootAiRequest);
+					if (result !== undefined) break;
+				}
+			}
 			if (result === undefined) continue;
 			const error = toolResultErrorMessage(result);
 			const toolState = error ? AI_MESSAGE_TOOL_STATE.error : AI_MESSAGE_TOOL_STATE.success;
@@ -1225,7 +1291,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const unresolvedIds = unresolvedToolCallIds(messages);
 		const seen = new Set<string>();
 		// Steering read before a retry stays in the resumed input; the turn's own prompt comes from the invocation.
-		return withSavedFiles(messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && (message.role !== AI_MESSAGE_ROLE.user || recordValue(message.metadata)?.eventType === 'steering')), seen, unresolvedIds);
+		return withSavedFiles(messages.filter(message => message.role !== AI_MESSAGE_ROLE.system && (message.role !== AI_MESSAGE_ROLE.user || recordValue(message.metadata)?.eventType === 'steering')), seen, unresolvedIds, undefined, hosted);
 	}
 
 	/**
@@ -1253,7 +1319,19 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const providerInput = await resolveAgentFiles(modelInput);
 		const resolvedAttempts = app().ai.resolveProviders(this.provider(), prepared.model);
 		/** Compaction items and uploaded documents are only readable by the OpenAI account that made them. */
-		const attempts = modelInput.some(item => item.type === 'compaction') || sendsProviderFiles(providerInput) ? resolvedAttempts.filter(attempt => attempt.provider === AI_PROVIDER.openai && attempt.model === prepared.model) : resolvedAttempts;
+		const privateInput = modelInput.some(item => item.type === 'compaction') || sendsProviderFiles(providerInput);
+		const nativeTools = invocation.tools.some(tool => tool.type === 'hosted_tool' || tool.type === 'computer');
+		const privateHostedTool = invocation.tools.some(tool => tool.type === 'hosted_tool' &&
+			['file_search', 'image_generation'].includes(String(recordValue(tool.providerData)?.type)));
+		const recoveredAccount = state.recoveredHostedToolAccount;
+		const attempts = resolvedAttempts.filter(attempt =>
+			(!privateInput || attempt.provider === AI_PROVIDER.openai && attempt.model === prepared.model)
+			&& (!nativeTools || attempt.supportsResponsesApi)
+			&& (!privateHostedTool || attempt.provider === AI_PROVIDER.openai)
+			&& (!recoveredAccount || hostedToolAccount(attempt) === recoveredAccount));
+		if (recoveredAccount && attempts.length === 0) {
+			throw new QueueTerminalError('AI hosted tool continuation requires its original provider account and model.');
+		}
 		for (const attempt of attempts) assertAIServiceTier(attempt.provider, prepared.serviceTier);
 		const attemptFailures: AIProviderAttemptFailure[] = [];
 		/** Messages that joined this run mid-turn, re-inserted on every later model call. */
@@ -1305,9 +1383,24 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				return await aiExecutionContext.run(executionState, async () => {
 					providerStarted = true;
 					const compactionHistory = new AgentCompactionHistory();
+					const usageCheckpoint = state.rootAiRequest.operation === 'agents.run.queue'
+						? this.queuedUsageCheckpoint(executionState, attempt, prepared.serviceTier)
+						: undefined;
+						/** Commits scoped image receipts before a sibling tool can interrupt this turn. */
+						const checkpointImages = async (output: AgentInputItem[]): Promise<void> => {
+							for (const item of output) {
+								if (item.type === 'hosted_tool_call' && item.name === 'image_generation_call' && item.status === 'completed') {
+									await lifecycle.checkpointOutput(item);
+								}
+							}
+						};
 					const runner = new Runner({
 						model: attempt.model,
-						modelProvider: compactionHistory.provider(app().ai.createAgentProvider(attempt, rateLimitLease, prepared.serviceTier)),
+							modelProvider: compactionHistory.provider(
+								app().ai.createAgentProvider(attempt, rateLimitLease, prepared.serviceTier),
+								usageCheckpoint,
+								this.views().some(view => view.storeHostedImage) ? checkpointImages : undefined,
+							),
 						modelSettings: {
 							...modelSettingsForProvider(invocation.modelSettings, attempt.provider, prepared.serviceTier),
 							retry: {
@@ -1327,9 +1420,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						groupId: String(state.conversation.id),
 						traceMetadata: this.traceMetadata(state.conversation),
 					});
-					const sdkAgent = this.sdkAgent(invocation, attempt.model);
 					const sdkContext = this.sdkContext(executionState, emit);
-					toolEvents = new AgentToolEvents(runner, { calling: item => this.toolCalledEvent(executionState, item),
+					const lifecycle = new AgentToolEvents(runner, { calling: item => this.toolCalledEvent(executionState, item),
 						rawItem: event => {
 							const outer = event.type === 'raw_model_stream_event' ? recordValue(event.data) : null;
 							const raw = outer?.type === 'model' ? recordValue(outer.event) : outer;
@@ -1339,31 +1431,55 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 							if (raw?.type === 'response.output_item.done') return { phase: 'output', item: { rawItem: item } };
 							return null;
 						}, output: item => this.toolOutputEvent(executionState, item) }, emit);
+					toolEvents = lifecycle;
+					executionState.checkpointToolCall = rawItem => lifecycle.admitCall(rawItem);
+					const sdkAgent = this.sdkAgent(invocation, attempt.model, (name, callId) =>
+						lifecycle.admitCall({ type: 'computer_call', name, callId }));
 					const stream = await runner.run(sdkAgent, providerInput, {
 						stream: true,
 						signal: AbortSignal.any([toolEvents.signal, ...this.#recorder ? [this.#recorder.signal] : []]),
 						context: sdkContext,
 						maxTurns: this.maxTurns,
 						reasoningItemIdPolicy: 'preserve',
-						...this.#recorder ? { callModelInputFilter: ({ modelData }) => this.steeredModelInput(executionState, modelData, steered) } : {},
+						...this.#recorder ? { callModelInputFilter: async ({ modelData }) => {
+							await lifecycle.checkpoint();
+							return this.steeredModelInput(executionState, modelData, steered);
+						} } : {},
 					});
 
 					activeUsage = stream.runContext.usage;
 					let assistantText = '';
+					let chatInputTokens: number | null = null;
+					let responseContextPending = false;
 
 					for await (const event of stream) {
 						sawStreamEvent = true;
 						if (event.type === 'raw_model_stream_event') {
 							const outer = recordValue(event.data);
 							const raw = outer?.type === 'model' ? recordValue(outer.event) : outer;
-							if (raw?.type === 'response.output_item.added' && recordValue(raw.item)?.type === 'compaction') {
+							if (attempt.supportsResponsesApi && raw?.type === 'response.output_item.added' && recordValue(raw.item)?.type === 'compaction') {
 								await this.#recorder?.contextUsage({ model: attempt.model, windowTokens: this.contextWindowTokens(attempt.model), inputTokens: null, status: 'compacting' });
+							} else if (responseContextPending && raw?.type === 'response.completed') {
+								// The SDK can emit this raw frame twice after one normalized completion.
+								responseContextPending = false;
+								const response = recordValue(raw.response);
+								if (response?.status === 'completed') {
+									const compacted = Array.isArray(response.output) && response.output.some(item => recordValue(item)?.type === 'compaction');
+									const reported = contextTokenCount(recordValue(response.usage)?.input_tokens);
+									await this.#recorder?.contextUsage({ model: attempt.model, windowTokens: this.contextWindowTokens(attempt.model), inputTokens: compacted ? null : reported, status: compacted ? 'compacted' : 'measured' }, compacted);
+								}
+							} else if (!attempt.supportsResponsesApi && outer?.type === 'model') {
+								chatInputTokens = contextTokenCount(recordValue(raw?.usage)?.prompt_tokens) ?? chatInputTokens;
 							}
 						}
 						if (event.type === 'raw_model_stream_event' && event.data.type === 'response_done') {
 							completedModelTurn = true;
-							const compacted = event.data.response.output.some(item => item.type === 'compaction');
-							await this.#recorder?.contextUsage({ model: attempt.model, windowTokens: this.contextWindowTokens(attempt.model), inputTokens: compacted ? null : event.data.response.usage.inputTokens, status: compacted ? 'compacted' : 'measured' }, compacted);
+							if (attempt.supportsResponsesApi) {
+								responseContextPending = true;
+							} else {
+								await this.#recorder?.contextUsage({ model: attempt.model, windowTokens: this.contextWindowTokens(attempt.model), inputTokens: chatInputTokens, status: 'measured' });
+								chatInputTokens = null;
+							}
 							const providerData = recordValue(event.data.response.providerData);
 							responsePricing.push({
 								...(typeof providerData?.model === 'string' ? { model: providerData.model } : {}),
@@ -1406,6 +1522,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						activeUsage,
 						stream.lastResponseId ?? null,
 						responsePricing,
+						app().ai.providerTransport.reportedCost(attempt),
 					);
 					attemptSettled = true;
 
@@ -1425,6 +1542,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 							lastResponseId: stream.lastResponseId ?? null,
 						},
 					});
+					const contextInput = compactionHistory.continuation(stream.history)
+						.filter(item => item.type !== 'computer_call' && item.type !== 'computer_call_result');
+					const savedInput = this.views().some(view => view.storeHostedImage)
+						? contextInput.filter(item => item.type !== 'hosted_tool_call' || item.name !== 'image_generation_call')
+						: contextInput;
 					const billing = await this.completeTrackedRun(state, {
 						finalOutput,
 						citations,
@@ -1432,7 +1554,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						successfulAttemptAiRequestId: executionState.aiRequest.id ? String(executionState.aiRequest.id) : null,
 						structuredOutput,
 						outputMetadata,
-					}, { model: attempt.model, input: compactionHistory.continuation(stream.history) });
+						}, { model: attempt.model, account: compactionAccount(attempt), input: retainedModelInput(savedInput) });
 
 					await emit({
 						type: 'message.completed',
@@ -1463,9 +1585,11 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 					await this.failTrackedAttempt(
 						attemptState,
 						activeUsage,
-						providerStarted,
+						providerStarted && (sawStreamEvent || completedModelTurn || !(error instanceof AIProviderBudgetDeniedError
+							|| error instanceof BillingCreditsExhaustedError || error instanceof AIAllowanceExceededError)),
 						error,
 						responsePricing,
+						app().ai.providerTransport.reportedCost(attempt),
 					);
 				}
 
@@ -1549,9 +1673,76 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			metadata: { ...rootState.metadata },
 			hostedToolUsage: {},
 			hostedToolCallIds: new Set(),
+			hostedToolAccount: hostedToolAccount(attempt),
 			citations: [],
 			toolArgumentsByCallId: {},
 		};
+	}
+
+	/**
+	 * Saves observed model spend before the queue runner can start application tools.
+	 *
+	 * The pending attempt keeps the priced subtotal if a worker dies. Normal
+	 * completion writes the final SDK usage and cost to the same audit row.
+	 */
+	private queuedUsageCheckpoint(
+		state: agent.AgentPersistenceState, attempt: AIProviderAttempt, requestedTier: AIServiceTier,
+	): ProviderUsageCheckpoint {
+		const observed = new Usage();
+		const pricing: Array<{ model?: string; serviceTier: string | null }> = [];
+		const hosted = { hostedToolUsage: {} as Record<string, number>, hostedToolCallIds: new Set<string>() };
+		let started = 0;
+		/** Persists a pending model request without losing the subtotal of calls already observed. */
+		const beforeRequest = async (): Promise<void> => {
+			started++;
+			const previous = recordValue(state.aiRequest.response);
+			if (!previous) return;
+			state.aiRequest.assign({
+				costUSD: null,
+				response: {
+					...previous,
+					usage: { ...recordValue(previous.usage), requests: Math.max(started, observed.requests + 1) },
+					cost: { ...recordValue(previous.cost), requestCostUSD: null },
+				},
+			});
+			await state.aiRequest.setDb(app().ai.models.request.getDb()).save();
+		};
+		/** Records the confirmed usage dimensions and keeps the total nullable while any model call remains unmeasured. */
+		const received = async (response: ModelResponse): Promise<void> => {
+			observed.add(response.usage);
+			const providerData = recordValue(response.providerData);
+			pricing.push({
+				...(typeof providerData?.model === 'string' ? { model: providerData.model } : {}),
+				serviceTier: effectiveAIServiceTier(providerData?.service_tier, requestedTier),
+			});
+			for (const item of response.output) {
+				const raw = recordValue(item);
+				const native = recordValue(raw?.providerData);
+				const terminal = hostedToolCompleted(native) ? native : raw;
+				const name = hostedToolNameFromRawItem(terminal);
+				if (name && hostedToolCompleted(terminal)) recordHostedToolUsage(hosted, name, toolCallId(terminal, name), terminal);
+			}
+			const usage = agentRunUsage(observed);
+			const entries = agentRequestCostUsageEntries(observed, pricing, requestedTier);
+			const cost = agentAttemptCost(attempt.provider, state.model, usage, entries, hosted.hostedToolUsage,
+				requestedTier, app().ai.providerTransport.reportedCost(attempt));
+			const costUSD = observed.requests === started ? cost.costUSD : null;
+			state.aiRequest.assign({
+				response: agentAttemptResponse({ ...usage, requests: Math.max(usage.requests, started) }, entries, { ...cost, costUSD }, hosted.hostedToolUsage, {
+					lastResponseId: response.responseId ?? null,
+				}),
+				inputTokens: usage.inputTokens,
+				outputTokens: usage.outputTokens,
+				totalTokens: usage.totalTokens,
+				reasoningTokens: usage.reasoningTokens,
+				cachedTokens: usage.cachedTokens,
+				cacheWriteTokens: usage.cacheWriteTokens,
+				costUSD,
+				knownCostUSD: cost.knownCostUSD,
+			});
+			await state.aiRequest.setDb(app().ai.models.request.getDb()).save();
+		};
+		return { beforeRequest, received };
 	}
 
 	/**
@@ -1560,12 +1751,15 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @param state - Attempt-scoped persistence state.
 	 * @param sdkUsage - Complete Agents SDK usage for this attempt.
 	 * @param lastResponseId - Last provider response id in the attempt.
+	 * @param responsePricing - Per-response model and tier from the SDK.
+	 * @param reportedCost - Authoritative cost from the observed provider transport.
 	 */
 	private async completeTrackedAttempt(
 		state: agent.AgentPersistenceState,
 		sdkUsage: Usage,
 		lastResponseId: string | null,
 		responsePricing: Array<{ model?: string; serviceTier: string | null }>,
+		reportedCost: ProviderReportedCostSummary | null,
 	): Promise<void> {
 		const usage = agentRunUsage(sdkUsage);
 		const requestUsageEntries = agentRequestCostUsageEntries(sdkUsage, responsePricing, recordValue(state.aiRequest.request)?.serviceTier);
@@ -1576,6 +1770,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			requestUsageEntries,
 			state.hostedToolUsage,
 			recordValue(state.aiRequest.request)?.serviceTier,
+			reportedCost,
 		);
 
 		state.aiRequest.assign({
@@ -1607,6 +1802,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 * @param sdkUsage - Partial SDK usage accumulated before failure.
 	 * @param providerStarted - Whether execution crossed the provider boundary.
 	 * @param error - Error that ended the attempt.
+	 * @param responsePricing - Per-response model and tier received before failure.
+	 * @param reportedCost - Authoritative cost received before failure.
 	 */
 	private async failTrackedAttempt(
 		state: agent.AgentPersistenceState,
@@ -1614,12 +1811,13 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		providerStarted: boolean,
 		error: unknown,
 		responsePricing: Array<{ model?: string; serviceTier: string | null }>,
+		reportedCost: ProviderReportedCostSummary | null,
 	): Promise<void> {
 		const usage = sdkUsage ? agentRunUsage(sdkUsage) : emptyAgentRunUsage();
 		const requestUsageEntries = sdkUsage ? agentRequestCostUsageEntries(sdkUsage, responsePricing, recordValue(state.aiRequest.request)?.serviceTier) : [];
-		const hasBillableUsage = sdkUsage
+		const hasBillableUsage = (reportedCost?.reportedRequestCount ?? 0) > 0 || (sdkUsage
 			? hasBillableAgentAttemptUsage(sdkUsage, state.hostedToolUsage)
-			: Object.values(state.hostedToolUsage).some(count => Number.isFinite(count) && count > 0);
+			: Object.values(state.hostedToolUsage).some(count => Number.isFinite(count) && count > 0));
 		const cost = hasBillableUsage
 			? agentAttemptCost(
 				state.aiRequest.provider,
@@ -1628,6 +1826,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				requestUsageEntries,
 				state.hostedToolUsage,
 				recordValue(state.aiRequest.request)?.serviceTier,
+				reportedCost,
 			)
 			: emptyAgentAttemptCost(providerStarted);
 		const message = error instanceof Error ? error.message : `Unable to run ${this.agentName}.`;
@@ -1647,7 +1846,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			cacheWriteTokens: usage.cacheWriteTokens,
 			costUSD: cost.costUSD,
 			knownCostUSD: cost.knownCostUSD,
-			errorCode: openAIProviderError(error).code,
+			errorCode: inactivityFailureCode(error) ?? openAIProviderError(error).code,
 			errorMessage: message,
 			metadata: {
 				...(state.aiRequest.metadata ?? {}),
@@ -1768,14 +1967,15 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			previousMessages: agent.AgentModelInput;
 		},
 	): Promise<void> {
+		const visibleInput = retainedModelInput(input.input.filter(item => item.type !== 'compaction' && item.type !== 'reasoning'));
 		state.aiRequest.assign({
 			request: {
 				...(recordValue(state.aiRequest.request) ?? {}),
 				message: input.message,
-				previousMessages: input.previousMessages,
+				previousMessages: retainedModelInput(input.previousMessages.filter(item => item.type !== 'compaction' && item.type !== 'reasoning')),
 				instructions: input.instructions,
-				input: input.input,
-				prompt: promptMessagesForRequest(input.instructions, input.input),
+				input: visibleInput,
+				prompt: promptMessagesForRequest(input.instructions, visibleInput),
 			},
 		});
 
@@ -2009,7 +2209,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const rawItem = rawItemFromRunItem(item);
 		const toolName = hostedToolNameFromRawItem(rawItem) ?? stringValue(rawItem?.name) ?? localToolNameFromRawItem(rawItem) ?? 'unknown_tool';
 		const callId = toolCallId(rawItem, toolName);
-		const argumentsValue = toolArguments(rawItem);
+		const nativeComputer = rawItem?.type === 'computer_call';
+		const argumentsValue = nativeComputer ? {} : toolArguments(rawItem);
 		const toolDefinition = this.toolDefinition(state, toolName);
 
 		rememberToolArguments(state, callId, argumentsValue);
@@ -2031,6 +2232,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			metadata: {
 				eventType: 'tool_calling',
 				traceId: state.traceId,
+				...(nativeComputer ? { nativeComputer: true } : {}),
 			},
 		});
 
@@ -2056,12 +2258,33 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const hostedToolName = hostedToolNameFromRawItem(rawItem);
 		const toolName = hostedToolName ?? stringValue(rawItem?.name) ?? outputToolName(rawItem) ?? localToolNameFromRawItem(rawItem) ?? 'unknown_tool';
 		const callId = toolCallId(rawItem, toolName);
-		const argumentsValue = toolOutputArguments(state, callId, toolArguments(rawItem));
-		const parsedOutput = parseToolOutput(output);
-		const errorMessage = hostedToolErrorMessage(rawItem) ?? toolResultErrorMessage(parsedOutput);
-		const toolState = errorMessage ? AI_MESSAGE_TOOL_STATE.error : AI_MESSAGE_TOOL_STATE.success;
-
+		const nativeComputer = rawItem?.type === 'computer_call' || rawItem?.type === 'computer_call_result';
 		recordHostedToolUsage(state, hostedToolName, callId, rawItem);
+		if (hostedToolName) {
+			const receipts = state.hostedToolReceiptIds ??= new Set();
+			if (receipts.has(callId)) return null;
+			receipts.add(callId);
+		}
+		const fileSearch = toolName === 'file_search_call' ? fileSearchReceipt(rawItem, callId) : null;
+		const argumentsValue = nativeComputer ? {} : fileSearch ? { queries: fileSearch.queries }
+			: toolOutputArguments(state, callId, toolArguments(rawItem));
+		const imageStore = toolName === 'image_generation_call' ? this.views().find(view => view.storeHostedImage)?.storeHostedImage : undefined;
+		const parsedOutput = nativeComputer
+			? computerScreenshotReceipt(rawItem, output)
+			: imageStore
+			? rawItem?.status === 'completed' ? await this.retainHostedImage(state, rawItem, output, callId, imageStore) : { status: 'error' }
+			: fileSearch
+			? { status: fileSearch.status === 'completed' ? 'success' : 'error', queries: fileSearch.queries, results: fileSearch.results ?? null }
+			: parseToolOutput(output);
+		const editError = rawItem?.type === 'apply_patch_call_output' && rawItem.status === 'failed'
+			? stringValue(parsedOutput) ?? 'The file edit failed.'
+			: null;
+		const errorMessage = hostedToolErrorMessage(rawItem) ?? editError ?? toolResultErrorMessage(parsedOutput);
+		const toolState = errorMessage ? AI_MESSAGE_TOOL_STATE.error : AI_MESSAGE_TOOL_STATE.success;
+		const searchStatus = hostedToolName === 'web_search_call'
+			? hostedSearchStatus(rawItem?.status ?? recordValue(rawItem?.providerData)?.status, argumentsValue, callId)
+			: null;
+		const imageStatus = imageStore ? hostedImageStatus(rawItem?.status ?? recordValue(rawItem?.providerData)?.status) : null;
 
 		await this.saveMessage(state, {
 			role: AI_MESSAGE_ROLE.tool,
@@ -2070,6 +2293,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 				state: toolState,
 				arguments: argumentsValue,
 				result: parsedOutput,
+				...(rawItem?.type === 'shell_call_output' && typeof rawItem.maxOutputLength === 'number'
+					? { maxOutputLength: rawItem.maxOutputLength } : {}),
 			},
 			toolCallId: callId,
 			toolName,
@@ -2077,6 +2302,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			metadata: {
 				eventType: errorMessage ? 'tool_error' : 'tool_success',
 				traceId: state.traceId,
+				...(nativeComputer ? { nativeComputer: true } : {}),
+				...(searchStatus && state.hostedToolAccount ? { hostedSearchStatus: searchStatus, hostedToolAccount: state.hostedToolAccount } : {}),
+				...(fileSearch && state.hostedToolAccount ? { hostedFileSearch: fileSearch, hostedToolAccount: state.hostedToolAccount } : {}),
+				...(imageStatus && state.hostedToolAccount ? { hostedImageStatus: imageStatus, hostedToolAccount: state.hostedToolAccount } : {}),
 			},
 		});
 
@@ -2100,6 +2329,39 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			arguments: argumentsValue,
 			result: parsedOutput,
 		};
+	}
+
+	/** Stores completed hosted output before publishing its small private reference. */
+	private async retainHostedImage(state: agent.AgentPersistenceState, item: Record<string, unknown>, output: unknown, id: string,
+		store: NonNullable<AgentViewKind['storeHostedImage']>) {
+		const provider = recordValue(item.providerData) ?? item;
+		const image = decodeHostedAgentImage(id, typeof output === 'string' ? output : provider.result,
+			provider.output_format ?? provider.outputFormat, provider.revised_prompt ?? provider.revisedPrompt);
+		if (!image || !state.conversation.id || !state.rootAiRequest.id) {
+			throw new QueueTerminalError('The provider returned an invalid hosted image.');
+		}
+		try {
+			const stored = await store(image, { conversationId: String(state.conversation.id), runId: String(state.rootAiRequest.id) });
+			if (Buffer.byteLength(JSON.stringify(stored) ?? '') > 128 * 1024) throw new Error('Hosted image receipt is too large.');
+			return { status: 'success', outputFormat: image.outputFormat, byteCount: image.bytes.length, stored };
+		} catch {
+			throw new QueueTerminalError('The provider image could not be retained.');
+		}
+	}
+
+	/** Reconstitutes provider input from the validated file receipt after the original account is confirmed. */
+	private async loadHostedImage(state: agent.AgentPersistenceState, image: HostedImageReceipt): Promise<string> {
+		const view = this.views().find(candidate => candidate.storeHostedImage);
+		if (!view?.loadHostedImage || !state.conversation.id || !state.rootAiRequest.id) {
+			throw new QueueTerminalError('The saved hosted image could not be reopened.');
+		}
+		try {
+			const bytes = await view.loadHostedImage(image, { conversationId: String(state.conversation.id), runId: String(state.rootAiRequest.id) });
+			if (!matchesHostedImage(image, bytes)) throw new Error('The saved hosted image does not match its receipt.');
+			return bytes.toString('base64');
+		} catch {
+			throw new QueueTerminalError('The saved hosted image could not be reopened.');
+		}
 	}
 
 	/**
@@ -2168,7 +2430,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			structuredOutput?: unknown;
 			outputMetadata?: Record<string, unknown> | null;
 		},
-		history: { model: string; input: agent.AgentModelInput },
+		history: { model: string; account: string | null; input: agent.AgentModelInput },
 	): Promise<{ usage: agent.AgentRunUsage; creditCost: number | null; costUSD: number | null }> {
 		const response = {
 			finalOutput: input.finalOutput,
@@ -2308,6 +2570,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 		const response = recordValue(state.rootAiRequest.response) ?? {};
 		const lastResponseId = stringValue(response.lastResponseId);
 
+		if (state.rootAiRequest.operation === 'agents.run.queue') {
+			await this.beforeQueuedCompletion(state.rootAiRequest, state.conversation);
+		}
+
 		state.rootAiRequest.assign({
 			status: AI_REQUEST_STATUS.completed,
 			completedAt: new Date(),
@@ -2423,7 +2689,10 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 			.all();
 		const savedState = app().ai.conversations.enabled ? (await app().ai.models.conversation.findOrFail(conversation.id)).streamState : null;
 		const pending = savedState?.pending ?? [];
-		const checkpoint = savedState?.contextCheckpoint?.model === this.resolvedModel() ? savedState.contextCheckpoint : null;
+		const model = this.resolvedModel();
+		const saved = savedState?.contextCheckpoint;
+		const checkpoint = saved?.model === model && saved.account && app().ai.resolveProviders(this.provider(), model)
+			.some(attempt => attempt.model === model && compactionAccount(attempt) === saved.account) ? saved : null;
 		const replayMessages = messages
 			.reverse()
 			.filter(message => (!excludeAiRequestId || entityRefId(message.aiRequest) !== excludeAiRequestId) && !pending.includes(entityRefId(message.aiRequest) ?? ''))
@@ -2778,6 +3047,7 @@ function rawHostedToolStreamEvent(
 	}
 
 	if (eventType === 'response.output_item.done' && outputItemToolName) {
+		if (outputItemToolName === 'image_generation_call') return null;
 		const callId = rawHostedToolItemCallId(outputItem, outputItemToolName);
 		const status = stringValue(outputItem?.status);
 
@@ -3034,6 +3304,7 @@ function hostedToolCompleted(rawItem: Record<string, unknown> | null): boolean {
 function hostedToolNameFromRawEvent(eventType: string | null): string | null {
 	if (!eventType) return null;
 	if (eventType.startsWith('response.web_search_call.')) return 'web_search_call';
+	if (eventType.startsWith('response.file_search_call.')) return 'file_search_call';
 	if (eventType.startsWith('response.image_generation_call.')) return 'image_generation_call';
 
 	return null;
@@ -3049,6 +3320,7 @@ function hostedToolNameFromRawItem(item: Record<string, unknown> | null): string
 	const type = stringValue(item?.type);
 
 	if (type === 'web_search_call') return 'web_search_call';
+	if (type === 'file_search_call') return 'file_search_call';
 	if (type === 'image_generation_call') return 'image_generation_call';
 	if (type === 'hosted_tool_call') return stringValue(item?.name);
 
@@ -3056,7 +3328,7 @@ function hostedToolNameFromRawItem(item: Record<string, unknown> | null): string
 }
 
 /**
- * Maps the Responses API's locally executed shell and patch items to the tool names the SDK exposes.
+ * Maps locally executed Responses items to the tool names the SDK exposes.
  *
  * @param item - Raw call or output item.
  * @returns Local tool name or null.
@@ -3066,8 +3338,17 @@ function localToolNameFromRawItem(item: Record<string, unknown> | null): string 
 
 	if (type === 'shell_call' || type === 'shell_call_output') return 'shell';
 	if (type === 'apply_patch_call' || type === 'apply_patch_call_output') return 'apply_patch';
+	if (type === 'computer_call' || type === 'computer_call_result') return 'computer';
 
 	return null;
+}
+
+/** Keeps the browser screenshot in the live SDK turn and exposes only its result status in the transcript. */
+function computerScreenshotReceipt(item: Record<string, unknown>, output: unknown): { screenshot: true } | { status: 'error'; message: string } {
+	const image = typeof output === 'string' ? output : recordValue(item.output)?.data;
+	return typeof image === 'string' && (image.startsWith('data:image/png;base64,iVBORw0KGgo') || image.startsWith('iVBORw0KGgo'))
+		? { screenshot: true }
+		: { status: 'error', message: 'The browser did not supply a screenshot.' };
 }
 
 /**
@@ -3084,7 +3365,7 @@ function localToolNameFromRawItem(item: Record<string, unknown> | null): string 
  * @param rawItem - Completed raw provider tool item.
  */
 function recordHostedToolUsage(
-	state: agent.AgentPersistenceState,
+	state: Pick<agent.AgentPersistenceState, 'hostedToolUsage' | 'hostedToolCallIds'>,
 	toolName: string | null,
 	callId: string,
 	rawItem: Record<string, unknown> | null,
@@ -3157,7 +3438,7 @@ function rawHostedToolArguments(record: Record<string, unknown>): unknown {
 function rawHostedToolResult(record: Record<string, unknown>): unknown {
 	const item = recordValue(record.item);
 
-	return item ?? compactHostedToolRecord(record);
+	return item?.type === 'image_generation_call' ? compactHostedToolRecord(item) : item ?? compactHostedToolRecord(record);
 }
 
 /**
@@ -3245,15 +3526,72 @@ function userInputMessage(content: string | AgentUserContent[]): Extract<agent.A
  * @param seenToolCallIds - Tool calls already converted.
  * @param unresolvedCallIds - Calls that have no persisted terminal result.
  * @param limit - Most recent input items to keep.
+ * @param hosted - Current delivery's native receipts bound to its original model connection.
  * @returns Provider-compatible input items.
  */
-function withSavedFiles(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number): AgentInputItem[] {
+function withSavedFiles(messages: AiMessage[], seenToolCallIds: Set<string>, unresolvedCallIds: Set<string>, limit?: number, hosted?: Map<string, { messageId: string; item: AgentInputItem }>): AgentInputItem[] {
 	const items = messages.flatMap(message => {
+		const receipt = message.toolCallId ? hosted?.get(message.toolCallId) : undefined;
+		if (receipt) return receipt.messageId === String(message.id) ? [receipt.item] : [];
 		const converted = agentInputItemsFromAiMessage(message, seenToolCallIds, unresolvedCallIds);
 		const attached = message.role === AI_MESSAGE_ROLE.user ? savedAgentFiles(message.metadata) : undefined;
 		return attached ? converted.map(item => userInputMessage(agentUserContent(String((item as { content?: unknown }).content ?? ''), attached))) : converted;
 	});
 	return limit === undefined ? items : withoutOrphanedToolResults(items.slice(-limit));
+}
+
+/** Validates the bounded terminal action shape required by the Responses input format. */
+function hostedSearchStatus(status: unknown, value: unknown, id: string): 'completed' | 'failed' | 'incomplete' | null {
+	if (status !== 'completed' && status !== 'failed' && status !== 'incomplete') return null;
+	const action = recordValue(value);
+	if (!action || !['search', 'open_page', 'find_in_page'].includes(String(action.type)) ||
+		!id || id === 'web_search_call' || id.length > 200 || Buffer.byteLength(JSON.stringify(action)) > 64 * 1024 ||
+		(Array.isArray(action.sources) && action.sources.length > 100)) return null;
+	return status;
+}
+
+/** Validates the provider record before storing or resubmitting an opaque file search receipt. */
+function fileSearchReceipt(raw: Record<string, unknown> | null, id: string) {
+	const provider = recordValue(raw?.providerData) ?? raw;
+	const status = raw?.status;
+	const queries = provider?.queries;
+	const results = provider?.results;
+	if (!id || id === 'file_search_call' || id.length > 200 ||
+		(status !== 'completed' && status !== 'failed' && status !== 'incomplete') ||
+		!Array.isArray(queries) || queries.some(query => typeof query !== 'string') ||
+		(results != null && (!Array.isArray(results) || results.length > 50))) return null;
+	const receipt = { status, queries: queries as string[], ...(Array.isArray(results) ? { results } : {}) } as const;
+	return Buffer.byteLength(JSON.stringify(receipt)) <= 64 * 1024 ? receipt : null;
+}
+
+/** Recognizes terminal image outcomes that may be replayed as Responses items. */
+function hostedImageStatus(value: unknown): 'completed' | 'failed' | 'incomplete' | null {
+	return value === 'completed' || value === 'failed' || value === 'incomplete' ? value : null;
+}
+
+/** Rebuilds a privately bound Responses item from a terminal persisted tool row. */
+function savedHostedReceipt(message: AiMessage): { id: string; account: string; item: AgentInputItem } | null {
+	if (message.role !== AI_MESSAGE_ROLE.tool || !message.toolCallId) return null;
+	const metadata = recordValue(message.metadata);
+	const account = stringValue(metadata?.hostedToolAccount);
+	const id = message.toolCallId;
+	if (!account || !/^[a-f0-9]{64}$/u.test(account)) return null;
+	if (message.toolName === 'file_search_call') {
+		const receipt = fileSearchReceipt(recordValue(metadata?.hostedFileSearch), id);
+		return receipt && { id, account, item: { type: 'hosted_tool_call', name: message.toolName, id, status: receipt.status,
+			providerData: { type: 'file_search_call', queries: receipt.queries, results: receipt.results } } };
+	}
+	if (message.toolName === 'image_generation_call') {
+		const status = hostedImageStatus(metadata?.hostedImageStatus);
+		return status && { id, account, item: { type: 'hosted_tool_call', name: message.toolName, id, status,
+			providerData: { type: message.toolName, result: null } } };
+	}
+	if (message.toolName !== 'web_search_call') return null;
+	const action = recordValue(recordValue(message.contentJson)?.arguments);
+	const status = hostedSearchStatus(metadata?.hostedSearchStatus, action, id);
+	if (!status) return null;
+	return { id, account, item: { type: 'hosted_tool_call', name: message.toolName, id, status,
+		providerData: { type: 'web_search_call', action } } };
 }
 
 /** Input item types that open a tool call. */
@@ -3457,7 +3795,8 @@ function toolResultInputItem(
 	message: AiMessage,
 ): AgentInputItem {
 	if (isLocalShellCall(name, content?.arguments)) {
-		return shellResultInputItem(callId, state === AI_MESSAGE_TOOL_STATE.error ? null : content?.result, message.content || 'shell failed.');
+		return shellResultInputItem(callId, state === AI_MESSAGE_TOOL_STATE.error ? null : content?.result, message.content || 'shell failed.',
+			typeof content?.maxOutputLength === 'number' ? content.maxOutputLength : undefined);
 	}
 	if (isLocalPatchCall(name, content?.arguments)) {
 		return patchResultInputItem(callId, state === AI_MESSAGE_TOOL_STATE.error ? 'failed' : 'completed', serializedToolValue(content && 'result' in content ? content.result : message.content ?? ''));
@@ -3503,12 +3842,13 @@ function isLocalPatchCall(name: string, argumentsValue: unknown): boolean {
  * @param callId - Provider call id.
  * @param result - Saved command outputs.
  * @param failure - Text used when the call failed or has no saved output.
+ * @param maxOutputLength - Saved limit sent with the native command output.
  * @returns Shell output item.
  */
-function shellResultInputItem(callId: string, result: unknown, failure: string): AgentInputItem {
+function shellResultInputItem(callId: string, result: unknown, failure: string, maxOutputLength?: number): AgentInputItem {
 	const output = Array.isArray(result) ? result as ShellCallResultItem['output'] : [{ stdout: '', stderr: failure, outcome: { type: 'exit' as const, exitCode: null } }];
 
-	return { type: 'shell_call_output', callId, output };
+	return { type: 'shell_call_output', callId, output, ...(maxOutputLength === undefined ? {} : { maxOutputLength }) };
 }
 
 /**
@@ -3578,6 +3918,9 @@ function serializedToolOutput(
 ): string {
 	const result = content && 'result' in content ? content.result : message.content ?? '';
 
+	if (name === 'view_image' && toolResultErrorMessage(result)) {
+		return serializedToolValue(result);
+	}
 	if (state === AI_MESSAGE_TOOL_STATE.error) {
 		return serializedToolValue({
 			status: 'error',
@@ -3617,6 +3960,18 @@ function promptMessagesForRequest(instructions: string, input: AgentInputItem[])
 		systemInputMessage(instructions),
 		...input,
 	];
+}
+
+/** Keeps readable prompt parts and excludes inline raster bytes from stored requests and continuations. */
+function retainedModelInput(input: AgentInputItem[]): AgentInputItem[] {
+	return input.map(item => {
+		if (!('role' in item) || item.role !== 'user' || !Array.isArray(item.content)) return item;
+		const content = item.content.map(part =>
+			part.type === 'input_image' && typeof part.image === 'string' && part.image.startsWith('data:')
+				? { type: 'input_text' as const, text: '(Private image from an earlier request.)' }
+				: part);
+		return { ...item, content };
+	});
 }
 
 /**
@@ -3833,6 +4188,7 @@ function defaultAgentFinalOutputText(finalOutput: unknown, streamedText: string)
  * @returns Normalized usage summary.
  */
 function agentRunUsage(usage: Usage): agent.AgentRunUsage {
+	const cacheWrite12hTokens = sumTokenDetails(usage.inputTokensDetails, 'cache_write_12h_tokens');
 	return {
 		requests: usage.requests,
 		inputTokens: numberOrNull(usage.inputTokens),
@@ -3841,6 +4197,7 @@ function agentRunUsage(usage: Usage): agent.AgentRunUsage {
 		reasoningTokens: sumTokenDetails(usage.outputTokensDetails, 'reasoning_tokens'),
 		cachedTokens: sumTokenDetails(usage.inputTokensDetails, 'cached_tokens'),
 		cacheWriteTokens: sumTokenDetails(usage.inputTokensDetails, 'cache_write_tokens'),
+		...(cacheWrite12hTokens === null ? {} : { cacheWrite12hTokens }),
 	};
 }
 
@@ -3859,6 +4216,7 @@ function agentRequestCostUsageEntries(usage: Usage, responsePricing: Array<{ mod
 		outputTokens: numberOrNull(entry.outputTokens),
 		cachedTokens: tokenDetailValue(entry.inputTokensDetails, 'cached_tokens'),
 		cacheWriteTokens: tokenDetailValue(entry.inputTokensDetails, 'cache_write_tokens'),
+		cacheWrite12hTokens: tokenDetailValue(entry.inputTokensDetails, 'cache_write_12h_tokens'),
 		...(entry.endpoint ? { endpoint: entry.endpoint } : {}),
 	}));
 }
@@ -3876,7 +4234,9 @@ interface AgentAttemptCost {
 	/** Complete attempt cost, or null when any billable portion is unknown. */
 	costUSD: number | null;
 	/** Usage basis used for model-token pricing. */
-	pricingUsage: 'per_request' | 'single_request_aggregate' | 'known_zero' | 'unpriced_incomplete';
+	pricingUsage: 'per_request' | 'single_request_aggregate' | 'provider_reported' | 'known_zero' | 'unpriced_incomplete';
+	/** Optional source and coverage for billed provider totals. */
+	reportedCost?: ProviderReportedCostSummary;
 }
 
 /**
@@ -3892,6 +4252,7 @@ interface AgentAttemptCost {
  * @param requestUsageEntries - Per-provider-request usage entries.
  * @param hostedToolUsage - Completed hosted provider-tool calls.
  * @param requestedTier - Saved selection used for single-request Standard fallback.
+ * @param reportedCost - Provider-billed subtotal and dispatch-level coverage, when observed.
  * @returns Complete attempt cost and any unpriced dimensions.
  */
 function agentAttemptCost(
@@ -3901,7 +4262,19 @@ function agentAttemptCost(
 	requestUsageEntries: AIRequestCostUsageEntry[],
 	hostedToolUsage: Record<string, number>,
 	requestedTier: unknown,
+	reportedCost: ProviderReportedCostSummary | null,
 ): AgentAttemptCost {
+	if (reportedCost && reportedCost.reportedRequestCount > 0) {
+		return {
+			modelCostUSD: null,
+			hostedToolCostUSD: 0,
+			unpricedHostedToolUsage: reportedCost.costUSD === null ? normalizedHostedToolUsage(hostedToolUsage) : {},
+			knownCostUSD: reportedCost.knownCostUSD,
+			costUSD: reportedCost.costUSD,
+			pricingUsage: 'provider_reported',
+			reportedCost,
+		};
+	}
 	const usesPerRequestUsage = usage.requests > 0
 		&& requestUsageEntries.length === usage.requests;
 	const usesSingleRequestAggregate = usage.requests === 1
@@ -4003,6 +4376,7 @@ function agentAttemptResponse(
 			requestCostUSD: cost.costUSD,
 			hostedToolUsage,
 			pricingUsage: cost.pricingUsage,
+			...(cost.reportedCost ? { reportedCost: cost.reportedCost } : {}),
 			requestUsageEntries,
 		},
 	};
@@ -4116,11 +4490,23 @@ function numberOrNull(value: number): number | null {
  * @returns Public stream error payload.
  */
 function agentErrorPayload(error: unknown, fallback: string): agent.AgentToolErrorPayload {
+	if (isOpenAIContextLimitError(error)) {
+		const { code, message } = new AIContextLimitError();
+		return { code, message };
+	}
 	return {
-		code: error instanceof AIAllowanceExceededError ? error.publicCode : error instanceof BillingCreditsExhaustedError ? 'credits_exhausted' : undefined,
+		code: inactivityFailureCode(error) ?? (error instanceof AgentConversationReadError && error.statusCode === 409 ? 'conversation_busy' : error instanceof AIAllowanceExceededError ? error.publicCode : error instanceof BillingCreditsExhaustedError ? 'credits_exhausted' : undefined),
 		message: error instanceof Error && error.message ? error.message : fallback,
 		details: error instanceof AgentAuthorizationError ? undefined : errorDetails(error),
 	};
+}
+
+/** Preserves the transport's inactivity code through the agent's retry and terminal wrappers. */
+function inactivityFailureCode(error: unknown): string | null {
+	const code = AIProviderTimeoutError.code;
+	if (error instanceof AIProviderTimeoutError) return code;
+	if ((error instanceof AIProviderRetryError || error instanceof AIProviderStoppedError) && error.providerCode === code) return code;
+	return null;
 }
 
 /**
@@ -4149,6 +4535,11 @@ function errorDetails(error: unknown): unknown {
  */
 function recordValue(value: unknown): Record<string, unknown> | null {
 	return value !== null && typeof value === 'object' ? value as Record<string, unknown> : null;
+}
+
+/** Reads an exact input token count from the wire, where omitted usage remains distinct from zero. */
+function contextTokenCount(value: unknown): number | null {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 /**

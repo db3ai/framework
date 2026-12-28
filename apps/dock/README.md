@@ -2,11 +2,9 @@
 
 [db3.ai](https://db3.ai/) · [Dock documentation and screenshots](https://db3.ai/framework/docs/dock) · [Projects and terminals](https://db3.ai/framework/docs/dock-processes) · [Servers and routes](https://db3.ai/framework/docs/dock-servers)
 
-A local process manager for db3 apps. Add a project folder and Dock runs its
-`npm run` scripts (api, dev/web, queue workers, scheduler, anything else in
-`package.json`) in their own folders. Each process gets live output, status,
-port, live CPU and memory sparklines, and controls for start, stop and restart. You no longer
-need a terminal tab per process.
+A local process manager for db3 apps. Add a project folder to run its npm
+scripts or executable commands. Each process gets live output, status, ports,
+CPU and memory sparklines, and controls for start, stop and restart.
 
 - **List view:** one card per project, with the selected process's output docked below.
 - **Real terminals:** every pane is an xterm.js terminal, as in VS Code and Cursor. Click in and
@@ -42,18 +40,23 @@ Nothing starts until you press start (or set `DOCK_AUTOSTART=1`).
 
 ### App profile
 
-`db3.app.json` in a project's root describes how the app is built and run,
-wherever it runs: its processes, build script, database and environment
-variable names (never values). Dock uses it to set up processes; deployment
-tooling will read the same file. New apps from `create-db3` include one; see
-`apps/starter/db3.app.json`.
+`db3.app.json` declares the build, process roles, database migrations and
+required environment variable names. TypeScript projects use `script` for the
+deployed role and `dev` when set for Dock. Dock reports missing scripts and
+invalid profile fields during import. `port` and `health` describe readiness.
 
-Each process runs an npm script: `script` once deployed, `dev` (if set) in Dock.
-`kind` (`api`, `web`, `queue`, `scheduler` or `script`) defaults from the name.
-`port` and `health` say where a process listens and which path answers once it
-is ready. Database connection variables come from the host, so they are not
-listed. Dock refuses an invalid profile, or one naming a script `package.json`
-lacks, and says which field is wrong. The format lives in `shared/appProfile.ts`.
+Native projects map each role to an executable and arguments in
+`local.processes`. Commands run from the project folder without a shell. Dock
+loads `.env` for each native process start, with project values overriding the
+host environment. The top-level process commands and migration command describe
+the release image. Build and migrate the project before starting its roles.
+Dock has the authority of your local account. Open projects you trust to run.
+
+`local.agents` optionally declares `list`, `run` and `history` commands for the
+Agents console. Every command receives the project's `.env`. The agent service
+can open the saved conversations and latest provider request on demand while
+the web and worker processes are stopped.
+[Dock project profile](../../contracts/README.md#dock-project-profile)
 
 ### Create a new app
 

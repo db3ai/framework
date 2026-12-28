@@ -1,0 +1,10 @@
+{
+	"version": 1,
+	"model": "workspace-memo-fixture",
+	"initialPrompt": "Read this workspace memo and replace it with the reviewed version.",
+	"initialAnswer": "I updated the workspace memo.",
+	"disabledPrompt": "Replace this workspace memo again.",
+	"disabledAnswer": "The workspace memo feature is unavailable.",
+	"tooLongText": "Enter a memo up to 4096 bytes.",
+	"unavailableText": "App is unavailable."
+}

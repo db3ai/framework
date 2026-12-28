@@ -1,0 +1,41 @@
+{
+	"version": 1,
+	"valid": [
+		{
+			"folder": "release-check",
+			"markdown": "---\r\nname: release-check\r\ndescription: >-\r\n  Review the release\r\n  evidence.\r\nmetadata:\r\n  team: notes\r\n---\r\n\r\n# Release check\r\nUse references/checklist.md.\r\n",
+			"expected": { "name": "release-check", "description": "Review the release evidence.", "body": "# Release check\nUse references/checklist.md." }
+		},
+		{
+			"folder": "quoted-guide",
+			"markdown": "---\nname: \"quoted-guide\"\ndescription: 'The author''s checklist.'\n---\nGuide.\n",
+			"expected": { "name": "quoted-guide", "description": "The author's checklist.", "body": "Guide." }
+		}
+	],
+	"invalid": [
+		{ "folder": "release-check", "markdown": "Instructions without frontmatter." },
+		{ "folder": "release-check", "markdown": "---\nname: another\ndescription: Review.\n---\n" },
+		{ "folder": "release--check", "markdown": "---\nname: release--check\ndescription: Review.\n---\n" },
+		{ "folder": "release-check", "markdown": "---\nname: release-check\ndescription: '   '\n---\n" }
+	],
+	"files": {
+		"SKILL.md": "---\nname: release-check\ndescription: Review the release evidence.\n---\nRead references/checklist.md before approving.\n",
+		"references/checklist.md": "Find the saved evidence and report the verified outcome."
+	},
+	"replacement": {
+		"name": "release-check",
+		"description": "Use the workspace checklist.",
+		"path": ".agents/skills/release-check/SKILL.md"
+	},
+	"notes": {
+		"skills": ["forms", "design-direction"],
+		"skill": "design-direction",
+		"reference": "references/styles.md",
+		"fileDigests": {
+			"SKILL.md": "5594250881f742d0ce44bcc22c5f91e18ce533cf2989dbdcb2bb3276cd654bf9",
+			"references/styles.md": "83fe3c5484908410a776bbe1b464d545f426bd5d8c43ec988fd1c694af720735"
+		},
+		"unlisted": "db3-cloud",
+		"answer": "I checked the selected guide and its reference."
+	}
+}

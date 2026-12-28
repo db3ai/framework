@@ -2,6 +2,7 @@ import { ulid } from '@db3.ai/pure';
 import { RunnableJob } from './RunnableJob';
 import { JobRunAttempt } from './JobRunAttempt';
 import { JobRunEvent } from './JobRunEvent';
+import { ActiveRecord } from '../db/ActiveRecord';
 
 /** How long finished runs are kept. Waiting, running and blocked runs are never pruned. */
 export interface JobRunRetention {
@@ -18,6 +19,14 @@ export const DEFAULT_JOB_RUN_RETENTION: JobRunRetention = { completedDays: 30, f
 
 const DAY_MS = 86_400_000;
 const BATCH = 500;
+const completed = ['completed', 'cancelled'];
+
+/** Eligible rows and the exclusive creation-time limit for one retention window. */
+interface PruneScope {
+	statuses: string[];
+	cutoff: string;
+	filter?: (query: ReturnType<typeof runs>) => ReturnType<typeof runs>;
+}
 
 /**
  * Deletes finished job runs older than their retention window, with their attempts and events.
@@ -31,34 +40,50 @@ const BATCH = 500;
 export async function pruneJobRuns(retention: JobRunRetention = DEFAULT_JOB_RUN_RETENTION, now = new Date()): Promise<number> {
 	const overrides = Object.entries(retention.jobTypes ?? {});
 	const named = overrides.map(([jobType]) => jobType);
+	const scopes: PruneScope[] = [
+		{ statuses: completed, cutoff: cutoffId(now, retention.completedDays), filter: named.length ? query => query.whereNotIn('job_type', named) : undefined },
+		...overrides.map(([jobType, days]): PruneScope => ({
+			statuses: completed,
+			cutoff: cutoffId(now, days),
+			filter: query => query.where('job_type', jobType),
+		})),
+		{ statuses: ['failed'], cutoff: cutoffId(now, retention.failedDays) },
+	];
 	let deleted = 0;
-	deleted += await prune(['completed', 'cancelled'], retention.completedDays, now, query => named.length ? query.whereNotIn('job_type', named) : query);
-	for (const [jobType, days] of overrides) deleted += await prune(['completed', 'cancelled'], days, now, query => query.where('job_type', jobType));
-	deleted += await prune(['failed'], retention.failedDays, now, query => query);
+	for (const scope of scopes) {
+		for (;;) {
+			const batch = await pruneBatch(scope);
+			deleted += batch;
+			if (batch < BATCH) break;
+		}
+	}
 	return deleted;
 }
 
-/** Deletes one status group in id-ordered batches below the cutoff ULID. */
-async function prune(statuses: string[], days: number, now: Date, scope: (query: ReturnType<typeof runs>) => ReturnType<typeof runs>): Promise<number> {
-	if (!Number.isFinite(days) || days < 1) throw new Error('Job run retention must be at least one day.');
-	const cutoff = cutoffId(new Date(now.getTime() - days * DAY_MS));
-	let deleted = 0;
-	for (;;) {
-		const rows: Array<{ id: string }> = await scope(runs()).select('id').whereIn('status', statuses).where('id', '<', cutoff).orderBy('id').limit(BATCH);
-		if (rows.length === 0) return deleted;
+/** Deletes one bounded group whose status and ID still match the retention window. */
+function pruneBatch({ statuses, cutoff, filter }: PruneScope): Promise<number> {
+	// Lock matching runs so cleaners cannot count the same run. If any delete
+	// fails, the retained run must keep both its attempts and its events.
+	return RunnableJob.getDb().transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+		const query = runs();
+		const rows: Array<{ id: string }> = await (filter ? filter(query) : query)
+			.select('id').whereIn('status', statuses).where('id', '<', cutoff).orderBy('id').limit(BATCH).forUpdate();
+		if (rows.length === 0) return 0;
 		const ids = rows.map(row => row.id);
 		await JobRunEvent.query().whereIn('runId', ids).forceDelete();
 		await JobRunAttempt.query().whereIn('runId', ids).forceDelete();
-		deleted += await RunnableJob.query().whereIn('id', ids).forceDelete();
-		if (rows.length < BATCH) return deleted;
-	}
+		return RunnableJob.query().whereIn('id', ids).forceDelete();
+	}));
 }
 
-/** Lowest-sorting ULID at the cutoff time; every id below it was created earlier. */
-function cutoffId(at: Date): string {
+/** Validates a window and returns the first ULID in the retained interval. */
+function cutoffId(now: Date, days: number): string {
+	if (!Number.isFinite(days) || days < 1) throw new Error('Job run retention must be at least one day.');
+	const at = new Date(now.getTime() - days * DAY_MS);
 	return ulid(at).slice(0, 10) + '0'.repeat(16);
 }
 
+/** Returns the history query without model projection aliases. */
 function runs() {
 	return RunnableJob.query().toKnex().clear('select');
 }

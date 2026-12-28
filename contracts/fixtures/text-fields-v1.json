@@ -1,0 +1,96 @@
+{
+	"version": 1,
+	"titleLength": 24,
+	"titleLimit": 8,
+	"bodyLimit": 20,
+	"defaults": {
+		"seeded": "  Seed  ",
+		"suggested": " Suggested ",
+		"draft": "  Draft body  "
+	},
+	"savedDefaults": {
+		"verbatim": null,
+		"seeded": "  Seed  ",
+		"suggested": " Suggested ",
+		"draft": "  Draft body  ",
+		"report": null,
+		"emptyOnly": null
+	},
+	"largeText": { "id": "01ARZ3NDEKTSV4RRFFQ69G5FA2", "unit": "Résumé 🙂\nDraft", "count": 6000 },
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA0",
+			"input": { "title": "   brief 🙂 ", "body": "\ufeffFirst\r\nline ", "verbatim": "   body stays padded   ", "emptyOnly": "" },
+			"output": { "title": "brief 🙂", "body": "First\r\nline", "verbatim": "   body stays padded   " }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA1",
+			"input": {
+				"title": "🙂🙂🙂🙂", "body": ["  a", null, true], "verbatim": "\u0085", "emptyOnly": " ",
+				"seeded": null, "suggested": "", "draft": " "
+			},
+			"output": { "title": "🙂🙂🙂🙂", "body": "a,,true", "verbatim": "\u0085" },
+			"stored": { "seeded": null, "suggested": null, "draft": null }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA2",
+			"input": { "title": 10.5, "body": 1e-7, "verbatim": 1e21, "seeded": "  newer " },
+			"output": { "title": "10.5", "body": "1e-7", "verbatim": "1e+21", "seeded": "newer" }
+		}
+	],
+	"legacy": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA3",
+			"raw": {
+				"title": "Imported review",
+				"body": "    Original\r\nline    ",
+				"verbatim": "",
+				"seeded": null,
+				"suggested": "",
+				"draft": null,
+				"emptyOnly": ""
+			},
+			"output": {
+				"title": "Imported review",
+				"body": "    Original\r\nline    ",
+				"verbatim": "",
+				"emptyOnly": ""
+			}
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA4",
+			"raw": { "title": "Earlier", "body": "Legacy notes with no present write allowance" },
+			"output": { "title": "Earlier", "body": "Legacy notes with no present write allowance" }
+		}
+	],
+	"rejected": [
+		{ "field": "title", "input": " \ufeff ", "code": "required" },
+		{ "field": "title", "input": "🙂🙂🙂🙂x", "code": "maxLength" },
+		{ "field": "body", "input": "abcdefghijabcdefghij!", "code": "maxLength" },
+		{ "field": "emptyOnly", "input": "x", "code": "maxLength" },
+		{ "field": "title", "input": { "toString": 0 }, "code": "coercion" }
+	],
+	"requests": [
+		{ "field": "title", "input": null, "rules": ["required"] },
+		{ "field": "title", "input": "", "rules": ["required"] },
+		{ "field": "title", "input": "   brief 🙂 ", "rules": ["maxLength"] },
+		{ "field": "title", "input": "    ", "rules": [] },
+		{ "field": "title", "input": "🙂🙂🙂🙂", "rules": [] },
+		{ "field": "title", "input": "🙂🙂🙂🙂x", "rules": ["maxLength"] },
+		{ "field": "title", "input": 10.5, "rules": ["string", "maxLength"] },
+		{ "field": "body", "input": "\ufeffFirst\r\nline ", "rules": [] },
+		{ "field": "body", "input": ["a", null, true], "rules": ["string"] },
+		{ "field": "emptyOnly", "input": " ", "rules": ["maxLength"] },
+		{ "field": "emptyOnly", "input": null, "rules": [] },
+		{ "field": "verbatim", "input": "\u0085", "rules": [] },
+		{ "field": "report", "input": {}, "rules": ["string"] }
+	],
+	"lookups": [
+		{ "field": "title", "input": "  brief 🙂  ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA0"] },
+		{ "field": "title", "input": 10.5, "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA2"] },
+		{ "field": "title", "input": "  Imported review  ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA3"] },
+		{ "field": "body", "input": "  Legacy notes with no present write allowance ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA4"] },
+		{ "field": "verbatim", "input": "   body stays padded   ", "ids": ["01ARZ3NDEKTSV4RRFFQ69G5FA0"] },
+		{ "field": "verbatim", "input": "body stays padded", "ids": [] }
+	]
+}

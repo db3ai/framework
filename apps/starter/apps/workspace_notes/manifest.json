@@ -1,0 +1,8 @@
+{
+	"name": "Workspace Notes",
+	"version": "1.0.0",
+	"apiVersion": 1,
+	"description": "A private memo per workspace.",
+	"plugin": { "scope": "organization" },
+	"navigation": [{ "id": "memo", "label": "Memo", "path": "" }]
+}

@@ -36,4 +36,4 @@ export const firstSteps = [
 ] as const;
 
 /** A shared introduction for people and coding agents onboarding to a service. */
-export const orientation = 'The app owns long-lived services. Each request supplies its own identity and context. Check access before reading a note, then pass its ID to a worker for background work. For a coding agent, start with the versioned Markdown index and verify each change against the example for your language.';
+export const orientation = 'The app owns long-lived services. Each request supplies its own identity and context. Authorize each request before reading a record. For background work, pass the record ID and the scope the worker needs to check access. For a coding agent, start with the versioned Markdown index and verify each change against the example for your language.';

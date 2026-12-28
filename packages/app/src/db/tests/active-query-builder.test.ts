@@ -224,6 +224,7 @@ function executableTestKnex(row: Record<string, unknown> | null): Knex {
 function aggregateTestKnex(count: unknown): {
 	db: Knex;
 	query: {
+		clear: ReturnType<typeof vi.fn>;
 		clone: ReturnType<typeof vi.fn>;
 		count: ReturnType<typeof vi.fn>;
 		first: ReturnType<typeof vi.fn>;
@@ -231,6 +232,7 @@ function aggregateTestKnex(count: unknown): {
 	};
 } {
 	const query = {
+		clear: vi.fn(),
 		clone: vi.fn(),
 		count: vi.fn(),
 		first: vi.fn(async () => ({
@@ -239,6 +241,7 @@ function aggregateTestKnex(count: unknown): {
 		select: vi.fn(),
 	};
 
+	query.clear.mockReturnValue(query);
 	query.clone.mockReturnValue(query);
 	query.count.mockReturnValue(query);
 	query.select.mockReturnValue(query);

@@ -7,7 +7,10 @@ const text = z.string().max(8_000_000);
 const sequence = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const view = z.enum(['admin', 'conversation', 'status']);
 const error = z.object({ code: z.string().max(256).optional(), message: text, details: z.unknown().optional() });
-const citation = z.object({ id: identity, type: z.literal('url'), url: z.string().max(16_384), title: text, startIndex: sequence, endIndex: sequence });
+const citation = z.discriminatedUnion('type', [
+	z.object({ id: identity, type: z.literal('url'), url: z.string().max(16_384), title: text, startIndex: sequence, endIndex: sequence }),
+	z.object({ id: identity, type: z.literal('file'), fileId: identity.max(200), title: z.string().min(1).max(1600), index: sequence }),
+]);
 const progress = z.object({ id: identity, message: text, current: z.number().finite().optional(), total: z.number().finite().optional(), data: z.record(z.string(), z.unknown()).optional(), createdAt: z.string().max(64) });
 const definition = z.object({ name: identity, title: text, description: text });
 const promptMessages = z.array(z.object({ role: z.enum(['system', 'user', 'assistant', 'tool']), content: text })).max(10_000);

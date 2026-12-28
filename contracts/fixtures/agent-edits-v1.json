@@ -1,0 +1,19 @@
+{
+	"name": "note-review",
+	"original": {
+		"definition": { "version": 1, "name": "note-review", "title": "Original" },
+		"instructions": "# Original\r\nReview the submitted note.\r\n"
+	},
+	"updates": [
+		{
+			"definition": { "version": 1, "name": "note-review", "title": "Short review" },
+			"instructions": "Review the note in one sentence."
+		},
+		{
+			"definition": { "version": 1, "name": "note-review", "title": "Detailed review" },
+			"instructions": "Review the note in two paragraphs."
+		}
+	],
+	"unpublishedInstructions": "This prompt reached disk before the definition was replaced.\n",
+	"unrelatedFile": "Repository-owned notes for maintainers.\n"
+}

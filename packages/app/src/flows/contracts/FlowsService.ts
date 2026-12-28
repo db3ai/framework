@@ -35,7 +35,8 @@ export interface FlowStepJobApp extends AppDatabaseProvider {
 		 * @param runId - Flow run ULID.
 		 * @param blockId - Block occurrence ULID.
 		 * @param job - Claimed queue job metadata.
+		 * @param assertOwnership - Checks the lease while committing graph state.
 		 */
-		processStep(runId: string, blockId: string, job: import('../../queue').QueueJob): Promise<void>;
+		processStep(runId: string, blockId: string, job: import('../../queue').QueueJob, assertOwnership?: () => Promise<void>): Promise<void>;
 	};
 }

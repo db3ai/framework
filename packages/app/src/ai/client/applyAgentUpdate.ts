@@ -27,7 +27,8 @@ export function applyAgentUpdate(snapshot: stream.AgentConversationSnapshot, upd
 	}
 	if (event.type === 'citation.added') {
 		const item = snapshot.timeline.find(item => item.id === update.itemId);
-		if (item?.kind === 'message' && !item.citations.some(citation => citation.url === event.citation.url)) item.citations.push(event.citation);
+		if (item?.kind === 'message' && !item.citations.some(citation => citation.type === 'url' && event.citation.type === 'url'
+			? citation.url === event.citation.url : citation.id === event.citation.id)) item.citations.push(event.citation);
 		return;
 	}
 	if (event.type === 'tool.calling' || event.type === 'tool.success' || event.type === 'tool.error') {

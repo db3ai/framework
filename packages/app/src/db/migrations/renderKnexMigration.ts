@@ -214,7 +214,7 @@ function renderCreateTable(table: SchemaTable): string[] {
 	}
 
 	if (table.comment) {
-		lines.push(`\ttable.comment(${quote(table.comment)});`);
+		lines.push(`\ttable.comment(${quotedSchemaComment(table.comment)});`);
 	}
 
 	lines.push('});');
@@ -276,7 +276,7 @@ function renderAlterTableComment(
 ): string[] {
 	return [
 		`await knex.schema.alterTable(${quote(tableName)}, table => {`,
-		`\ttable.comment(${quote(comment ?? '')});`,
+		`\ttable.comment(${quotedSchemaComment(comment ?? '')});`,
 		'});',
 	];
 }
@@ -422,7 +422,7 @@ function renderColumn(
 	}
 
 	if (column.comment || (!options.creation && options.alterComment)) {
-		lines.push(`\tcolumn.comment(${quote(column.comment ?? '')});`);
+		lines.push(`\tcolumn.comment(${quotedSchemaComment(column.comment ?? '')});`);
 	}
 
 	if (!options.creation) {
@@ -492,6 +492,11 @@ function indent(lines: readonly string[]): string[] {
  */
 function renderValue(value: unknown): string {
 	return JSON.stringify(value);
+}
+
+/** Escapes the raw comment text interpolated by Knex's MariaDB schema compiler. */
+function quotedSchemaComment(value: string): string {
+	return quote(value.replaceAll('\\', '\\\\').replaceAll("'", "''").replaceAll('\0', '\\0'));
 }
 
 /**

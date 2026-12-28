@@ -4,11 +4,21 @@
 
 Run `db3 queue` to start a worker (`queue:work` is the explicit form), or use
 `db3 queue --once` for one available delivery. Framework commands also include
-`queue:dispatch`, `queue:retry` and `queue:make-job`. Run a command with `--help`
+`queue:dispatch`, `queue:failed`, `queue:retry` and `queue:make-job`. Run a command with `--help`
 for its declared options. Configure named `queue.workers` pools and operational
 `prepareApp` in `server/cli.config.ts`; the [CLI](../cli/README.md) owns argument
 validation, signal handling and one application lifetime. `createQueueCommands`
 is exported by `@db3.ai/app/queue/commands` for embedded runners.
+
+`queue:failed --limit=25` lists recent failures as JSON with the failure ID,
+queue, job name, attempt limit, terminal time and a short diagnostic.
+`Queue.failedJobs(25)` reads full records for authorized callers. A legacy
+console can keep an explicit app-owned `queue:failed` handler.
+
+Set `--name` or `QUEUE_WORKER_NAME` to label the continuous process and its
+worker records. `--interval` overrides `QUEUE_WORKER_INTERVAL_MS` and the
+pool's `intervalMs`. Set `stagger: true` in a named pool to spread the first
+claim in each slot across that interval. `--once` checks immediately.
 
 The copyable [createReportCli.ts](./examples/createReportCli.ts) composes real queue commands,
 a `reports` pool and an application-owned seed action using `Cli`. With migrated
@@ -32,9 +42,7 @@ The installed-package chain/batch lab is
 examples and run `npx tsx examples/runQueueWorkflows.ts` with dedicated SQL test
 credentials. It rejects an empty pipeline, processes one chain successor at a
 time and two independent batch jobs, then destroys its generated database.
-`GenerateReportJob` only logs an identity; use the queued-report guide for a job
-that reads and writes real report files. This lab does not prove atomic chain
-handoff or exactly-once side effects.
+The queued-report guide covers reading and writing report files.
 
 ## Provider backpressure lab
 
@@ -165,8 +173,8 @@ npx tsx examples/reportConsole.ts queue:failed
 
 Expect a dispatch ID, a successful processing line, and
 `data/queue-reports/reports/weekly-v1.txt` containing
-`Report: Three notes ready`. `report:seed` and `queue:failed` are example-owned
-commands. They write fixed sample input and list safe, bounded failure metadata.
+`Report: Three notes ready`. The example seeds fixed input and uses its own
+`queue:failed` summary.
 
 For a continuous worker, use a separate terminal:
 
@@ -369,6 +377,14 @@ The database driver needs migrated `QueuedJob` and `FailedJob` tables.
 Redis stores jobs, ready/delayed/reserved state and failures under a configurable
 prefix. Choosing Redis does not migrate queued SQL work.
 
+The Redis driver keeps the original payload separate from mutable claims.
+Complete or renew the exact job returned by the driver that claimed it.
+A reservation has a unique token even when a deferral refunds the attempt,
+and Redis time determines when it expires. When upgrading an existing
+prefix, drain older workers and upgrade queue operators before starting
+the new workers. Pending jobs and expired reservations can be read from
+the previous TypeScript layout.
+
 For Redis, configure a dedicated app/environment prefix and an appropriate
 persistence, eviction and authentication/TLS policy. A prefix is not access
 control. Retain the concrete driver you inject:
@@ -384,10 +400,21 @@ const driver = new RedisQueueDriver({
 const application = new App({ queue: { driver, queue: 'reports' } });
 ```
 
-Stop and drain workers first, then `await driver.close()`, then
-`await application.close()`. `App.close()` does not stop Queue workers or close
-the Redis Queue driver. Adapt a Redis console host's `close()` callback to close
-both resources after worker drain.
+Use `queue.startWorker({ queues: ['reports'], concurrency: 2 })` to serve a
+bounded pool. Redis waits on a stream for pushes and uses the next stored
+deadline for delayed and expired work. A handler can call
+`driver.retainResult(job, result, 600_000)` with a JSON value up to 256 KiB.
+The successful completion for that same reservation stores the receipt.
+Pass a fourth argument for a bounded callback after the result commits. A
+callback failure leaves the successful receipt available.
+Use `driver.inspect(id)` to distinguish pending work from a retained result.
+Authorize receipt access using the returned job envelope. Use a domain record
+when an outcome needs a longer lifetime or must commit alongside a SQL write.
+
+Stop and drain workers before calling `await application.close()`. The app
+closes drivers it creates from queue settings. When supplying a driver instance,
+set `queue.ownsDriver` to transfer shutdown to the app, or close a shared driver
+when its final owner has finished.
 
 `stop()` cancels idle waiting and prevents further claims; `stopAndDrain()`
 waits for the current handler and loop to finish. Neither aborts a handler. Give supervisors enough
@@ -404,25 +431,20 @@ identities on application models. `QueueMonitor` is development telemetry, not
 durable history or an accounting ledger. Monitor backlog age, retries, terminal
 failures and ambiguous lease losses.
 
-Payloads, lifecycle events and stored exceptions can expose sensitive values.
-Never queue secrets; redact before exporting telemetry, restrict access to
-inspection/replay and define retention.
+Omit secrets from job data, redact exported telemetry and authorize inspection
+and replay.
 
 ### Retention
 
-`pruneJobRuns(retention)` deletes finished runs older than their window, with
-their attempts and events, in small batches. Waiting, running and blocked runs
-are never touched. Run IDs are ULIDs, so age is a primary-key range and no
-`created_at` index is needed. Schedule it daily from the application, and set
-the windows in code:
+`pruneJobRuns(retention)` expires finished runs by ULID age and deletes their
+attempts and events atomically. Waiting, running and blocked runs keep their history.
 
 ```ts
 await pruneJobRuns({ completedDays: 30, failedDays: 90, jobTypes: { TickJob: 7 } });
 ```
 
-`completedDays` covers completed and cancelled runs. `jobTypes` overrides that
-window for noisy job types such as every-minute schedules; failed runs always
-use `failedDays`. Deleted run IDs stop resolving from anything that stored them.
+`completedDays` covers completed and cancelled runs. Override it per job type
+with `jobTypes`. Failures use `failedDays`.
 
 ## Troubleshooting
 
@@ -536,32 +558,24 @@ const run = CountItemsJob.create({ tenantId: organizationId, input: {} });
 await app.queue.dispatch(run); // persists before execution, then queues its ID
 ```
 
-`prepare()` can resolve tenant/input scope before initial persistence. `save()`
-during `handle()` saves application state under the current execution fence.
-Use `checkpoint(callback)` when concurrent requests merge counters or JSON.
-The application authorizes launching/reading runs; a tenant ID alone is not an
-access-control policy. `input`, tenant and subject are immutable during execution.
+`prepare()` resolves scope before saving. Authorize launches and reads.
+Input, tenant and subject are immutable during execution. `save()` writes
+under the active lease. Use `checkpoint(callback)` to merge counters or JSON.
 
-The runtime records waiting/running/completed/failed/blocked/cancelled outcomes,
-start/end/heartbeat timestamps, and separate attempts. Queue retries reconstruct
-the same run, retaining its checkpoint. A recovered expired reservation marks
-the preceding attempt interrupted. The queue still delivers at least once:
-external effects must be idempotent and jobs must check ownership before
-publishing them. `assertActive()` also detects an operator-set
-`cancelRequestedAt`; `signal` allows requests to cooperate with cancellation.
-`block(reason)` retains a stopped outcome without retrying a known bad condition.
+Run history keeps outcomes, timestamps and attempts. Retries resume the
+checkpoint and lease recovery marks the prior attempt interrupted. Check
+ownership with `assertActive()` and make effects idempotent. That check also
+observes `cancelRequestedAt`. Use `signal` to cancel requests and
+`block(reason)` to record a terminal stop. Each job sets concurrency and
+budgets. Limit checkpoints to 1 MB and `log(message, data, level)` events
+to 16 KB. Omit secrets and provider bodies and configure history retention.
 
-Run-specific concurrency, request budgets, exception thresholds and cost
-accounting belong to the concrete job. Keep JSON checkpoints bounded (1 MB) and
-use `log(message, data, level)` for bounded events (16 KB each). Omit secrets and
-provider bodies. Historical evidence needs an application retention policy.
+MariaDB binds the dispatch generation and delivery atomically. A failed
+enqueue leaves the saved run available. Use an outbox or reconciliation
+to cover a broker's publish gap. Terminal failures are recorded in `job_runs`.
 
-With the database queue, reserving the dispatch generation and inserting its
-reference are atomic. The run is saved first, so a failed enqueue remains
-inspectable. An external broker cannot share that SQL transaction; adopting one
-requires a transactional outbox/reconciler for the publish gap. Tracked terminal
-failures remain in `job_runs` instead of adding failed queue-delivery rows.
-Ordinary `QueueableJob` classes and their existing failure behavior are unchanged.
+`app.queue.cancel(deliveryId)` removes waiting work and saves its outcome.
+Redis keeps a receipt until MariaDB accepts it. Retry the ID after failure.
 
 ### Active run context
 

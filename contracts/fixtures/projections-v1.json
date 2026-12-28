@@ -1,0 +1,47 @@
+{
+	"version": 1,
+	"rows": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+			"joined_title": "First note",
+			"joined_at": "2026-06-18T12:00:00.750Z",
+			"author_name": "Avery",
+			"author_password": "synthetic-password-hash",
+			"private_code": "synthetic-private-code",
+			"ignored": "an undeclared result column"
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+			"joined_title": "Second note",
+			"joined_at": null,
+			"author_name": null
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+			"joined_title": "Third note"
+		}
+	],
+	"display": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+			"title": "First note",
+			"createdAt": "2026-06-18T12:00:00.750Z",
+			"authorName": "Avery",
+			"unselectedId": null
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+			"title": "Second note",
+			"createdAt": null,
+			"authorName": "Unknown",
+			"unselectedId": null
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+			"title": "Third note",
+			"createdAt": null,
+			"authorName": "Unknown",
+			"unselectedId": null
+		}
+	]
+}

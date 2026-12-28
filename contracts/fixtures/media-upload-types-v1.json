@@ -1,0 +1,5 @@
+{
+	"version": 1,
+	"images": ".png,.jpg,.jpeg,.webp,.gif",
+	"documents": ".pdf,.docx,.doc,.xlsx,.xls,.csv,.tsv,.md,.markdown,.txt"
+}

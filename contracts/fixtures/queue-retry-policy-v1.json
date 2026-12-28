@@ -1,0 +1,32 @@
+{
+	"version": 1,
+	"cases": [
+		{
+			"name": "linear-capped",
+			"policy": { "strategy": "linear", "initialSeconds": 2.4, "maxSeconds": 5.1, "jitter": false },
+			"delays": [[3, 3], [5, 5], [6, 6]]
+		},
+		{
+			"name": "exponential-capped",
+			"policy": { "strategy": "exponential", "initialSeconds": 3, "maxSeconds": 8, "jitter": false },
+			"delays": [[3, 3], [6, 6], [8, 8], [8, 8]]
+		},
+		{
+			"name": "equal-jitter",
+			"policy": { "strategy": "exponential", "initialSeconds": 4, "maxSeconds": 6, "jitter": true },
+			"delays": [[2, 4], [3, 6], [3, 6]]
+		},
+		{
+			"name": "immediate",
+			"policy": { "strategy": "exponential", "initialSeconds": 0, "maxSeconds": 0, "jitter": true },
+			"delays": [[0, 0]]
+		}
+	],
+	"deadline": {
+		"policy": { "strategy": "exponential", "initialSeconds": 6, "maxSeconds": 24, "jitter": false },
+		"sourceWindowSeconds": 1,
+		"replacementWindowSeconds": 60,
+		"firstDelaySeconds": 6,
+		"maxAttempts": 4
+	}
+}

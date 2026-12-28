@@ -1,0 +1,14 @@
+{
+	"name": "ReviewSavedNoteJob",
+	"feature": "review_labels",
+	"job": "review_labels.review_saved_note_job",
+	"concurrentName": "ReadHTTPStatusJob",
+	"invalidNames": ["reviewSavedNoteJob", "ReviewSavedNote", "Job", "../ReviewSavedNoteJob", "Review-SavedNoteJob"],
+	"data": { "message": "Generated job handled the saved note." },
+	"invalidData": [{ "message": " " }, { "Message": "Incorrect field case." }, { "message": "\ufeff" }],
+	"editions": {
+		"typescript": { "path": "server/jobs/ReviewSavedNoteJob.ts", "concurrentPath": "server/jobs/ReadHTTPStatusJob.ts" },
+		"go": { "path": "jobs/review_saved_note_job.go", "concurrentPath": "jobs/read_http_status_job.go" },
+		"rust": { "path": "src/jobs/review_saved_note_job.rs", "concurrentPath": "src/jobs/read_http_status_job.rs" }
+	}
+}

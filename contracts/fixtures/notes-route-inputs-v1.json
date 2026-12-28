@@ -1,0 +1,30 @@
+{
+	"version": 1,
+	"memo": "\uFEFF Initial assessment\nApproved for review ✓\nFollow-up requested\n",
+	"storedMemo": "Initial assessment\nApproved for review ✓\nFollow-up requested",
+	"windows": [
+		{ "query": { "limit": "1" }, "text": "Initial assessment" },
+		{ "query": { "start": "0002", "limit": "1", "unexpected": "ignored" }, "text": "Approved for review ✓" },
+		{ "query": { "start": "3" }, "text": "Follow-up requested" },
+		{ "query": { "start": "4097" }, "text": "" }
+	],
+	"invalidQueries": [
+		{ "query": { "limit": "0" }, "message": "query.limit: Too small: expected number to be >=1" },
+		{ "query": { "limit": "51", "start": "4098" }, "message": "query.limit: Too big: expected number to be <=50" },
+		{ "query": { "start": "4098" }, "message": "query.start: Too big: expected number to be <=4097" },
+		{ "query": { "limit": "1e1" }, "message": "query.limit: Invalid string: must match pattern /^\\d+$/" },
+		{ "query": { "limit": ["2", "3"] }, "message": "query.limit: Invalid input: expected string, received array" }
+	],
+	"invalidBodies": [
+		{ "arguments": {}, "message": "body: Invalid input: expected object, received undefined" },
+		{ "arguments": { "body": null }, "message": "body: Invalid input: expected object, received null" },
+		{ "arguments": { "body": { "Text": "typo" } }, "message": "body.text: Invalid input: expected string, received undefined" },
+		{ "arguments": { "body": { "text": 42 } }, "message": "body.text: Invalid input: expected string, received number" },
+		{ "arguments": { "body": { "text": "valid text", "unexpected": "reject" } }, "message": "body: Unrecognized memo fields." }
+	],
+	"oversizedBody": { "character": "x", "count": 4097, "message": "body.text: Too big: expected string to have <=4096 characters" },
+	"invalidToolQuery": {
+		"query": { "limit": 2 },
+		"message": "query.limit: Invalid input: expected string, received number"
+	}
+}

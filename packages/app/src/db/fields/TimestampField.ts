@@ -6,6 +6,7 @@ import {
 	DbWriteOptions,
 	FieldConfig,
 	FieldContext,
+	FieldError,
 	FieldType,
 	fieldSchemaIndexes,
 } from '../FieldType';
@@ -36,6 +37,7 @@ export class TimestampField extends FieldType<
 > {
 	declare public readonly config: TimestampFieldConfig;
 
+	/** Configures the column precision, defaults and automatic lifecycle behavior. */
 	constructor(config: TimestampFieldConfig = {}) {
 		super({
 			precision: 0,
@@ -48,6 +50,18 @@ export class TimestampField extends FieldType<
 	 */
 	protected override parse(input: unknown): Date | null {
 		return input instanceof Date || typeof input === 'string' ? utcDate(input) : null;
+	}
+
+	/** Converts literal and factory defaults through the same UTC parser as assignments. */
+	protected override getDefaultValue(): Date | null {
+		return this.parse(super.getDefaultValue());
+	}
+
+	/** Supplies a portable UTC SQL literal for the declared column default. */
+	protected override getDbDefaultValue(): string | null | undefined {
+		const value = this.config.default;
+		if (value === undefined || typeof value === 'function') return undefined;
+		return this.parse(value)?.toISOString().slice(0, -1).replace('T', ' ') ?? null;
 	}
 
 	/**
@@ -74,6 +88,15 @@ export class TimestampField extends FieldType<
 
 	protected override defaultFormComponent(): string {
 		return 'DomDatePicker';
+	}
+
+	/** Validates required presence only when the write needs an assigned instant. */
+	protected override async collectErrors(state: BasicFieldState<Date | null>): Promise<FieldError[]> {
+		if (this.config.auto) {
+			const record = this.context.record as { isPersisted?(): boolean } | undefined;
+			if (this.generatesOn(!record?.isPersisted?.())) return [];
+		}
+		return super.collectErrors(state);
 	}
 
 	protected override defaultSearchFilterComponent(): string | null {
@@ -116,17 +139,28 @@ export class TimestampField extends FieldType<
 		const args = this.resolveDbWriteArgs(ctxOrOptions, options);
 
 		return this.withContext(args.ctx, async () => {
-			if (
-				this.config.auto === 'both' ||
-				(this.config.auto === 'create' && args.options.isInsert) ||
-				(this.config.auto === 'update' && !args.options.isInsert)
-			) {
-				state.value = new Date();
+			if (this.generatesOn(args.options.isInsert)) {
+				const value = new Date();
+				if (args.options.afterWrite) {
+					args.options.afterWrite(() => { state.value = value; });
+					return super.getDataForDb({ ...state, value, dirty: true }, args.options);
+				}
+				state.value = value;
 				state.dirty = true;
 			}
 
 			return super.getDataForDb(state, args.options);
 		});
+	}
+
+	/** Reports whether the current write supplies an automatic timestamp. */
+	private generatesOn(isInsert: boolean): boolean {
+		return this.config.auto === 'both' || this.config.auto === (isInsert ? 'create' : 'update');
+	}
+
+	/** Updates modification timestamps even when the query omitted them. */
+	protected override writesWhenUnloaded(options: DbWriteOptions): boolean {
+		return this.generatesOn(options.isInsert);
 	}
 
 	/**

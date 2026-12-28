@@ -123,7 +123,8 @@ export async function createServer(dock: Dock, options: DockServerOptions = {}):
 
 	server.get<{ Params: { id: string } }>('/api/projects/:id/scripts', async request => {
 		const project = dock.store.get(request.params.id);
-		return { scripts: (await readPackageScripts(project.path)).scripts };
+		const native = project.processes.length > 0 && project.processes.every(process => process.projectEnvironment);
+		return { scripts: (await readPackageScripts(project.path, native)).scripts };
 	});
 
 	server.get<{ Params: { id: string } }>('/api/projects/:id/queues', async request => {

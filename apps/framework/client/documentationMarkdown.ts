@@ -140,7 +140,9 @@ export function documentationArticleMarkdown(
 	if (relatedArticles.length) {
 		blocks.push([
 			'## Related documentation',
-			...relatedArticles.map(candidate => `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)}): ${candidate.summary}`),
+			...relatedArticles.map(candidate => options.sharedCodeReferences
+				? `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)})`
+				: `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)}): ${candidate.summary}`),
 		].join('\n'));
 	}
 
@@ -197,7 +199,7 @@ export function llmsText(options: DocumentationMarkdownOptions = {}): string {
 	blocks.push([
 		'## Language and release indexes',
 		...versions.map(({ version }) => '- [TypeScript ' + version + '](' + new URL(editionPath('typescript', version, 'llms.txt'), origin) + ') — release reference.'),
-		...editionReleases.map(release => `- [${release.label}](${new URL(editionIndexPath(release), origin)}) — ${release.language === 'typescript' ? 'Notes preview' : 'v' + release.version} guides and shared contracts.`),
+		...editionReleases.map(release => `- [${release.label}](${new URL(editionIndexPath(release), origin)}) — ${release.language === 'typescript' ? 'Notes ' + release.version : 'v' + release.version} guides and shared contracts.`),
 	].join('\n'));
 
 	const verifiedArticles = docArticles.filter(article => article.verifiedExample || article.testPath);

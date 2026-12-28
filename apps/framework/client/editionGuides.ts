@@ -14,7 +14,7 @@ export function findEditionPage(language: FrameworkLanguage, version: string, se
 
 /** Switches language at the shared topic when that topic exists in the target guide. */
 export function editionSwitches(page: EditionPage, topic = '') {
-	return editionReleases.map(release => {
+	return editionReleases.filter(candidate => candidate.version === page.release.version).map(release => {
 		const section = findEditionPage(release.language, release.version, page.section.id)!.section;
 		const relatedTopic = topic && section.topics.some(candidate => candidate.id === topic);
 		return {

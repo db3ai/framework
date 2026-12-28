@@ -1,9 +1,8 @@
 # Configuration
 
-Read settings once at boot. Parse environment values, validate what your
-application needs and pass the result into the services that use it.
-`@db3.ai/app/config` supplies `Config`, `defineConfig()`, `env` and `createEnv()`.
-It does not discover configuration files or load `.env` for you.
+Load configuration sources explicitly, validate settings at boot and pass them
+to services. `@db3.ai/app/config` supplies `Config`, `defineConfig()`, `env` and
+`createEnv()`.
 
 ## Run the notes configuration example
 
@@ -53,9 +52,8 @@ const notes = defineConfig({
 });
 ```
 
-`defineConfig()` preserves inferred types and returns the same object. It does
-not validate, freeze or clone it. Import configuration files explicitly; there
-is no directory discovery or automatic merge order.
+`defineConfig()` preserves inferred types and returns the original object.
+Import configuration files and choose their merge order in application code.
 
 ## Wire services explicitly
 

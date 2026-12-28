@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, type Dirent } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseTableDefinition, assertTableSet, type TableDefinition } from './TableDefinition';
+
+const editDirectory = '.db3-table-write.lock';
 
 /** A table definition with the file it came from and a revision of that file's exact content. */
 export interface StoredTableDefinition {
@@ -46,9 +48,9 @@ export class FileTableDefinitionStore {
 	 */
 	async list(): Promise<StoredTableDefinition[]> {
 		let names: string[];
-		try { names = (await readdir(this.#root)).filter(file => file.endsWith('.json')).sort(); }
+		try { names = tableFileNames(await readdir(this.#root, { withFileTypes: true })); }
 		catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
-		return Promise.all(names.map(async file => stored(file, await readFile(join(this.#root, file), 'utf8'))));
+		return Promise.all(names.map(async file => stored(file, await readFile(join(this.#root, file)))));
 	}
 
 	/**
@@ -67,22 +69,40 @@ export class FileTableDefinitionStore {
 	 *
 	 * @param input - Table definition.
 	 * @param options - The revision the change is based on, or null for a new table.
+	 * An optional review runs with the whole table set locked. A failed review restores the previous file.
 	 * @returns The stored definition.
 	 */
-	async write(input: unknown, options: { expectedRevision: string | null }): Promise<StoredTableDefinition> {
+	async write(input: unknown, options: { expectedRevision: string | null; review?: (table: StoredTableDefinition) => Promise<boolean> }): Promise<StoredTableDefinition> {
 		const definition = parseTableDefinition(input);
-		const all = await this.list();
-		const existing = all.find(item => item.definition.name === definition.name) ?? null;
-		if ((existing?.revision ?? null) !== options.expectedRevision) throw new TableDefinitionConflictError(definition.name);
-		assertTableSet([...all.filter(item => item !== existing).map(item => item.definition), definition]);
-		const content = serializeTableDefinition(definition);
-		const path = `${definition.name}.json`;
-		const target = join(this.#root, path);
-		const temporary = join(this.#root, `.${path}.${process.pid}.${Date.now()}.tmp`);
 		await mkdir(this.#root, { recursive: true });
-		await writeFile(temporary, content, 'utf8');
-		await rename(temporary, target);
-		return { definition, revision: revisionFor(content), path };
+		return this.#edit(definition.name, async lock => {
+			const all = await this.list();
+			const existing = all.find(item => item.definition.name === definition.name) ?? null;
+			if ((existing?.revision ?? null) !== options.expectedRevision) throw new TableDefinitionConflictError(definition.name);
+			assertTableSet([...all.filter(item => item !== existing).map(item => item.definition), definition]);
+			const content = serializeTableDefinition(definition);
+			const path = `${definition.name}.json`;
+			const target = join(this.#root, path);
+			const temporary = join(lock, 'replacement');
+			const previous = options.review && existing ? await readFile(target) : null;
+			await writeFile(temporary, content, 'utf8');
+			await rename(temporary, target);
+			const table = { definition, revision: revisionFor(content), path };
+			if (options.review) {
+				let accepted = false;
+				try { accepted = await options.review(table); }
+				finally {
+					if (!accepted) {
+						if (previous === null) await rm(target, { force: true });
+						else {
+							await writeFile(temporary, previous);
+							await rename(temporary, target);
+						}
+					}
+				}
+			}
+			return table;
+		});
 	}
 
 	/**
@@ -91,12 +111,29 @@ export class FileTableDefinitionStore {
 	 * @param expectedRevision - Revision read before.
 	 */
 	async remove(name: string, expectedRevision: string): Promise<void> {
-		const existing = await this.read(name);
-		if (!existing || existing.revision !== expectedRevision) throw new TableDefinitionConflictError(name);
-		const others = (await this.list()).filter(item => item !== existing && item.definition.name !== name);
-		const linking = others.find(item => item.definition.fields.some(field => field.link?.table === name));
-		if (linking) throw new Error(`${linking.definition.name} links to ${name}; remove that field first.`);
-		await rm(join(this.#root, existing.path));
+		await this.#edit(name, async () => {
+			const all = await this.list();
+			const existing = all.find(item => item.definition.name === name);
+			if (!existing || existing.revision !== expectedRevision) throw new TableDefinitionConflictError(name);
+			const others = all.filter(item => item !== existing).map(item => item.definition);
+			const linking = others.find(table => table.fields.some(field => field.link?.table === name));
+			if (linking) throw new Error(`${linking.name} links to ${name}; remove that field first.`);
+			assertTableSet(others);
+			await rm(join(this.#root, existing.path));
+		});
+	}
+
+	/** Holds a set-wide lock because a link check can depend on any file in the directory. */
+	async #edit<T>(name: string, change: (lock: string) => Promise<T>): Promise<T> {
+		const lock = join(this.#root, editDirectory);
+		try { await mkdir(lock, { mode: 0o700 }); }
+		catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === 'EEXIST' || code === 'ENOENT') throw new TableDefinitionConflictError(name);
+			throw error;
+		}
+		try { return await change(lock); }
+		finally { await rm(lock, { recursive: true, force: true }); }
 	}
 }
 
@@ -108,11 +145,18 @@ export class FileTableDefinitionStore {
  */
 export function readTableDefinitionsSync(root: string): TableDefinition[] {
 	let names: string[];
-	try { names = readdirSync(root).filter(file => file.endsWith('.json')).sort(); }
+	try { names = tableFileNames(readdirSync(root, { withFileTypes: true })); }
 	catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
-	const tables = names.map(file => stored(file, readFileSync(join(root, file), 'utf8')).definition);
+	const tables = names.map(file => stored(file, readFileSync(join(root, file))).definition);
 	assertTableSet(tables);
 	return tables;
+}
+
+/** Selects sorted regular files while keeping filesystem links outside the model registry. */
+function tableFileNames(entries: Dirent[]): string[] {
+	const files = entries.filter(entry => entry.name.endsWith('.json'));
+	for (const entry of files) if (!entry.isFile()) throw new Error(`${entry.name} must be a regular table file.`);
+	return files.map(entry => entry.name).sort();
 }
 
 /**
@@ -139,9 +183,9 @@ export function serializeTableDefinition(definition: TableDefinition): string {
 }
 
 /** Parses one file and checks its name matches the table it defines. */
-function stored(file: string, content: string): StoredTableDefinition {
+function stored(file: string, content: Buffer): StoredTableDefinition {
 	let parsed: unknown;
-	try { parsed = JSON.parse(content); }
+	try { parsed = JSON.parse(content.toString('utf8')); }
 	catch (error) { throw new Error(`Invalid table JSON in ${file}: ${error instanceof Error ? error.message : String(error)}`); }
 	const definition = parseTableDefinition(parsed, `table file ${file}`);
 	if (`${definition.name}.json` !== file) throw new Error(`Table file ${file} defines ${definition.name}; name it ${definition.name}.json.`);
@@ -149,6 +193,6 @@ function stored(file: string, content: string): StoredTableDefinition {
 }
 
 /** SHA-256 of a file's content. */
-function revisionFor(content: string): string {
+function revisionFor(content: string | Buffer): string {
 	return createHash('sha256').update(content).digest('hex');
 }

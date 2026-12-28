@@ -69,6 +69,8 @@ export interface QueueDriver {
 	reportWorker?(snapshot: QueueWorkerSnapshot): Promise<void>;
 	/** Driver name stored on failed job records and shown in diagnostics. */
 	readonly name: QueueDriverName | string;
+	/** Releases resources after the host has stopped dispatching and drained its workers. */
+	close?(): void | Promise<void>;
 
 	/**
 	 * Discovers names with pending, delayed or reserved work in this driver's namespace.

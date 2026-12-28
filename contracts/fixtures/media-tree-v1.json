@@ -1,0 +1,19 @@
+{
+	"scope": "app.project",
+	"libraryKey": "review",
+	"folderInput": "  /Review//Source files/  ",
+	"folders": ["/Review", "/Review/Source files"],
+	"filename": "report.txt",
+	"fileContents": "An existing private note attachment.\n",
+	"numberedNames": ["report.txt", "report-2.txt", "report-3.txt"],
+	"folderMeta": { "purpose": "review" },
+	"invalidFolder": "/Review/../private",
+	"foreignFolder": "/Foreign/Uncreated",
+	"workspace": {
+		"folder": "/evidence.md",
+		"file": "/evidence.md/launch.md",
+		"initial": "# Initial evidence\n",
+		"replacement": "# Reviewed evidence\n",
+		"revisionsById": ["# First edit by item ID\n", "# Second edit by item ID\n"]
+	}
+}

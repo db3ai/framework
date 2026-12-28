@@ -1,0 +1,21 @@
+{
+	"name": "note-review",
+	"model": "notes-console-fixture-model",
+	"context": { "language": "Welsh", "user": { "id": "fixture-owner" }, "scope": "fixture-excerpt" },
+	"prompt": "Count the words in the supplied excerpt.",
+	"tool": "note_word_count",
+	"arguments": { "text": "one\ttwo\nthree four" },
+	"result": { "count": 4 },
+	"deltas": ["4 words", " in the excerpt."],
+	"followUp": "What did you count on the previous turn?",
+	"followUpDeltas": ["I counted", " four words."],
+	"savedNote": {
+		"owner": "01KJVA1JDY6KC9RMXFT4B62S3G",
+		"id": "01KJVA1JDY6KC9RMXFT4B62S3H",
+		"title": "Console checklist",
+		"body": "Bring the blue folder to the review.",
+		"prompt": "What should I bring to the review?",
+		"deltas": ["Bring the blue", " folder."]
+	},
+	"usage": { "inputTokens": 10, "outputTokens": 4, "totalTokens": 14, "reasoningTokens": 1, "cachedTokens": 2, "cacheWriteTokens": 0 }
+}

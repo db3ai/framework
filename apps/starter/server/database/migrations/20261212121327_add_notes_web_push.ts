@@ -8,8 +8,8 @@ export const phase = "expand";
 
 /** Frozen schema lineage recorded when this migration was generated. */
 export const schema = {
-	from: "49fb510a632e2417e14e7a01b7ede3f1e20a2233bfe005f212d8cc0d2ae4d1a3",
-	to: "995dd2b53e87aa421a440e97828cb1b96a3cd91908c2fa4072094beb8cdf19f6",
+	from: "cefd19f280e641a04d53cb37f318031e3d34536177bd5bd93b42fb916847c35a",
+	to: "67b846ee24032a3520eadf179a94e7c7922956373c997f60dabbf08d0bc3473c",
 };
 
 /**
@@ -19,21 +19,24 @@ export const schema = {
  * @returns Promise that resolves after every schema operation completes.
  */
 export async function up(knex: Knex): Promise<void> {
-	await knex.schema.createTable("auth_passkeys", table => {
+	await knex.schema.createTable("push_subscriptions", table => {
 		{
-			const column = table.specificType("counter", "bigint unsigned");
-			column.nullable();
-			column.comment("Signature counter the authenticator reported last; synced passkeys keep 0.");
+			const column = table.specificType("auth", "varchar(64)");
+			column.notNullable();
 		}
 		{
 			const column = table.specificType("created_at", "timestamp");
 			column.nullable();
 		}
 		{
-			const column = table.specificType("credential_id", "varchar(512)");
+			const column = table.specificType("endpoint", "longtext");
+			column.notNullable();
+			column.comment("Push service URL chosen by the browser.");
+		}
+		{
+			const column = table.specificType("endpoint_hash", "varchar(64)");
 			column.notNullable();
 			column.unique();
-			column.comment("WebAuthn credential id, base64url.");
 		}
 		{
 			const column = table.specificType("id", "char(26)");
@@ -41,43 +44,24 @@ export async function up(knex: Knex): Promise<void> {
 			column.primary();
 		}
 		{
-			const column = table.specificType("last_challenge_at", "bigint unsigned");
+			const column = table.specificType("label", "varchar(120)");
 			column.nullable();
-			column.comment("Issue time (ms) of the last sign-in challenge it answered; older ones are refused.");
+			column.comment("Readable device name, such as \"Chrome on macOS\".");
 		}
 		{
 			const column = table.specificType("last_used_at", "timestamp");
 			column.nullable();
 		}
 		{
-			const column = table.specificType("name", "varchar(120)");
+			const column = table.specificType("p256dh", "varchar(128)");
 			column.notNullable();
-		}
-		{
-			const column = table.specificType("public_key", "longtext");
-			column.notNullable();
-			column.comment("COSE public key, base64url.");
-		}
-		{
-			const column = table.specificType("removed_at", "timestamp");
-			column.nullable();
-			column.comment("Removed by the person; kept so an old prompt can't add it back.");
-		}
-		{
-			const column = table.specificType("synced", "tinyint(1)");
-			column.nullable();
-			column.comment("Backed up by its password manager, so it is on the person's other devices too.");
-		}
-		{
-			const column = table.specificType("transports", "json");
-			column.nullable();
-			column.comment("How the browser reaches the authenticator (internal, hybrid, usb...).");
 		}
 		{
 			const column = table.specificType("user_id", "varchar(255)");
 			column.notNullable();
 		}
-		table.index("user_id", "auth_passkeys_user_id_index");
+		table.index("user_id", "push_subscriptions_user_id_index");
+		table.comment("Browsers and devices that receive web push notifications for a user.");
 	});
 }
 
