@@ -106,14 +106,16 @@ returned as `files` by `agentConversationTimeline()`. A file deleted later
 becomes a short note, so the conversation keeps working.
 
 Agents default to eight model turns per run. Set `maxTurns` to a number, or
-`null` for no ceiling. The last turn is asked to stop and say what is done and
-left; a run that still calls a tool ends with "I stopped after N steps", never an error.
+`null` for no ceiling; reaching it rejects with `Max turns (N) exceeded`. For an
+agent a person chats with, set `reportAtTurnLimit`: the last turn is asked to say
+what is done and left, and a run still calling a tool ends with "I stopped after N steps".
 Text written before a tool call is saved as its own message
 (`eventType: 'assistant_update'`) where it was said. Set `progressUpdateSeconds`
 to ask for a short update after that many quiet seconds (that call only).
 
 ```ts
 protected override readonly maxTurns = 60;
+protected override readonly reportAtTurnLimit = true;
 protected override readonly progressUpdateSeconds = 90;
 ```
 

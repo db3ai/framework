@@ -145,12 +145,15 @@ interface ResolvedQueueInput {
  * Shared persisted Agents SDK runtime for interactive and queued application agents.
  */
 export abstract class Agent<TContext extends agent.BaseAgentContext = agent.BaseAgentContext> implements Serializable<TContext> {
-	/**
-	 * Maximum model turns per run; null lets the agent finish without a turn ceiling.
-	 * The last turn asks the model to stop and say where it got to, so a long task ends
-	 * with a progress report the person can continue from, never a bare error.
-	 */
+	/** Maximum model turns per run; null lets the agent finish without a turn ceiling. */
 	protected readonly maxTurns: number | null = 8;
+	/**
+	 * For agents a person chats with: the last of `maxTurns` asks the model to stop and say
+	 * where it got to, and a run that still calls a tool ends with a short report the person
+	 * can continue from. Off, reaching `maxTurns` rejects with `Max turns (N) exceeded`, which
+	 * suits background agents whose work is saved by a tool or a structured output.
+	 */
+	protected readonly reportAtTurnLimit: boolean = false;
 	/**
 	 * Seconds the agent may work with tools without telling the person anything; the next
 	 * model call is then asked for a short progress update first. Null never asks.
@@ -1372,7 +1375,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 						context: sdkContext,
 						maxTurns: this.maxTurns,
 						// The last turn already asked for a report; this covers a model that called a tool anyway.
-						errorHandlers: { maxTurns: () => ({ finalOutput: turnLimitReport(this.maxTurns!), includeInHistory: true }) },
+						...this.reportAtTurnLimit && this.maxTurns !== null ? { errorHandlers: { maxTurns: () => ({ finalOutput: turnLimitReport(this.maxTurns!), includeInHistory: true }) } } : {},
 						reasoningItemIdPolicy: 'preserve',
 						// The SDK runs ahead of this stream consumer; waiting here for the previous response to be
 						// read keeps steering, updates and tools saved in the order they happened.
@@ -2302,8 +2305,8 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 
 	/**
 	 * Adds one-call notes to the model's input: a request for a progress update when the
-	 * person has heard nothing for `progressUpdateSeconds`, and on the last allowed turn a
-	 * request to stop and report. The SDK does not keep filter output, so notes never
+	 * person has heard nothing for `progressUpdateSeconds`, and, with `reportAtTurnLimit`,
+	 * on the last allowed turn a request to stop and report. The SDK does not keep filter output, so notes never
 	 * reach saved history.
 	 *
 	 * @param modelData - Input the SDK is about to send.
@@ -2312,7 +2315,7 @@ export abstract class Agent<TContext extends agent.BaseAgentContext = agent.Base
 	 */
 	private pacedModelInput(modelData: { input: AgentInputItem[]; instructions?: string }, call: number): { input: AgentInputItem[]; instructions?: string } {
 		const notes: string[] = [];
-		if (this.maxTurns !== null && call >= this.maxTurns) {
+		if (this.reportAtTurnLimit && this.maxTurns !== null && call >= this.maxTurns) {
 			notes.push(`This is the last step this turn may take (${this.maxTurns}). Do not call any tools. Tell the person what you finished, what is still left or unverified, and that they can say "continue" for you to carry on from here.`);
 		} else if (call > 1 && this.progressUpdateSeconds !== null && Date.now() - this.#spokeAt >= this.progressUpdateSeconds * 1000) {
 			const minutes = Math.max(1, Math.round((Date.now() - this.#spokeAt) / 60_000));
