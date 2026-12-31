@@ -14,7 +14,7 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 	<main id="main" tabindex="-1" class="landing-page">
 		<section class="landing-hero" aria-labelledby="landing-title">
 			<div class="landing-hero-copy">
-				<h1 id="landing-title">One framework for TypeScript, Go and Rust.</h1>
+				<h1 id="landing-title">One framework for TypeScript, Go, Rust and Python.</h1>
 				<p class="landing-hero-summary">Build agents that call your functions, remember conversations and work with your data. Add images, embeddings and background jobs through the same framework.</p>
 				<div class="landing-hero-actions">
 					<a class="landing-primary-action" :href="documentationPath('welcome')" data-docs-navigation>
@@ -51,7 +51,7 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 					<dd>Rust gives you control over memory without a garbage collector. Choose it for CPU-intensive jobs like resizing thousands of images, where you want predictable memory use as the workload grows.</dd>
 				</div>
 				<div>
-					<dt>Python <span class="landing-section-label ml-2">In development</span></dt>
+					<dt>Python <span class="landing-section-label ml-2">Developer preview</span></dt>
 					<dd>Python connects db3 to the AI ecosystem. A Python worker can load a Hugging Face model once and turn web pages into embeddings for semantic search, even when your app is written in another language.</dd>
 				</div>
 			</dl>

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { docArticles } from '../client/docs';
 import { editionReleases, editionSwitches, findEditionPage } from '../client/editionGuides';
 import { guideIndex, versions } from '../client/generated/guide-index';
-import { availableGroups, firstSteps, guidePath } from '../client/guideNavigation';
+import { availableGroups, firstSteps, guidePath, pythonGuideSection } from '../client/guideNavigation';
 import { guideSubjects, isRelatedGuide } from '../client/guideMap';
 import { editionPages } from '../client/guideSections';
 import { parseEditionPath } from '../client/siteRoutes';
@@ -16,6 +16,14 @@ test('each reference page has exactly one service group and a usable destination
 	for (const release of editionReleases) {
 		const pages = editionPages(release);
 		assert.equal(new Set(pages.map(page => page.id)).size, pages.length);
+		if (release.language === 'python') {
+			assert.equal(pages.length, 8);
+			for (const id of ids) assert.ok(findEditionPage('python', release.version, pythonGuideSection(id)), id);
+			assert.equal(pythonGuideSection('queue-api'), 'workflows');
+			assert.equal(pythonGuideSection('ai-embeddings'), 'ai');
+			assert.equal(findEditionPage('python', '0.2.0', 'ai'), null);
+			continue;
+		}
 		for (const id of ids) {
 			const page = findEditionPage(release.language, release.version, id);
 			assert.ok(page, release.label + ' ' + id);

@@ -83,7 +83,7 @@ export function registerDocumentationFeeds(
 			`# db3 Framework for ${release.label}`,
 			`Version: ${release.version}`,
 			...pages.map(section => `- [${section.title}](${new URL(editionPath(release.language, release.version, section.id) + '.md', origin)})`),
-			`- [Shared behaviour contracts](${new URL(editionContracts[release.version].path, origin)})`,
+			...(release.language === 'python' ? [] : [`- [Shared behaviour contracts](${new URL(editionContracts[release.version].path, origin)})`]),
 		].join('\n\n') + '\n';
 		server.get(editionIndexPath(release), async (_request, reply) =>
 			sendDocument(reply, 'text/plain; charset=utf-8', index),
@@ -95,7 +95,7 @@ export function registerDocumentationFeeds(
 				`# ${section.title} · ${release.label}`,
 				`Version: ${release.version}\n\n[Edition guide index](${new URL(editionIndexPath(release), origin)})`,
 				section.description,
-				...(['welcome', 'app', 'getting-started'].includes(section.id) ? [guideIntroduction(release.language, release.version, origin)] : []),
+				...(release.language !== 'python' && ['welcome', 'app', 'getting-started'].includes(section.id) ? [guideIntroduction(release.language, release.version, origin)] : []),
 				section.markdown,
 			].join('\n\n') + '\n';
 			server.get(path + '.md', async (_request, reply) => {

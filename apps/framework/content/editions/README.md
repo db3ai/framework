@@ -83,3 +83,7 @@ Each article has a sibling `.md` file. Each version has its own `llms.txt`.
 Reader navigation and onboarding are shared across releases. The archived
 article bodies and examples come from the selected tag. Unavailable pages are
 disabled in the release picker and direct requests return 404.
+
+## Python preview
+
+The Python guide has a separate release line. Copy `docs/EDITION.md` from the public Python tag to `python-<version>.md` and verify the guide and wheel SHA-256 values in `scripts/python-preview.ts`. The generator adapts checkout commands for the released wheel. The switcher maps service pages to the eight shared sections while Python support is limited to workers and local AI.

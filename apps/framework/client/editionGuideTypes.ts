@@ -1,5 +1,5 @@
 /** Identifiers shared by edition routes, previews, and search. */
-export type FrameworkLanguage = 'typescript' | 'go' | 'rust';
+export type FrameworkLanguage = 'typescript' | 'go' | 'rust' | 'python';
 
 /** A stable heading inside a guide section. */
 export interface EditionTopic {

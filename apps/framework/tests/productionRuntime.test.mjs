@@ -89,8 +89,8 @@ test('the developer preview guides retain matching sections and working links', 
 	/** Close the test-owned documentation HTTP server. */
 	context.after(() => server.close());
 	const landing = await server.inject('/framework');
-	const entries = Array.from(landing.body.matchAll(/href="(\/framework\/docs\/(?:typescript|go|rust)\/[^"]+\/getting-started)"/g), match => match[1]);
-	assert.equal(new Set(entries).size, 3);
+	const entries = Array.from(landing.body.matchAll(/href="(\/framework\/docs\/(?:typescript|go|rust|python)\/[^"]+\/getting-started)"/g), match => match[1]);
+	assert.equal(new Set(entries).size, 4);
 	const sections = ['getting-started', 'handle-requests', 'handle-data', 'realtime', 'workflows', 'cloud', 'ai', 'authentication-and-security'];
 	const sitemap = await server.inject('/framework/sitemap.xml');
 	const catalogue = await server.inject('/framework/llms.txt');

@@ -37,3 +37,14 @@ export const firstSteps = [
 
 /** A shared introduction for people and coding agents onboarding to a service. */
 export const orientation = 'The app owns long-lived services. Each request supplies its own identity and context. Authorize each request before reading a record. For background work, pass the record ID and the scope the worker needs to check access. For a coding agent, start with the versioned Markdown index and verify each change against the example for your language.';
+
+/** Map detailed service pages to the eight overview sections available in the Python preview. */
+export function pythonGuideSection(id: string): string {
+	const subject = id === 'queue-api' ? 'queue-overview' : id === 'guide-api' ? id : id.replace(/-api$/, '');
+	for (const { label, ids } of serviceGroups) {
+		if (label === 'API references') continue;
+		const section = label === 'Start here' ? 'getting-started' : label.toLowerCase().replaceAll(' ', '-');
+		if (section === id || ids.includes(subject)) return section;
+	}
+	return 'getting-started';
+}

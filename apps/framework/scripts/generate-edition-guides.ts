@@ -1,3 +1,4 @@
+import { pythonPreview, pythonSection } from './python-preview';
 import { archives } from '../client/tagged';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -123,10 +124,12 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		{ language: 'go', label: 'Go', preview: true, guide: native.go },
 		{ language: 'rust', label: 'Rust', preview: true, guide: native.rust },
 	] as const;
-	const current = JSON.parse(await readFile(join(root, 'apps/framework/content/editions/guides-0.2.0.json'), 'utf8')) as Record<EditionRelease['language'], GuideSource>;
+	const current = JSON.parse(await readFile(join(root, 'apps/framework/content/editions/guides-0.2.0.json'), 'utf8')) as Record<typeof previous[number]['language'], GuideSource>;
+	const python = await readFile(join(root, 'apps/framework/content/editions/python-' + pythonPreview.version + '.md'), 'utf8');
 	const sources = [
 		...previous.map(({ language, label }) => ({ language, label, guide: current[language], version: '0.2.0', preview: false })),
 		...previous.map(item => ({ ...item, version: '0.1.0' })),
+		{ language: 'python', label: 'Python', preview: true, version: pythonPreview.version, guide: { ...pythonPreview, markdown: python } } as const,
 	];
 	const references: Record<string, { path: string; markdown: string }> = {};
 	for (const [version, content] of Object.entries({ '0.1.0': previousContracts, '0.2.0': currentContracts })) {
@@ -136,6 +139,16 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 	}
 	const editions: EditionRelease[] = sources.map(({ language, label, preview, guide, version }) => {
 		if (!publicSource(guide.markdown) || digest(guide.markdown) !== guide.sha256) throw new Error(`Invalid ${label} guide snapshot.`);
+		if (language === 'python') {
+			const authored = sections(guide.markdown);
+			if (authored.length !== registry.length) throw new Error('Incomplete Python preview.');
+			const pages = authored.map(({ title, body }, index) => {
+				if (registry[index]?.label !== title) throw new Error('Unexpected Python heading ' + title);
+				const { description, markdown } = pythonSection(body, index);
+				return { id: slug(title), title, description, markdown, ...renderGuide(markdown) };
+			});
+			return { language, label, version, versionLabel: version + ' · Developer preview', source: guide.source, sha256: guide.sha256, preview, sections: pages };
+		}
 		const { markdown: shared, path: contractPath } = references[version];
 		const sharedIds = new Set(marked.lexer(shared)
 			.flatMap(token => token.type === 'heading' ? [slug(token.text)] : []));
@@ -181,6 +194,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 	const index = Object.fromEntries(docArticles.map(({ id, label }) => {
 		const subjects = guideSubjects(id);
 		for (const edition of editions) {
+			if (edition.language === 'python') continue;
 			const available = new Set(edition.sections.flatMap(section => [section.id, ...section.topics.map(topic => topic.id)]));
 			if (!subjects.length || subjects.some(subject => !available.has(subject))) throw new Error('Missing ' + edition.label + ' mapping for ' + id);
 		}
@@ -190,7 +204,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		'/** Generated navigation without the article bodies. */\nexport const guideIndex: Record<string, string> = ' + JSON.stringify(index, null, '\t')
 		+ ';\nexport const versions: { version: string; ids: string[] }[] = ' + JSON.stringify(versions, null, '\t') + ';\n');
 	await writeFile(join(generated, 'edition-links.ts'),
-		`/** Generated edition URLs for lightweight navigation. */\nexport const guideVersions = ${JSON.stringify([...new Set(editions.map(item => item.version))])} as const;\nexport const editionLinks = ${JSON.stringify(editions.filter(item => item.version === editions[0]!.version).map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
+		`/** Generated edition URLs for lightweight navigation. */\nexport const guideVersions = ${JSON.stringify([...new Set(editions.filter(item => item.language !== 'python').map(item => item.version))])} as const;\nexport const editionLinks = ${JSON.stringify(editions.filter(item => item.version === editions[0]!.version || item.language === 'python').map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
 	await writeFile(join(generated, 'edition-guides.ts'),
 		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContracts: Record<string, { path: string; markdown: string }> = ${JSON.stringify(references)};\n`);
 }

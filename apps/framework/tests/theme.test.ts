@@ -58,7 +58,7 @@ test('the app uses Tailwind v4 with DOM Studio semantic themes and components', 
 	assert.match(docsStyles, /\.docs-code .*\.hljs-keyword/);
 	assert.match(codeExampleSource, /Tested output/);
 	assert.match(landingHeaderSource, /DomDropdown/);
-	assert.match(landingPageSource, /One framework for TypeScript, Go and Rust\./);
+	assert.match(landingPageSource, /One framework for TypeScript, Go, Rust and Python\./);
 	assert.match(frameworkDiagramSource, /VueFlow/);
 	assert.match(docsStyles, /@apply[^;]*bg-canvas/);
 	assert.match(docsStyles, /@apply[^;]*text-canvas-fg/);

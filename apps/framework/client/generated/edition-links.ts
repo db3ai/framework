@@ -15,5 +15,10 @@ export const editionLinks = [
 		"language": "rust",
 		"label": "Rust",
 		"version": "0.2.0"
+	},
+	{
+		"language": "python",
+		"label": "Python",
+		"version": "0.1.0a1"
 	}
 ] as const;

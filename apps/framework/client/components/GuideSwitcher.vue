@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { FrameworkLanguage } from '../editionGuideTypes';
 import { editionLinks, guideVersions } from '../generated/edition-links';
 import { guideIndex, versions } from '../generated/guide-index';
-import { availableGroups, guidePath } from '../guideNavigation';
+import { availableGroups, guidePath, pythonGuideSection } from '../guideNavigation';
 
 const props = defineProps<{
 	id: string;
@@ -14,7 +14,7 @@ const props = defineProps<{
 	choices?: { language: FrameworkLanguage; href: string; sectionOverview: boolean }[];
 }>();
 
-const catalogue = computed(() => availableGroups(props.version));
+const catalogue = computed(() => props.language === 'python' ? [] : availableGroups(props.version));
 const hasArticle = computed(() => Object.hasOwn(guideIndex, props.id));
 const returnVersion = ref(versions.find(tag => tag.version === 'v' + props.version && tag.ids.includes(props.id))?.version ?? 'main');
 
@@ -40,6 +40,8 @@ const source = computed(() => {
 /** Direct service links return to the reference, while long guide sections retain their topics. */
 function languagePath(language: FrameworkLanguage, version: string): string {
 	if (language === props.language) return guidePath(language, props.version, props.id);
+	if (language === 'python') return guidePath(language, version, pythonGuideSection(props.id));
+	if (props.language === 'python') return guidePath(language, version, props.id);
 	if (language === 'typescript' && hasArticle.value && (props.id !== 'ai' || returnVersion.value !== 'main')) {
 		return guidePath(language, returnVersion.value, props.id);
 	}
@@ -73,7 +75,8 @@ function openSelection(event: Event): void {
 				{{ tag.version }} · {{ tag.ids.includes(id) ? 'release' : 'page unavailable' }}
 			</option>
 			</template>
-			<option v-for="release in guideVersions" :key="release" :selected="version === release" :value="guidePath(language, release, id)">
+			<option v-if="language === 'python'" :value="guidePath(language, version, id)">{{ version }} · Developer preview</option>
+			<option v-for="release in language === 'python' ? [] : guideVersions" :key="release" :selected="version === release" :value="guidePath(language, release, id)">
 				{{ release }} · {{ language === 'typescript' ? 'Notes' : 'guide' }}
 			</option>
 		</select>

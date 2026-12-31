@@ -131,10 +131,10 @@ export function editionPath(language: FrameworkLanguage, version: string, sectio
 /** Identifies versioned guide URLs without loading their content. */
 export function parseEditionPath(value: string): { language: FrameworkLanguage; version: string; section: string } | null {
 	const path = new URL(value, 'https://db3.ai').pathname;
-	const match = /^\/framework\/docs\/(typescript|go|rust)\/([a-z0-9.-]+)\/([a-z0-9-]+)\/?$/.exec(path);
+	const match = /^\/framework\/docs\/(typescript|go|rust|python)\/([a-z0-9.-]+)\/([a-z0-9-]+)\/?$/.exec(path);
 	if (!match) return null;
 
 	const [, language, version, section] = match;
-	if (language !== 'typescript' && language !== 'go' && language !== 'rust') return null;
+	if (language !== 'typescript' && language !== 'go' && language !== 'rust' && language !== 'python') return null;
 	return { language, version, section };
 }

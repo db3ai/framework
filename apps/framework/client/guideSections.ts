@@ -33,7 +33,7 @@ function subjectIndex(release: EditionRelease): Map<string, EditionSection> {
 
 /** Compose a service page without copying examples or claiming API parity. */
 export function serviceSection(release: EditionRelease, id: string): EditionSection | undefined {
-	if (!Object.hasOwn(guideIndex, id)) return;
+	if (release.language === 'python' || !Object.hasOwn(guideIndex, id)) return;
 	const index = subjectIndex(release);
 	const parts = guideSubjects(id).map(subject => {
 		const part = index.get(subject);
@@ -55,6 +55,7 @@ export function serviceSection(release: EditionRelease, id: string): EditionSect
 
 /** Enumerate each URL once, retaining complete, authored section pages at legacy URLs. */
 export function editionPages(release: EditionRelease): EditionSection[] {
+	if (release.language === 'python') return release.sections;
 	const authored = new Set(release.sections.map(section => section.id));
 	return [...release.sections, ...Object.keys(guideIndex).filter(id => !authored.has(id)).map(id => serviceSection(release, id)!)];
 }
