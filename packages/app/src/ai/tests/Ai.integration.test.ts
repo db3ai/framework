@@ -362,6 +362,7 @@ describe('AI inside an application', () => {
 		}
 		await expect(new HelpAgent({ guidePath: 'help.md' }).run('Research the guide.')).rejects.toThrow('Max turns (8) exceeded');
 		expect(fetch).toHaveBeenCalledTimes(8);
+		expect(String(fetch.mock.calls[7][1]?.body)).not.toContain('last step this turn may take');
 		expect(await AiRateLimitReservation.query().count()).toBe(0);
 	});
 

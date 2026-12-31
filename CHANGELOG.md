@@ -5,6 +5,14 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App AI: what an agent says before calling a tool is saved as its own assistant message
+	(`eventType: 'assistant_update'`) where it was said, instead of all the turn's updates
+	streaming into one bubble that the final answer then replaced. New
+	`progressUpdateSeconds` (off by default) asks the model for a short update after that many
+	quiet seconds. New `reportAtTurnLimit` (off by default) for agents a person chats with: the
+	last of `maxTurns` is asked to stop and report, and a run that still calls a tool ends with
+	"I stopped after N steps" instead of rejecting with `Max turns (N) exceeded`.
+
 ## [0.2.0] - 2026-12-26
 
 - Create generates a Notes starter with passkeys, recovery, file workspaces,
