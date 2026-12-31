@@ -1,0 +1,26 @@
+[
+	{
+		"guide": "active-record",
+		"name": "ActiveRecord",
+		"input": "A database connection, a model and its field definitions.",
+		"action": "Loads rows as records and writes changes through the model.",
+		"policy": "Scope queries to the current account and enforce business rules.",
+		"terms": "database orm save rows persist"
+	},
+	{
+		"guide": "fields",
+		"name": "Fields",
+		"input": "A field type, its options and a value.",
+		"action": "Applies the field's validation, storage conversion and display rules.",
+		"policy": "Choose which fields may be set or returned.",
+		"terms": "column types transform format"
+	},
+	{
+		"guide": "migrations",
+		"name": "Migrations",
+		"input": "A target database and ordered schema changes.",
+		"action": "Applies changes and records which migrations have run.",
+		"policy": "Plan backups and keep old and new app versions compatible during rollout.",
+		"terms": "schema upgrade alter table"
+	}
+]

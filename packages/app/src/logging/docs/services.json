@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "logging",
+		"name": "Logging",
+		"input": "A log destination, severity, message and context.",
+		"action": "Writes a structured diagnostic event to the configured destination.",
+		"policy": "Choose useful identifiers and remove sensitive values.",
+		"terms": "logs diagnostics debug errors"
+	}
+]

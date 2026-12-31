@@ -1,3 +1,4 @@
+import { serviceArticles as serviceOwnedGuides } from './articles/serviceGuides';
 import { docAreas } from './docAreas';
 import { dockArticles } from './articles/dock';
 import { articleSections } from './articleContent';
@@ -168,14 +169,6 @@ export interface DocArticle {
 export interface DocNavigationGroup {
 	title: string;
 	articles: DocArticle[];
-}
-
-/**
- * Previous and next destinations surrounding one article.
- */
-export interface DocArticleNavigation {
-	previous: DocArticle | null;
-	next: DocArticle | null;
 }
 
 /**
@@ -964,6 +957,7 @@ const apiArticles: DocArticle[] = [
 
 export const docArticles: DocArticle[] = [
 	...startArticles,
+	...serviceOwnedGuides,
 	...dockArticles,
 	...guideArticles,
 	...serviceArticles,
@@ -1063,23 +1057,6 @@ export function searchDocumentation(query: string): DocArticle[] {
 		.slice(0, 12)
 		.map(result => result.article);
 }
-
-/**
- * Resolves the previous and next articles inside the active primary area.
- *
- * @param article - Current article used as the navigation anchor.
- * @returns Adjacent destinations, using null at either end of the area.
- */
-export function articleNavigation(article: DocArticle): DocArticleNavigation {
-	const areaArticles = docArticles.filter(candidate => candidate.area === article.area);
-	const index = areaArticles.findIndex(candidate => candidate.id === article.id);
-
-	return {
-		previous: index > 0 ? areaArticles[index - 1] : null,
-		next: index >= 0 && index < areaArticles.length - 1 ? areaArticles[index + 1] : null,
-	};
-}
-
 
 /**
  * Scores one article against normalized search terms.

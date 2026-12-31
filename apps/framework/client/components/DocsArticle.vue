@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight } from '@lucide/vue';
-import { computed } from 'vue';
+import ServicePanel from './ServicePanel.vue';
+import RunExample from './RunExample.vue';
+import GuidePager from './GuidePager.vue';
 import { articleSections, articleReferencePath } from '../articleContent';
-import { docAreas } from '../docAreas';
-import type { DocArticle, DocArticleNavigation, DocCodeSample } from '../docs';
-import { guidePath } from '../guideNavigation';
+import type { DocArticle, DocCodeSample } from '../docs';
+import { guidePath, type GuideNavigation } from '../guideNavigation';
 import GuideSwitcher from './GuideSwitcher.vue';
 import GuideMap from './GuideMap.vue';
 import DocsCodeExample from './DocsCodeExample.vue';
@@ -16,15 +16,13 @@ import VerifiedExample from './VerifiedExample.vue';
 const props = defineProps<{
 	article: DocArticle;
 	version?: string;
-	navigation: DocArticleNavigation;
+	navigation: GuideNavigation;
 }>();
 
 /** Preserve the selected release in article links and downloads. */
 function documentationPath(id: string, topic = ''): string {
 	return guidePath('typescript', props.version ?? 'main', id, topic);
 }
-
-const areaLabel = computed(() => docAreas.find(area => area.id === props.article.area)?.label ?? 'Docs');
 
 /**
  * Finds a code sample referenced by a content section.
@@ -41,20 +39,15 @@ function findCodeSample(id?: string): DocCodeSample | null {
 
 <template>
 	<article class="docs-article">
-		<GuideSwitcher :id="article.id" :source-path="article.sourcePath" language="typescript" :version="version ?? 'main'" />
-		<nav class="docs-breadcrumb" aria-label="Breadcrumb">
-			<span>{{ areaLabel }}</span>
-			<span aria-hidden="true">/</span>
-			<span>{{ article.group }}</span>
-			<span aria-hidden="true">/</span>
-			<strong>{{ article.label }}</strong>
-		</nav>
-
+		<GuideSwitcher :navigation="navigation" :id="article.id" :source-path="article.sourcePath" language="typescript" :version="version ?? 'main'" />
 		<header class="docs-article-header">
 			<h1>{{ article.title }}</h1>
 			<p><DocsInlineText :text="article.summary" /></p>
 		</header>
+		<ServicePanel :id="article.id" language="typescript" :version="version ?? 'main'" :test-path="article.testPath"
+			:example="article.sections.find(section => section.codeSampleId)?.id" />
 
+		<RunExample v-if="['validation', 'package-pure', 'add-a-service'].includes(article.id)" :key="article.id" :id="article.id" class="mt-6 xl:hidden" />
 		<GuideMap v-if="['app', 'welcome'].includes(article.id)" language="typescript" :version="version ?? 'main'" />
 		<a v-if="version" class="hidden text-primary underline xl:inline-block" :href="documentationPath(article.id) + '.md'">Read as Markdown</a>
 		<details class="mb-8 border-y border-border py-4 min-[1280px]:hidden" data-compact-contents>
@@ -105,32 +98,6 @@ function findCodeSample(id?: string): DocCodeSample | null {
 
 		<VerifiedExample v-if="article.verifiedExample" :example="article.verifiedExample" />
 
-		<nav class="docs-page-navigation" aria-label="Adjacent documentation pages">
-			<a
-				v-if="navigation.previous"
-				class="docs-page-link"
-				:href="documentationPath(navigation.previous.id)"
-				data-docs-navigation
-			>
-				<ArrowLeft :size="18" aria-hidden="true" />
-				<span>
-					<small>Previous</small>
-					<strong>{{ navigation.previous.label }}</strong>
-				</span>
-			</a>
-			<span v-else />
-			<a
-				v-if="navigation.next"
-				class="docs-page-link text-right"
-				:href="documentationPath(navigation.next.id)"
-				data-docs-navigation
-			>
-				<span>
-					<small>Next</small>
-					<strong>{{ navigation.next.label }}</strong>
-				</span>
-				<ArrowRight :size="18" aria-hidden="true" />
-			</a>
-		</nav>
+		<GuidePager :navigation="navigation" />
 	</article>
 </template>

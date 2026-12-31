@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RunExample from './RunExample.vue';
 import { ExternalLink, FileCode2, Package } from '@lucide/vue';
 import type { DocArticle } from '../docs';
 import { documentationPath } from '../siteRoutes';
@@ -22,6 +23,7 @@ function displaySourcePath(sourcePath: string): string {
 
 <template>
 	<aside class="docs-context-rail">
+		<RunExample v-if="['validation', 'package-pure', 'add-a-service'].includes(article.id)" :key="article.id" :id="article.id" />
 		<section>
 			<h2>On this page</h2>
 			<DocsSectionLinks :article="article" />

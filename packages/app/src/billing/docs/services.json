@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "billing",
+		"name": "Billing",
+		"input": "An account, prices and usage to meter.",
+		"action": "Tracks billable activity and connects it to billing operations.",
+		"policy": "Set prices, spending rules and access when payment fails.",
+		"terms": "stripe invoices credits charge"
+	}
+]

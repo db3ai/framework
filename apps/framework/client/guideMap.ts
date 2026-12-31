@@ -1,31 +1,16 @@
-/**
- * Stable page identities. Topics select complete authored examples from the edition guides.
- * The first item in each group is its starting point. API pages reuse the owning service.
- */
-export const groups = [
-	['Start here', 'welcome starter-app installation create-app project-structure app app-config apps config testing guide-workspace-notes guide-testing solve-a-problem package-app package-pure api-reference'],
-	['AI', 'ai ai-agents ai-conversations ai-memory ai-views ai-images ai-embeddings ai-usage ai-providers'],
-	['Authentication and security', 'auth security guide-auth cookbook-secrets'],
-	['Handle requests', 'guide-api validation url ssr cookbook-streams'],
-	['Handle data', 'active-record fields queries migrations cache storage media console guide-model-data guide-safe-migrations guide-files cookbook-transactions'],
-	['Realtime', 'websocket events in-app notifications realtime-kanban realtime-presence realtime-actions realtime-jobs realtime-chat realtime-deployments realtime-yjs realtime-ai realtime-approvals realtime-uploads realtime-inventory realtime-permissions'],
-	['Workflows', 'queue-overview scheduler flows mail billing guide-background cookbook-retries example-queue serialization'],
-	['Cloud', 'logging dock dock-processes dock-servers'],
-] as const;
-
 /** Shared subjects use authored heading IDs rather than translated labels or brittle line numbers. */
 const subjects: Record<string, string> = {
 	welcome: 'getting-started',
-	'starter-app': 'getting-started',
+	'starter-app': 'create-a-project-from-a-local-release',
 	installation: 'getting-started',
-	'create-app': 'getting-started',
+	'create-app': 'describe-an-app-api handle-http-failures',
 	'project-structure': 'read-application-configuration install-a-feature-app run-app-lifecycle-hooks',
 	app: 'read-application-configuration run-app-lifecycle-hooks memoize-request-lookups run-combined-or-separate-roles drain-and-cancel-http-work',
 	'app-config': 'read-application-configuration prepare-an-application-key',
 	apps: 'install-a-feature-app install-a-packaged-feature-app open-a-packaged-feature-in-the-browser show-app-navigation-for-the-current-viewer inspect-the-app-catalogue run-app-lifecycle-hooks manage-a-feature-app-online',
 	config: 'read-application-configuration',
 	testing: 'check-application-readiness run-release-roles-locally',
-	'guide-workspace-notes': 'getting-started',
+	'guide-workspace-notes': 'design-tables-from-files link-related-records page-and-filter-records',
 	'guide-testing': 'check-application-readiness run-release-roles-locally',
 	'solve-a-problem': 'handle-http-failures recover-from-a-database-outage inspect-failed-deliveries',
 	'package-app': 'inspect-the-app-catalogue install-a-packaged-feature-app',

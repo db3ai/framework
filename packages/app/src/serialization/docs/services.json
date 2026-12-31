@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "serialization",
+		"name": "Serialization",
+		"input": "A supported value and the types needed to restore it.",
+		"action": "Encodes the value for storage or transport and reconstructs it later.",
+		"policy": "Keep payloads compatible with the workers that read them.",
+		"terms": "serialize deserialize encode decode"
+	}
+]

@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "config",
+		"name": "Config",
+		"input": "Settings, defaults and environment values for this deployment.",
+		"action": "Resolves the values used to configure services.",
+		"policy": "Keep secrets on the server and choose safe defaults.",
+		"terms": "settings environment variables"
+	}
+]

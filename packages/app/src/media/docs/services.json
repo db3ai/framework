@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "media",
+		"name": "Media",
+		"input": "A managed folder, file content and metadata.",
+		"action": "Tracks files and their revisions so users can browse and preview them.",
+		"policy": "Choose permitted file types and who may share a revision.",
+		"terms": "image photo gallery version"
+	}
+]

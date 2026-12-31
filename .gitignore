@@ -11,3 +11,4 @@ output
 playwright-report
 test-results
 dump.rdb
+/apps/framework/client/generated/search/

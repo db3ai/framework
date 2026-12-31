@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "events",
+		"name": "Events",
+		"input": "An event, its data and registered listeners.",
+		"action": "Calls listeners for that event within the process.",
+		"policy": "Choose when to publish and which reactions need durable work.",
+		"terms": "listener emit subscribe"
+	}
+]

@@ -58,3 +58,24 @@ test('all section code references exist and code spans survive Markdown export',
 	}
 	assert.match(documentationArticleMarkdown(findArticle('active-record')!), /`save\(\)`/);
 });
+
+test('service guides, linked examples and the tests that import them stay in sync', async () => {
+	const { readFile } = await import('node:fs/promises');
+	const { readServiceGuides } = await import('../scripts/service-guides');
+	const { serviceGuides } = await import('../client/generated/service-guides');
+	const root = new URL('../../../', import.meta.url);
+	assert.deepEqual(await readServiceGuides(root), serviceGuides);
+	for (const guide of serviceGuides) {
+		assert.ok(findArticle(guide.id));
+		for (const section of guide.sections) {
+			for (const link of section.links ?? []) if (link.articleId) assert.ok(findArticle(link.articleId), link.articleId);
+		}
+	}
+	for (const [id, file] of [['concepts', 'createFirstServer'], ['ai-embeddings', 'prepareDocumentEmbeddings'], ['validation', 'validateNoteInput'], ['package-pure', 'selectNoteTags']] as const) {
+		const article = findArticle(id)!;
+		const source = article.examplePaths!.find(path => path.endsWith('/' + file + '.ts'))!;
+		const code = await readFile(new URL(source, root), 'utf8');
+		assert.ok(article.codeSamples?.some(sample => sample.code === code), id);
+		assert.ok((await readFile(new URL(article.testPath!, root), 'utf8')).includes('/examples/' + file), id);
+	}
+});

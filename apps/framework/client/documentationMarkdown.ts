@@ -1,10 +1,10 @@
 import { editionPages } from './guideSections';
-import { firstSteps, guidePath, orientation } from './guideNavigation';
+import { availableGroups, firstSteps, guidePath, orientation } from './guideNavigation';
 import { versions } from './generated/guide-index';
 import { editionIndexPath, editionReleases } from './editionGuides';
 import { editionPath } from './siteRoutes';
 import { articleSections, articleReferencePath } from './articleContent';
-import { docAreas, docArticles, type DocArticle, type DocCodeSample } from './docs';
+import { docArticles, type DocArticle, type DocCodeSample } from './docs';
 import { documentationSourceContent } from './generated/documentation-sources';
 import { frameworkAuthority } from './generated/framework-authority';
 import { frameworkPackageMetadata } from './generated/framework-metadata';
@@ -186,12 +186,11 @@ export function llmsText(options: DocumentationMarkdownOptions = {}): string {
 		].join('\n'),
 	];
 
-	for (const area of docAreas) {
-		const articles = docArticles.filter(article => article.area === area.id);
+	for (const area of availableGroups('main')) {
+		const articles = area.ids.map(id => docArticles.find(article => article.id === id)!);
 
 		blocks.push([
 			`## ${area.label}`,
-			area.description,
 			...articles.map(article => documentationIndexEntry(article, origin)),
 		].join('\n'));
 	}
@@ -229,7 +228,7 @@ export function llmsFullText(options: DocumentationMarkdownOptions = {}): string
 		...Object.entries(frameworkAuthority.declarationSources).map(([path, source]) => [source.trim(), `#${authorityAnchor('declaration', path)}`] as [string, string]),
 		...Object.entries(frameworkAuthority.behaviourTestSources).map(([path, source]) => [source.trim(), `#${authorityAnchor('test', path)}`] as [string, string]),
 	]);
-	const articles = docArticles.map(article => documentationArticleMarkdown(article, {
+	const articles = availableGroups('main').flatMap(group => group.ids).map(id => documentationArticleMarkdown(docArticles.find(article => article.id === id)!, {
 		origin,
 		includeSourceDocument: false,
 		sharedCodeReferences,

@@ -170,3 +170,28 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 		assert.equal((await server.inject('/framework/docs/' + path)).statusCode, 404, path);
 	}
 });
+
+/** The shared reader must be navigable before hydration, including on a preview gap. */
+test('the selected topic, chapter, adjacent pages and print volume agree across readers', async context => {
+	const server = await createDocsServer({ root: fileURLToPath(new URL('..', import.meta.url)), mode: 'production', logger: false });
+	context.after(() => server.close());
+	for (const edition of ['', 'typescript/v0.2.0/', 'typescript/0.2.0/', 'go/0.2.0/', 'rust/0.2.0/', 'python/0.1.0a1/']) {
+		const base = '/framework/docs/' + edition;
+		const page = await server.inject(base + 'ai-agents');
+		assert.equal(page.statusCode, 200);
+		assert.match(page.body, /aria-current="location"[^>]*><span[^>]*>08<\/span>\s*AI/);
+		assert.doesNotMatch(page.body, /aria-label="Find a topic"/);
+		assert.match(page.body, /aria-label="Search documentation"/);
+		assert.ok(page.body.includes('href="' + base + 'ai-agents" data-docs-navigation aria-current="page"'), base);
+		assert.ok(page.body.includes('rel="prev" href="' + base + 'ai"'));
+		assert.ok(page.body.includes('rel="next" href="' + base + 'ai-conversations"'));
+		assert.ok(page.body.includes('href="' + base + 'book"'));
+		const book = await server.inject(base + 'book');
+		assert.equal(book.statusCode, 200);
+		assert.equal(book.body.match(/class="book-chapter"/g)?.length, 11);
+		assert.match(book.body, /Print or save PDF/);
+		assert.match(book.body, /href="#chapter-8"/);
+		assert.doesNotMatch(book.body, /aria-label="Find a topic"/);
+	}
+	assert.equal((await server.inject('/framework/docs/python/0.2.0/book')).statusCode, 404);
+});

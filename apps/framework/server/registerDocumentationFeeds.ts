@@ -1,3 +1,4 @@
+import { availableGroups } from '../client/guideNavigation.js';
 import { archives } from '../client/tagged.js';
 import { editionPages } from '../client/guideSections.js';
 import { guideIntroduction } from '../client/documentationMarkdown.js';
@@ -64,7 +65,8 @@ export function registerDocumentationFeeds(
 	for (const { version, articles } of archives) {
 		const base = editionPath('typescript', version, 'llms.txt').slice(0, -'llms.txt'.length);
 		const archiveIndex = ['# TypeScript · framework-' + version];
-		for (const article of articles) {
+		for (const id of availableGroups(version).flatMap(group => group.ids)) {
+			const article = articles.find(item => item.id === id)!;
 			const canonical = new URL(base + article.id, origin);
 			archiveIndex.push('- [' + article.title + '](' + canonical + '.md)');
 			const markdown = documentationArticleMarkdown(article, { origin, catalogue: articles, includeSourceDocument: false })

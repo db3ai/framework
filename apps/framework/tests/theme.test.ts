@@ -49,7 +49,7 @@ test('the app uses Tailwind v4 with DOM Studio semantic themes and components', 
 	);
 	assert.doesNotMatch(headerSource, /versionItems|v1\.4\.0|['"]Next['"]/);
 	assert.match(sidebarSource, /DomDropdown/);
-	assert.match(searchSource, /DomCommandPalette/);
+	assert.match(searchSource, /DomDialog/);
 	assert.doesNotMatch(headerSource, /<select\b/);
 	assert.doesNotMatch(sidebarSource, /<select\b/);
 	assert.match(siteHeaderSource, /DomIconButton/);

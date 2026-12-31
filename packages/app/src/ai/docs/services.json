@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "ai",
+		"name": "AI",
+		"input": "A provider, model, instructions and any tools the agent may call.",
+		"action": "Runs the request and tracks provider usage.",
+		"policy": "Authorize each tool call and review output before applying changes.",
+		"terms": "llm chatbot language model"
+	}
+]

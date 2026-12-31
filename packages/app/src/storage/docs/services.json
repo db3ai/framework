@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "storage",
+		"name": "Storage",
+		"input": "A configured disk, a path and the bytes to write.",
+		"action": "Stores the file and makes it available to read by path.",
+		"policy": "Check access before accepting an upload or serving a download.",
+		"terms": "s3 bucket disk file upload download"
+	}
+]

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import DocsHeader from './components/DocsHeader.vue';
 import DocsSearch from './components/DocsSearch.vue';
 import LandingHeader from './components/LandingHeader.vue';
@@ -27,23 +27,8 @@ const notFound = ref(initialRoute.kind === 'not-found' || (initialRoute.kind ===
 const searchOpen = ref(false);
 const navigationOpen = ref(false);
 
-const searchFailed = ref(false);
 const loadingGuide = ref(false);
 let navigationId = 0;
-
-/** Load search data only after the palette opens, including via its keyboard shortcut. */
-async function prepareSearch(open: boolean): Promise<void> {
-	if (!open || reader.value) return;
-
-	searchFailed.value = false;
-	try {
-		reader.value = await import('./articleReader');
-	} catch {
-		searchFailed.value = true;
-	}
-}
-
-watch(searchOpen, prepareSearch);
 
 /**
  * Makes one article current through the canonical browser history path.
@@ -363,11 +348,6 @@ onBeforeUnmount(() => {
 			/>
 		</template>
 
-		<DocsSearch
-			v-model:open="searchOpen"
-			:reader="reader"
-			:failed="searchFailed"
-			@select="selectArticle"
-		/>
+		<DocsSearch v-model:open="searchOpen" language="typescript" version="main" />
 	</div>
 </template>

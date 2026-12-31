@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "security",
+		"name": "Security",
+		"input": "An application key and the value to protect.",
+		"action": "Encrypts private values and checks them when they are read.",
+		"policy": "Decide who can read the plaintext and where keys are kept.",
+		"terms": "secret encryption protect"
+	}
+]

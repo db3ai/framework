@@ -26,6 +26,7 @@ const serviceExamplePaths = {
 	helloApp: 'packages/app/src/apps/examples/hello/App.ts',
 	helloManifest: 'packages/app/src/apps/examples/hello/manifest.json',
 	helloDefinition: 'packages/app/src/apps/examples/helloDefinition.ts',
+	prepareDocumentEmbeddings: 'packages/app/src/ai/examples/prepareDocumentEmbeddings.ts',
 	helpAgent: 'packages/app/src/ai/examples/HelpAgent.ts',
 	createHelpImage: 'packages/app/src/ai/examples/createHelpImage.ts',
 	aiConversation: 'packages/app/src/ai/examples/Conversation.ts',

@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "url",
+		"name": "URLs",
+		"input": "A base address, path and query parameters.",
+		"action": "Builds a link for a browser or another service.",
+		"policy": "Choose which destinations and parameters are safe to share.",
+		"terms": "links addresses"
+	}
+]

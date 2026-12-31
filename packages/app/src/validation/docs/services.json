@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "validation",
+		"name": "Validation",
+		"input": "Incoming values and rules for each field.",
+		"action": "Checks the values and reports which rules failed.",
+		"policy": "Decide who may submit the change and how to show errors.",
+		"terms": "check input form invalid"
+	}
+]

@@ -30,7 +30,10 @@ export interface LandingUseCase {
 
 export const frameworkNavigation: LandingNavigationItem[] = [
 	{ label: 'Framework overview', value: 'welcome' },
+	{ label: 'How an app works', value: 'concepts' },
+	{ label: 'Framework structure', value: 'framework-structure' },
 	{ label: 'Application runtime', value: 'app' },
+	{ label: 'db3 Cloud', value: 'cloud' },
 	{ label: 'Project structure', value: 'project-structure' },
 ];
 

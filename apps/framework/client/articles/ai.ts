@@ -107,13 +107,16 @@ const images = guide({
 });
 
 const embeddings = guide({
+	examplePaths: ['packages/app/src/ai/examples/prepareDocumentEmbeddings.ts'],
 	id: 'ai-embeddings', label: 'Embeddings and structured data', title: 'Turn application content into data',
 	summary: 'Generate embedding vectors and validate structured output against your app’s schema.',
 	sections: [
 		{ id: 'embed', title: 'Generate an embedding', paragraphs: ['Load and authorize the source content in your app, then call `generateEmbedding(text)`. The result contains a vector, its model and the tracked request ID. The default model is `text-embedding-3-small`.', 'Store the vector with its model and source revision in your application’s search index. Embed queries with the same model and keep tenant filters on retrieval. This API generates vectors; your app chooses the index, similarity search and retrieval policy.'], codeSampleId: 'embedding' },
+		{ id: 'passages', title: 'Prepare a document for search', paragraphs: ['The service example splits a document into passages and embeds each one with the document title as context. The integration test imports this function and checks the returned passage and vector.'], codeSampleId: 'passages' },
 		{ id: 'structured', title: 'Generate schema-validated output', paragraphs: ['Use `generateStructured()` when your feature needs data instead of prose. Supply a Zod schema and a stable schema name. The service sends the JSON schema to the provider, parses its output and validates it before returning `data`.', 'The result also includes text and tracking IDs. A schema validates structure, not factual accuracy; check domain constraints before saving or acting on generated values. Agent subclasses can also override `outputType()` for structured final output.'], codeSampleId: 'structured' },
 	], codeSamples: [
 		{ id: 'embedding', title: 'Inside your server feature', language: 'typescript', code: "const result = await app().ai.generateEmbedding(note.body);\nconsole.log(result.vector, result.model, result.aiRequestId);" },
+		{ id: 'passages', title: 'prepareDocumentEmbeddings.ts', language: 'typescript', code: examples.prepareDocumentEmbeddings ?? '' },
 		{ id: 'structured', title: 'Extract a typed title', language: 'typescript', code: "import { z } from 'zod';\n\nconst result = await app().ai.generateStructured({\n\tinstructions: 'Extract a short title from the supplied note.',\n\tinput: note.body,\n\tschemaName: 'note',\n\tschema: z.object({ title: z.string() }),\n});\nconsole.log(result.data.title);" },
 	], relatedIds: ['ai-agents', 'ai-usage', 'ai-api'],
 });

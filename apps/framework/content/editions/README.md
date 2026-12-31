@@ -43,7 +43,7 @@ The release picker separates development from snapshots, following
 
 1. Pick a stable article ID. Keep it independent of the display title and package name.
    Register the TypeScript article in `client/docs.ts` with its service source and tests.
-2. Add the ID once to a group in `client/guideMap.ts`. API pages inherit their
+2. Add the ID once to a chapter in `client/guideNavigation.ts`. Use `client/guideMap.ts` to select the matching examples. API pages inherit their
    service's mapping. Map the ID to complete headings from the Notes guides.
    If the available workflow only illustrates part of the article, mark it in
    `isRelatedGuide`. Never generate an API by translating a method name.
@@ -86,4 +86,4 @@ disabled in the release picker and direct requests return 404.
 
 ## Python preview
 
-The Python guide has a separate release line. Copy `docs/EDITION.md` from the public Python tag to `python-<version>.md` and verify the guide and wheel SHA-256 values in `scripts/python-preview.ts`. The generator adapts checkout commands for the released wheel. The switcher maps service pages to the eight shared sections while Python support is limited to workers and local AI.
+The Python guide has a separate release line. Copy `docs/EDITION.md` from the public Python tag to `python-<version>.md` and verify the guide and wheel SHA-256 values in `scripts/python-preview.ts`. The generator adapts checkout commands for the released wheel. Language switches keep the page ID. Map tested examples in `client/guideSections.ts`. A known topic without a Python example explains the preview scope and links to the TypeScript guide. Unknown IDs and releases still return 404.

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { articleNavigation, docArticles, findArticle, navigationGroups, type DocArticle } from '../docs';
+import { docArticles, findArticle, type DocArticle } from '../docs';
 import DocsArticle from './DocsArticle.vue';
 import DocsOnThisPage from './DocsOnThisPage.vue';
 import DocsSidebar from './DocsSidebar.vue';
-import GlobalDocsRail from './GlobalDocsRail.vue';
+import { guideNavigation } from '../guideNavigation';
 
 const props = defineProps<{
 	article: DocArticle;
@@ -15,11 +15,7 @@ const emit = defineEmits<{
 	select: [article: DocArticle];
 }>();
 
-const groups = computed(() => navigationGroups(
-	props.article.area,
-	props.article.area === 'api' ? props.article.packageName : undefined,
-));
-const adjacentArticles = computed(() => articleNavigation(props.article));
+const navigation = computed(() => guideNavigation('typescript', 'main', props.article.id));
 const relatedArticles = computed(() => (props.article.relatedIds ?? [])
 	.map(id => findArticle(id))
 	.filter((article): article is DocArticle => Boolean(article)));
@@ -34,17 +30,15 @@ function selectPackage(packageName: string): void {
 
 <template>
 	<div class="docs-workspace">
-		<GlobalDocsRail :active-area="article.area" />
 		<DocsSidebar
-			:active-article-id="article.id"
+			:navigation="navigation"
 			:active-package="article.packageName"
-			:groups="groups"
 			:open="navigationOpen"
 			@close="emit('close')"
 			@select-package="selectPackage"
 		/>
 		<main id="main" tabindex="-1" class="min-w-0 border-border xl:border-r">
-			<DocsArticle :article="article" :navigation="adjacentArticles" />
+			<DocsArticle :article="article" :navigation="navigation" />
 		</main>
 		<DocsOnThisPage :article="article" :related-articles="relatedArticles" />
 	</div>

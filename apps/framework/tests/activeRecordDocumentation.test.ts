@@ -1,3 +1,5 @@
+import { findEditionPage } from '../client/editionGuides';
+import { parseEditionPath } from '../client/siteRoutes';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { docArticles, findArticle } from '../client/docs';
@@ -60,7 +62,10 @@ test('contextual links resolve to real articles and section anchors', () => {
 		for (const section of article.sections) {
 			for (const link of section.links ?? []) {
 				if (link.href) {
-					assert.equal(new URL(link.href).protocol, 'https:');
+					const edition = parseEditionPath(link.href);
+					if (link.href.startsWith('/framework/docs/') && edition) {
+						assert.ok(findEditionPage(edition.language, edition.version, edition.section), link.href);
+					} else assert.equal(new URL(link.href).protocol, 'https:');
 					continue;
 				}
 				const target = findArticle(link.articleId!);

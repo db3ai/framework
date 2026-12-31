@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "ssr",
+		"name": "Server rendering",
+		"input": "A request, a renderer and the build's asset manifest.",
+		"action": "Combines rendered content, assets and initial browser state into an HTML response.",
+		"policy": "Select the data this visitor is allowed to see.",
+		"terms": "server side rendering hydration html"
+	}
+]

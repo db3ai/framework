@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "notifications",
+		"name": "Notifications",
+		"input": "A recipient, message and configured delivery channels.",
+		"action": "Routes the notice to the chosen channels.",
+		"policy": "Respect preferences and decide when a notice is useful.",
+		"terms": "push alerts notify"
+	}
+]

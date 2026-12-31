@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "mail",
+		"name": "Mail",
+		"input": "A transport, sender, recipient and message content.",
+		"action": "Hands the message to the transport and reports the send outcome.",
+		"policy": "Choose when to send and handle delivery failures.",
+		"terms": "email smtp send"
+	}
+]

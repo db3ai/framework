@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "app",
+		"name": "App",
+		"input": "Configuration and the services a process needs.",
+		"action": "Starts one application and supplies request context to its services.",
+		"policy": "Choose which services to enable and when to shut down.",
+		"terms": "startup boot lifecycle"
+	}
+]

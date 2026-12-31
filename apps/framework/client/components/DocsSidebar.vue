@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { DomDropdown } from '@getdom/studio/vue';
-import { ChevronRight, Package, X } from '@lucide/vue';
+import { Package, X } from '@lucide/vue';
 import { computed } from 'vue';
-import type { DocArticle, DocNavigationGroup } from '../docs';
-import { documentationPath } from '../siteRoutes';
+import type { GuideNavigation } from '../guideNavigation';
+import GuideContents from './GuideContents.vue';
 
 const props = defineProps<{
-	activeArticleId: string;
+	navigation: GuideNavigation;
 	activePackage: string;
-	groups: DocNavigationGroup[];
 	open: boolean;
 }>();
 
@@ -77,30 +76,12 @@ function selectPackage(packageName: string): void {
 				:items="packageItems"
 				:label="activePackage"
 				:focus-value="activePackage"
-				trigger-class="docs-select w-full justify-between"
+				trigger-class="docs-select inline-flex w-full items-center justify-between gap-1 whitespace-nowrap"
 				width="min-w-[14rem]"
 				@select="selectPackage"
 			/>
 		</div>
 
-		<nav class="space-y-5" aria-label="Current documentation section">
-			<section v-for="group in groups" :key="group.title">
-				<h2 class="docs-sidebar-heading">{{ group.title }}</h2>
-				<div class="mt-1 space-y-0.5">
-					<a
-						v-for="article in group.articles"
-						:key="article.id"
-						class="docs-sidebar-link"
-						:class="{ 'is-active': activeArticleId === article.id }"
-						:href="documentationPath(article.id)"
-						data-docs-navigation
-						:aria-current="activeArticleId === article.id ? 'page' : undefined"
-					>
-						<span>{{ article.label }}</span>
-						<ChevronRight :size="14" aria-hidden="true" />
-					</a>
-				</div>
-			</section>
-		</nav>
+		<GuideContents :navigation="navigation" />
 	</aside>
 </template>

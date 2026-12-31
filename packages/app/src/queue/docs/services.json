@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "queue-overview",
+		"name": "Queue",
+		"input": "A registered job name, a payload and a queue with a worker.",
+		"action": "Accepts the job for processing. A worker runs it and records the outcome.",
+		"policy": "Make retries safe and check completion before showing a result.",
+		"terms": "background jobs asynchronous worker later defer retry task tasks"
+	}
+]

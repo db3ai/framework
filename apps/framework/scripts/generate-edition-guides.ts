@@ -1,3 +1,4 @@
+import { serviceGuides } from '../client/generated/service-guides';
 import { pythonPreview, pythonSection } from './python-preview';
 import { archives } from '../client/tagged';
 import { createHash } from 'node:crypto';
@@ -185,6 +186,27 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 			sections: guideSections,
 		};
 	});
+	// Reuse service-owned prose and resolve every relative guide link inside the selected edition.
+	for (const edition of editions) {
+		for (const article of serviceGuides) {
+			if (edition.language === 'python' && article.id === 'ai-server') continue;
+			const authored = edition.sections.find(section => section.id === article.id);
+			if (authored && edition.language === 'python') continue;
+			const source = await readFile(join(root, article.sourcePath), 'utf8');
+			const body = source.slice(source.indexOf('\n## ') + 1)
+				.replace(/^## /gm, '### ')
+				.replace(/\]\(\/framework\/docs\/([a-z0-9-]+)\)/g, '](/framework/docs/' + edition.language + '/' + edition.version + '/$1)')
+				.trim();
+			const preview = edition.language === 'python' && article.id.startsWith('cloud-')
+				? '> Python workers currently run separately. The Python preview does not include db3 Cloud deployment.\n\n' : '';
+			const samples = (article.codeSamples ?? []).filter(sample => edition.language === 'typescript' || sample.id === 'layout').map(sample =>
+				'\n\n### ' + sample.title + '\n\n```' + sample.language + '\n' + sample.code.trimEnd() + '\n```').join('');
+			const markdown = preview + (authored ? body + '\n\n' + authored.markdown : body) + samples;
+			const page = { id: article.id, title: article.title, description: article.summary, markdown, ...renderGuide(markdown) };
+			if (authored) Object.assign(authored, page);
+			else edition.sections.push(page);
+		}
+	}
 	const versions = archives.map(({ version, articles, sha256, commit }) => {
 		if (!/^v\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{40}$/.test(commit) || digest(JSON.stringify(articles)) !== sha256) {
 			throw new Error('Invalid TypeScript release snapshot ' + version);
@@ -194,7 +216,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 	const index = Object.fromEntries(docArticles.map(({ id, label }) => {
 		const subjects = guideSubjects(id);
 		for (const edition of editions) {
-			if (edition.language === 'python') continue;
+			if (edition.language === 'python' || edition.sections.some(section => section.id === id)) continue;
 			const available = new Set(edition.sections.flatMap(section => [section.id, ...section.topics.map(topic => topic.id)]));
 			if (!subjects.length || subjects.some(subject => !available.has(subject))) throw new Error('Missing ' + edition.label + ' mapping for ' + id);
 		}

@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "flows",
+		"name": "Flows",
+		"input": "A workflow definition, inputs and handlers for its steps.",
+		"action": "Runs the steps and records their progress.",
+		"policy": "Decide where approval is needed and how to recover a failed step.",
+		"terms": "workflow automation pipeline"
+	}
+]

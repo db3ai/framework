@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "apps",
+		"name": "Sub apps",
+		"input": "A manifest, entry point and feature code such as routes, models and screens.",
+		"action": "Discovers the feature and connects it to the host application's lifecycle.",
+		"policy": "Define the feature boundary and who can use it.",
+		"terms": "plugin module feature install subapp"
+	}
+]

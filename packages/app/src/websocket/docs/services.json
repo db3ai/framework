@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "websocket",
+		"name": "WebSockets",
+		"input": "A connection, an authorized subscription and a message.",
+		"action": "Delivers updates to connected clients.",
+		"policy": "Recheck permissions and recover missed changes on reconnect.",
+		"terms": "live updates real time socket"
+	}
+]

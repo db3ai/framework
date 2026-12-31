@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "scheduler",
+		"name": "Scheduler",
+		"input": "A job, a schedule and the time zone it follows.",
+		"action": "Arranges for a queue worker to run the job when it is due.",
+		"policy": "Choose how to handle missed or repeated work.",
+		"terms": "cron recurring every night daily timer"
+	}
+]

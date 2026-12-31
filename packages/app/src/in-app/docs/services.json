@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "in-app",
+		"name": "In-app messages",
+		"input": "A recipient and a message to keep in the application.",
+		"action": "Stores inbox items and tracks read state.",
+		"policy": "Choose recipients and actions for each message.",
+		"terms": "inbox unread"
+	}
+]

@@ -3,8 +3,8 @@ import test from 'node:test';
 import { docArticles } from '../client/docs';
 import { editionReleases, editionSwitches, findEditionPage } from '../client/editionGuides';
 import { guideIndex, versions } from '../client/generated/guide-index';
-import { availableGroups, firstSteps, guidePath, pythonGuideSection } from '../client/guideNavigation';
-import { guideSubjects, isRelatedGuide } from '../client/guideMap';
+import { availableGroups, firstSteps, guidePath, guideNavigation } from '../client/guideNavigation';
+import { isRelatedGuide } from '../client/guideMap';
 import { editionPages } from '../client/guideSections';
 import { parseEditionPath } from '../client/siteRoutes';
 import { archives } from '../client/tagged';
@@ -16,23 +16,26 @@ test('each reference page has exactly one service group and a usable destination
 	for (const release of editionReleases) {
 		const pages = editionPages(release);
 		assert.equal(new Set(pages.map(page => page.id)).size, pages.length);
-		if (release.language === 'python') {
-			assert.equal(pages.length, 8);
-			for (const id of ids) assert.ok(findEditionPage('python', release.version, pythonGuideSection(id)), id);
-			assert.equal(pythonGuideSection('queue-api'), 'workflows');
-			assert.equal(pythonGuideSection('ai-embeddings'), 'ai');
-			assert.equal(findEditionPage('python', '0.2.0', 'ai'), null);
-			continue;
+		assert.deepEqual(pages.map(page => page.id), availableGroups('0.2.0').flatMap(group => group.ids));
+		for (const [offset, section] of pages.entries()) {
+			const navigation = guideNavigation(release.language, release.version, section.id);
+			assert.ok(navigation.current.label);
+			assert.equal(navigation.previous?.id, pages[offset - 1]?.id);
+			assert.equal(navigation.next?.id, pages[offset + 1]?.id);
+			for (const link of section.html.matchAll(/href="(\/framework\/docs\/[^"]+)"/g)) {
+				const target = parseEditionPath(link[1]!);
+				if (target) assert.ok(findEditionPage(target.language, target.version, target.section), link[1]);
+			}
 		}
 		for (const id of ids) {
 			const page = findEditionPage(release.language, release.version, id);
 			assert.ok(page, release.label + ' ' + id);
-			assert.ok(guideSubjects(id).length && page.section.markdown.trim() && page.section.html.trim(), id);
+			assert.ok(page.section.markdown.trim() && page.section.html.trim(), id);
 			const topics = page.section.topics.map(item => item.id);
 			assert.equal(new Set(topics).size, topics.length, id);
 			for (const topic of topics) assert.ok(page.section.html.includes('id="' + topic + '"'), topic);
 			for (const choice of editionSwitches(page)) assert.equal(parseEditionPath(choice.href)?.section, id);
-			if (isRelatedGuide(id)) assert.match(page.section.description, /Related/);
+			if (release.language !== 'python' && isRelatedGuide(id)) assert.match(page.section.description, /Related/);
 		}
 		assert.equal(findEditionPage(release.language, release.version, 'constructor'), null);
 	}
@@ -56,8 +59,21 @@ test('switching languages retains the selected Notes release and service', () =>
 			const page = findEditionPage(language, version, 'queue-overview');
 			assert.ok(page);
 			const choices = editionSwitches(page);
-			assert.deepEqual(choices.map(item => item.language), ['typescript', 'go', 'rust']);
-			for (const item of choices) assert.equal(item.href, guidePath(item.language, version, 'queue-overview'));
+			assert.deepEqual(choices.map(item => item.language), ['typescript', 'go', 'rust', 'python']);
+			for (const item of choices) assert.equal(item.href, guidePath(item.language, item.language === 'python' ? '0.1.0a1' : version, 'queue-overview'));
 		}
 	}
+});
+
+test('edition gaps explain availability and preserve exact topic identity in both directions', () => {
+	const python = findEditionPage('python', '0.1.0a1', 'ai-agents')!;
+	assert.match(python.section.description, /no dedicated guide/);
+	assert.match(python.section.html, /\/framework\/docs\/ai-agents/);
+	assert.match(findEditionPage('python', '0.1.0a1', 'ai-server')!.section.markdown, /db3-ai prepare/);
+	assert.match(findEditionPage('go', '0.2.0', 'ai-server')!.section.description, /Python only/);
+	assert.equal(findEditionPage('python', '0.2.0', 'ai'), null);
+	const agent = findEditionPage('rust', '0.2.0', 'ai-agents')!;
+	const switches = editionSwitches(agent, 'run-a-file-defined-agent');
+	assert.match(switches.find(item => item.language === 'go')!.href, /ai-agents#run-a-file-defined-agent$/);
+	assert.match(switches.find(item => item.language === 'python')!.href, /python\/0.1.0a1\/ai-agents$/);
 });

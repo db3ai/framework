@@ -1,7 +1,7 @@
 import { createSSRApp, type App as VueApplication } from 'vue';
 import { versions } from './generated/guide-index';
 import App from './App.vue';
-import { parseDocumentationRoute, parseEditionPath } from './siteRoutes';
+import { parseBookPath, parseDocumentationRoute, parseEditionPath } from './siteRoutes';
 
 /**
  * Creates an isolated hydratable documentation application for one URL.
@@ -13,6 +13,14 @@ import { parseDocumentationRoute, parseEditionPath } from './siteRoutes';
  * @returns Vue SSR application ready for rendering or hydration.
  */
 export async function createDocsApp(initialLocation: string): Promise<VueApplication> {
+	const book = parseBookPath(initialLocation);
+	if (book) {
+		const { default: BookApp } = await import('./components/BookApp.vue');
+		const source = book.version === 'main' ? { ...book, articles: (await import('./docs')).docArticles }
+			: book.version.startsWith('v') ? { ...book, articles: (await import(`../content/editions/typescript-${book.version.slice(1)}.json`, { with: { type: 'json' } })).default.articles }
+			: { ...book, release: (await import('./editionGuides')).editionReleases.find(item => item.language === book.language && item.version === book.version) };
+		return createSSRApp(BookApp, { source });
+	}
 	const edition = parseEditionPath(initialLocation);
 	if (edition?.language === 'typescript' && versions.some(tag => tag.version === edition.version && tag.ids.includes(edition.section))) {
 		const [{ default: TaggedApp }, { default: archive }] = await Promise.all([

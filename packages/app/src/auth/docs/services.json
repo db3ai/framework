@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "auth",
+		"name": "Auth",
+		"input": "An account lookup, sign-in method and session settings.",
+		"action": "Verifies identity and manages the signed-in session.",
+		"policy": "Check which records and actions this account may access.",
+		"terms": "login log in sign in authentication password passkey"
+	}
+]

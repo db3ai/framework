@@ -1,0 +1,10 @@
+[
+	{
+		"guide": "cache",
+		"name": "Cache",
+		"input": "A store, a key, a value and a lifetime.",
+		"action": "Reuses a stored value until it expires or is removed.",
+		"policy": "Include the right account scope and invalidate stale entries.",
+		"terms": "ttl speed reuse"
+	}
+]

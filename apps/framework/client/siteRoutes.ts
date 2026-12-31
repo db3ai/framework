@@ -1,3 +1,5 @@
+import { guideVersions, editionLinks } from './generated/edition-links';
+import { versions } from './generated/guide-index';
 import type { FrameworkLanguage } from './editionGuideTypes';
 
 export const LANDING_PATH = '/framework';
@@ -137,4 +139,17 @@ export function parseEditionPath(value: string): { language: FrameworkLanguage; 
 	const [, language, version, section] = match;
 	if (language !== 'typescript' && language !== 'go' && language !== 'rust' && language !== 'python') return null;
 	return { language, version, section };
+}
+
+/** Recognise only known book editions, leaving invalid release paths to the usual 404. */
+export function parseBookPath(value: string) {
+	const path = new URL(value, 'https://db3.ai').pathname;
+	if (path === '/framework/docs/book') return { language: 'typescript' as const, version: 'main', label: 'TypeScript' };
+	const route = parseEditionPath(value);
+	if (route?.section !== 'book') return null;
+	const { language, version } = route;
+	const choice = editionLinks.find(item => item.language === language);
+	const tagged = language === 'typescript' && versions.some(item => item.version === version);
+	if (!choice || !(tagged || (language === 'python' ? choice.version === version : guideVersions.some(item => item === version)))) return null;
+	return { language, version, label: choice.label };
 }

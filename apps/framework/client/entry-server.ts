@@ -5,7 +5,7 @@ import { archives } from './tagged';
 import { findArticle } from './docs';
 import { documentationPageMetadata, type DocumentationPageMetadata } from './pageMetadata';
 import { findEditionPage } from './editionGuides';
-import { editionPath, parseDocumentationRoute, parseEditionPath } from './siteRoutes';
+import { editionPath, parseBookPath, parseDocumentationRoute, parseEditionPath } from './siteRoutes';
 import { findLearningCourse } from './learning';
 
 /** Hydration state shared with the documentation client entry. */
@@ -32,10 +32,14 @@ export const render: SsrRenderer<DocsHydrationState> = async context => {
 	const article = route.kind === 'article' ? findArticle(route.articleId) : null;
 	const tagged = editionRoute?.language === 'typescript'
 		? archives.find(tag => tag.version === editionRoute.version)?.articles.find(item => item.id === editionRoute.section) : undefined;
-	const notFound = !tagged && !edition && (route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId)));
+	const book = parseBookPath(location);
+	const notFound = !book && !tagged && !edition && (route.kind === 'not-found' || (route.kind === 'article' && !article) || (route.kind === 'learning' && Boolean(route.courseId) && !findLearningCourse(route.courseId)));
 	const application = await createDocsApp(location);
 
-	const metadata: DocumentationPageMetadata = tagged && editionRoute ? {
+	const metadata: DocumentationPageMetadata = book ? {
+		title: 'db3 Framework · ' + book.label + ' ' + book.version + ' · Developer guide',
+		canonicalPath: url.pathname, robots: 'noindex, follow',
+	} : tagged && editionRoute ? {
 		...documentationPageMetadata('article', tagged),
 		title: tagged.title + ' · TypeScript ' + editionRoute.version + ' | db3 Framework',
 		canonicalPath: editionPath('typescript', editionRoute.version, tagged.id),
