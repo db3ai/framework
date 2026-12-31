@@ -1,7 +1,9 @@
-import type { BillingConfig, BillingCreditBucket, BillingPlan, BillingPrice } from './contracts';
+import type { BillingAmount, BillingConfig, BillingCreditBucket, BillingCreditPack, BillingCurrency, BillingPlan, BillingPrice } from './contracts';
 
 const PRICE_PER = ['month', 'day', 'use'] as const;
 const KEY = /^[a-z0-9][a-z0-9._-]*$/;
+const CURRENCY = /^[a-z]{3}$/;
+const COUNTRY = /^[A-Z]{2}$/;
 
 /** Thrown when `db3/billing.json` is invalid; `path` names the bad field. */
 export class BillingConfigError extends Error {
@@ -20,24 +22,49 @@ export class BillingConfigError extends Error {
 export function parseBillingConfig(input: unknown): BillingConfig {
 	const root = object(input, '');
 	const currency = string(root.currency, 'currency');
-	if (!/^[a-z]{3}$/.test(currency)) throw new BillingConfigError('currency', 'must be a lower-case ISO 4217 code');
-	const prices: Record<string, BillingPrice> = {};
+	if (!CURRENCY.test(currency)) throw new BillingConfigError('currency', 'must be a lower-case ISO 4217 code');
+	const currencies = new Map<string, BillingCurrency>();
+	const countries = new Set<string>();
+	for (const [code, value] of Object.entries(object(root.currencies ?? {}, 'currencies'))) {
+		const path = `currencies.${code}`;
+		if (!CURRENCY.test(code) || code === currency) throw new BillingConfigError(path, 'must be a lower-case ISO 4217 code other than the main currency');
+		const entry = object(value, path);
+		const rate = entry.rate;
+		if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) throw new BillingConfigError(`${path}.rate`, `must be a number above 0: one ${currency} in ${code}, such as 0.8`);
+		const list = entry.countries ?? [];
+		if (!Array.isArray(list) || list.some(country => typeof country !== 'string' || !COUNTRY.test(country))) throw new BillingConfigError(`${path}.countries`, 'must be a list of upper-case ISO 3166 country codes, such as ["GB"]');
+		for (const country of list as string[]) {
+			if (countries.has(country)) throw new BillingConfigError(`${path}.countries`, `${country} is listed under two currencies`);
+			countries.add(country);
+		}
+		currencies.set(code, { rate, countries: [...list as string[]] });
+	}
+	const money = (value: Record<string, unknown>, path: string, read: (input: unknown, at: string) => number = amount): BillingAmount => {
+		const result = read(value.amount, `${path}.amount`);
+		if (value.amounts === undefined) return { amount: result };
+		const amounts = Object.entries(object(value.amounts, `${path}.amounts`)).map(([code, other]) => {
+			if (!currencies.has(code)) throw new BillingConfigError(`${path}.amounts.${code}`, 'names no currency in currencies');
+			return [code, read(other, `${path}.amounts.${code}`)] as const;
+		});
+		return { amount: result, amounts: Object.fromEntries(amounts) };
+	};
+	const prices = new Map<string, BillingPrice>();
 	for (const [key, value] of entries(root.prices, 'prices')) {
 		const path = `prices.${key}`;
 		const price = object(value, path);
 		const per = string(price.per, `${path}.per`);
 		if (!PRICE_PER.includes(per as BillingPrice['per'])) throw new BillingConfigError(`${path}.per`, `must be one of ${PRICE_PER.join(', ')}`);
-		prices[key] = { per: per as BillingPrice['per'], amount: amount(price.amount, `${path}.amount`), label: string(price.label, `${path}.label`) };
+		prices.set(key, { per: per as BillingPrice['per'], ...money(price, path), label: string(price.label, `${path}.label`) });
 	}
 	const credits: Record<string, BillingCreditBucket> = {};
 	for (const [key, value] of entries(root.credits ?? {}, 'credits')) {
 		const path = `credits.${key}`;
 		const bucket = object(value, path);
-		const packs: Record<string, { amount: number; credits: number }> = {};
+		const packs: Record<string, BillingCreditPack> = {};
 		for (const [packKey, packValue] of entries(bucket.packs, `${path}.packs`)) {
 			const pack = object(packValue, `${path}.packs.${packKey}`);
 			packs[packKey] = {
-				amount: positive(pack.amount, `${path}.packs.${packKey}.amount`),
+				...money(pack, `${path}.packs.${packKey}`, positive),
 				credits: positive(pack.credits, `${path}.packs.${packKey}.credits`),
 			};
 		}
@@ -61,7 +88,7 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 		const path = `plans.${key}`;
 		const plan = object(value, path);
 		const price = string(plan.price, `${path}.price`);
-		if (!Object.hasOwn(prices, price) || prices[price].per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
+		if (prices.get(price)?.per !== 'month') throw new BillingConfigError(`${path}.price`, 'must name a month price in prices');
 		const planCredits = Object.fromEntries(entries(plan.credits ?? {}, `${path}.credits`).map(([bucket, amountValue]) => {
 			if (!Object.hasOwn(credits, bucket)) throw new BillingConfigError(`${path}.credits.${bucket}`, 'names no bucket in credits');
 			return [bucket, positive(amountValue, `${path}.credits.${bucket}`)] as const;
@@ -72,13 +99,14 @@ export function parseBillingConfig(input: unknown): BillingConfig {
 	let platformFee: BillingConfig['platformFee'];
 	if (root.platformFee !== undefined) {
 		const fee = object(root.platformFee, 'platformFee');
-		platformFee = { amount: amount(fee.amount, 'platformFee.amount'), label: string(fee.label, 'platformFee.label') };
+		platformFee = { ...money(fee, 'platformFee'), label: string(fee.label, 'platformFee.label') };
 	}
 	return {
 		currency,
+		currencies: Object.fromEntries(currencies),
 		graceDays: amount(root.graceDays, 'graceDays'),
 		newAccountSpendLimit: amount(root.newAccountSpendLimit, 'newAccountSpendLimit'),
-		prices,
+		prices: Object.fromEntries(prices),
 		credits,
 		plans,
 		...(platformFee ? { platformFee } : {}),

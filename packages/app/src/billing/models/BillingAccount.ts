@@ -19,8 +19,10 @@ export class BillingAccount extends ActiveRecord {
 			cardExpYear: field.integer({ column: 'card_exp_year', unsigned: true }),
 			cardFingerprint: field.string({ column: 'card_fingerprint', length: 255, maxLength: 255, index: true, hidden: true, comment: 'Same value for the same card across accounts.' }),
 			cardCountry: field.string({ column: 'card_country', length: 2, maxLength: 2 }),
+			currency: field.string({ length: 3, maxLength: 3, comment: 'Lower-case ISO 4217 code the owner pays in; null pays in the main currency of db3/billing.json.' }),
+			currencyLockedAt: field.timestamp({ column: 'currency_locked_at', comment: 'When the first charge or checkout went to the provider; the currency cannot change after it.' }),
 			complimentary: field.boolean({ required: true, default: false, comment: 'Everything is free: usage is recorded and invoiced as normal, and each charge is paid at once without the provider.' }),
-			spendLimit: field.integer({ column: 'spend_limit', unsigned: true, comment: 'Monthly limit override in minor units; null uses the config default.' }),
+			spendLimit: field.integer({ column: 'spend_limit', unsigned: true, comment: 'Monthly limit override in minor units of the account currency; null uses the config default.' }),
 			plan: field.string({ length: 120, maxLength: 120, comment: 'Plan key from db3/billing.json plans; null for none.' }),
 			autoTopUp: field.json<CreditAutoTopUp[]>({ column: 'auto_top_up', comment: 'Packs bought automatically when a wallet bucket runs low: [{ wallet, bucket, pack }].' }),
 			pastDueSince: field.timestamp({ column: 'past_due_since' }),
@@ -41,6 +43,8 @@ export class BillingAccount extends ActiveRecord {
 	declare cardExpYear: number | null;
 	declare cardFingerprint: string | null;
 	declare cardCountry: string | null;
+	declare currency: string | null;
+	declare currencyLockedAt: Date | null;
 	declare complimentary: boolean;
 	declare spendLimit: number | null;
 	declare plan: string | null;

@@ -1881,6 +1881,22 @@
 					"comment": null
 				},
 				{
+					"name": "currency",
+					"type": "varchar(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Lower-case ISO 4217 code the owner pays in; null pays in the main currency of db3/billing.json."
+				},
+				{
+					"name": "currency_locked_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "When the first charge or checkout went to the provider; the currency cannot change after it."
+				},
+				{
 					"name": "first_paid_at",
 					"type": "timestamp",
 					"nullable": true,
@@ -1934,7 +1950,7 @@
 					"nullable": true,
 					"primary": false,
 					"unique": false,
-					"comment": "Monthly limit override in minor units; null uses the config default."
+					"comment": "Monthly limit override in minor units of the account currency; null uses the config default."
 				},
 				{
 					"name": "status",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '@db3.ai/app';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
-import { BillingCharge, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
+import { BillingAccount, BillingCharge, BillingCurrencyLockedError, billingModels, parseBillingConfig, type BillingProviderEvent } from '@db3.ai/app/billing';
 import { billingConfigJson } from './support/billingConfigJson';
 import { FakeBillingProvider } from './support/FakeBillingProvider';
 
@@ -259,5 +259,69 @@ describe('invoice preview and history', () => {
 		const [invoice] = await application.billing.invoices('org_1');
 		expect(invoice).toMatchObject({ kind: 'invoice', state: 'paid', amount: 672, complimentary: false, payUrl: null, lines: [{ price: 'server.small', quantity: 672 }] });
 		expect(await application.billing.invoices('org_2')).toEqual([]);
+	});
+});
+
+describe('paying in another currency', () => {
+	it('charges a GBP owner in pounds, then locks the currency at the first checkout', async () => {
+		expect(application.billing.currencyForCountry('GB')).toBe('gbp');
+		await application.billing.setCurrency({ ownerId: 'org_uk', currency: 'gbp' });
+		expect(await application.billing.summary('org_uk')).toMatchObject({ currency: 'gbp', currencyLocked: false, spendLimit: 4000 });
+		const url = await application.billing.packCheckoutUrl({ ownerId: 'org_uk', bucket: 'ai', pack: 'ai-10', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });
+		expect(provider.calls.at(-1)!.input).toMatchObject({ currency: 'gbp', amount: 800 });
+		expect((await application.billing.summary('org_uk')).currencyLocked).toBe(true);
+		await expect(application.billing.setCurrency({ ownerId: 'org_uk', currency: 'usd' })).rejects.toBeInstanceOf(BillingCurrencyLockedError);
+		await application.billing.setCurrency({ ownerId: 'org_uk', currency: 'gbp' });
+		const customerId = url.split('/').at(-1)!;
+		await webhook({ type: 'checkout.paid', customerId, checkoutId: 'cs_uk', providerId: 'in_uk', amount: 800, card, purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 0 });
+		expect(await BillingCharge.where('providerId', 'in_uk').first()).toMatchObject({ currency: 'gbp', amount: 800 });
+
+		await application.billing.startUsage({ ownerId: 'org_uk', resourceId: 'srv_1', price: 'server.medium', at: new Date('2026-11-01T00:00:00Z') });
+		expect((await application.billing.previewInvoice('org_uk')).currency).toBe('gbp');
+		// The spend check takes a main-currency amount, converts it at the rate and answers in pounds.
+		expect(await application.billing.checkSpend('org_uk', 2400)).toMatchObject({ projected: 1900 + 1920, spendLimit: 4000, allowed: true });
+		// A price key uses the hand-picked pound price; a resize counts only the difference.
+		expect(await application.billing.checkSpend('org_uk', { price: 'server.medium' })).toMatchObject({ projected: 1900 + 1900 });
+		expect(await application.billing.checkSpend('org_uk', { price: 'server.medium', replaces: 'server.small' })).toMatchObject({ projected: 1900 + 1900 - 538 });
+		const november = { start: new Date('2026-11-01T00:00:00Z'), end: new Date('2026-12-01T00:00:00Z') };
+		await application.billing.invoicePeriod(november);
+		expect(provider.calls.filter((call) => call.method === 'chargeInvoice').at(-1)!.input).toMatchObject({ currency: 'gbp', lines: [{ price: 'server.medium', amount: 1900 }] });
+		await expect(application.billing.setCurrency({ ownerId: 'org_uk', currency: 'eur' })).rejects.toThrow('not in db3/billing.json');
+	});
+
+	it('never locks a complimentary account', async () => {
+		await application.billing.setComplimentary({ ownerId: 'org_free', complimentary: true });
+		await application.billing.credits.buy({ ownerId: 'org_free', bucket: 'ai', pack: 'ai-10' });
+		await application.billing.setCurrency({ ownerId: 'org_free', currency: 'gbp' });
+		expect(await application.billing.summary('org_free')).toMatchObject({ currency: 'gbp', currencyLocked: false });
+	});
+});
+
+describe('choosing the main currency', () => {
+	it('creates no account for an owner that has none', async () => {
+		await application.billing.setCurrency({ ownerId: 'org_us', currency: 'usd' });
+		expect(await BillingAccount.where('ownerId', 'org_us').first()).toBeNull();
+	});
+});
+
+describe('currency locks from earlier payments', () => {
+	it('locks an account that paid before currencies existed, and lets a locked owner pick its own currency again', async () => {
+		await withCard('org_old');
+		await application.billing.startUsage({ ownerId: 'org_old', resourceId: 'srv_1', price: 'server.small', at: new Date('2026-10-01T00:00:00Z') });
+		await application.billing.invoicePeriod({ start: new Date('2026-10-01T00:00:00Z'), end: new Date('2026-11-01T00:00:00Z') });
+		// As if the invoice had been charged before the lock column existed.
+		await BillingAccount.where('ownerId', 'org_old').patch({ currency: null, currencyLockedAt: null });
+		await expect(application.billing.setCurrency({ ownerId: 'org_old', currency: 'gbp' })).rejects.toBeInstanceOf(BillingCurrencyLockedError);
+		expect(await application.billing.summary('org_old')).toMatchObject({ currency: 'usd', currencyLocked: true });
+		await application.billing.setCurrency({ ownerId: 'org_old', currency: 'usd' });
+	});
+});
+
+describe('a plan paid up front in another currency', () => {
+	it('charges the first month in the owner currency and locks it', async () => {
+		await application.billing.setCurrency({ ownerId: 'org_plan_uk', currency: 'gbp' });
+		await application.billing.planCheckoutUrl({ ownerId: 'org_plan_uk', plan: 'pro', name: 'Org', email: 'o@example.test', returnUrl: 'https://cloud.test' });
+		expect(provider.calls.at(-1)).toMatchObject({ method: 'planCheckoutUrl', input: { currency: 'gbp', amount: 1600 } });
+		expect((await application.billing.summary('org_plan_uk')).currencyLocked).toBe(true);
 	});
 });

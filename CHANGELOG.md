@@ -5,6 +5,16 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- App billing: owners can pay in any number of currencies. `db3/billing.json` keeps one main
+	`currency` that every amount is written in, and adds `currencies` (`{ gbp: { rate, countries } }`);
+	prices, packs and `platformFee` may set hand-picked `amounts` per currency, otherwise they
+	convert at the rate. `billing.setCurrency`, `billing.currencyForCountry`, and `amountIn`,
+	`convertAmount`, `currencyDigits`, `currencyForCountry` helpers. `summary` gains `currency`
+	and `currencyLocked`; the currency locks at the first charge or checkout sent to the
+	provider (`BillingCurrencyLockedError`). `usageInvoiceLines(config, currency, period, spans, uses)`
+	takes the currency (breaking). `checkSpend(ownerId, { price, replaces })` counts a price key in the
+	owner's currency; a number is still a main-currency amount. New `billing_accounts` columns `currency` and `currency_locked_at`.
+
 ## [0.2.0] - 2026-12-26
 
 - Create generates a Notes starter with passkeys, recovery, file workspaces,

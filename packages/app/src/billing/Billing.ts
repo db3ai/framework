@@ -14,12 +14,14 @@ import type {
 	BillingProviderEvent,
 	BillingService,
 	BillingSpendCheck,
+	BillingSpendPrice,
 	BillingUsageSpan,
 	BillingUse,
 	BillingWebhookVerifier,
 	CreditWalletRef,
 } from './contracts';
-import { BillingNotSetUpError, BillingWebhookPayloadError, BillingWebhookPendingError } from './BillingErrors';
+import { amountIn, convertAmount, currencyForCountry } from './billingAmounts';
+import { BillingCurrencyLockedError, BillingNotSetUpError, BillingWebhookPayloadError, BillingWebhookPendingError } from './BillingErrors';
 import { Credits } from './Credits';
 import { BillingAccount, BillingCharge, BillingEventRecord, BillingUsageRecord, BillingUseRecord } from './models';
 import { usageInvoiceLines } from './usageInvoiceLines';
@@ -70,11 +72,13 @@ export class Billing implements BillingService {
 	async summary(ownerId: string): Promise<BillingAccountSummary> {
 		const account = await BillingAccount.where('ownerId', ownerId).first();
 		const credits = Object.fromEntries(await Promise.all(Object.keys(this.config.credits).map(async bucket => [bucket, (await this.credits.balance({ ownerId, bucket })).available] as const)));
-		if (!account) return { ownerId, status: 'none', card: null, monthToDate: 0, spendLimit: this.config.newAccountSpendLimit, graceEndsAt: null, credits, plan: null, complimentary: false };
+		if (!account) return { ownerId, status: 'none', currency: this.config.currency, currencyLocked: false, card: null, monthToDate: 0, spendLimit: this.config.newAccountSpendLimit, graceEndsAt: null, credits, plan: null, complimentary: false };
 		const now = this.#now();
 		return {
 			ownerId,
 			status: this.#status(account),
+			currency: this.#currency(account),
+			currencyLocked: Boolean(account.currencyLockedAt),
 			card: account.cardLast4 ? { brand: account.cardBrand ?? '', last4: account.cardLast4, expMonth: account.cardExpMonth ?? 0, expYear: account.cardExpYear ?? 0 } : null,
 			monthToDate: await this.#total(account, { start: monthStart(now), end: now }),
 			spendLimit: this.#spendLimit(account),
@@ -127,8 +131,9 @@ export class Billing implements BillingService {
 		const provider = this.#requireProvider(input.ownerId);
 		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
+		const currency = await this.#lockCurrency(account);
 		const { url } = await provider.packCheckoutUrl({
-			customerId, currency: this.config.currency, amount: pack.amount,
+			customerId, currency, amount: amountIn(this.config, pack, currency),
 			description: `${bucket.label}: ${pack.credits}`,
 			purchase: { bucket: input.bucket, wallet: input.wallet ?? null, credits: pack.credits },
 			returnUrl: input.returnUrl, idempotencyKey: `pack-checkout:${account.id}:${randomUUID()}`,
@@ -143,10 +148,10 @@ export class Billing implements BillingService {
 		const provider = this.#requireProvider(input.ownerId);
 		const { account, customerId } = await this.#customer(input.ownerId, input.name, input.email);
 		if (this.#status(account) === 'suspended') throw new BillingNotSetUpError(account.ownerId, `Billing is suspended for ${account.ownerId}.`);
-		const price = Object.hasOwn(this.config.prices, plan.price) ? this.config.prices[plan.price] : undefined;
-		if (!price) throw new Error(`Plan ${input.plan} names price ${plan.price}, which is not in db3/billing.json prices.`);
+		if (!Object.hasOwn(this.config.prices, plan.price)) throw new Error(`Plan ${input.plan} names price ${plan.price}, which is not in db3/billing.json prices.`);
+		const currency = await this.#lockCurrency(account);
 		const { url } = await provider.planCheckoutUrl({
-			customerId, currency: this.config.currency, amount: price.amount,
+			customerId, currency, amount: this.#priceIn(plan.price, currency),
 			description: `${plan.label}: first month`, purchase: { plan: input.plan },
 			returnUrl: input.returnUrl, idempotencyKey: `plan-checkout:${account.id}:${randomUUID()}`,
 			risk: { accountId: account.id, accountCreatedAt: account.createdAt, ipAddress: input.ipAddress },
@@ -175,6 +180,25 @@ export class Billing implements BillingService {
 	}
 
 	/** Changes the recurring price and wallet allowances in one account transaction. */
+	async setCurrency(input: { ownerId: string; currency: string }): Promise<void> {
+		if (input.currency !== this.config.currency && !Object.hasOwn(this.config.currencies, input.currency)) throw new Error(`Currency ${input.currency} is not in db3/billing.json.`);
+		const currency = input.currency === this.config.currency ? null : input.currency;
+		// An owner with no account already pays in the main currency; choosing it creates nothing.
+		if (currency === null && !await BillingAccount.where('ownerId', input.ownerId).first()) return;
+		const account = await this.#account(input.ownerId);
+		if (this.#currency(account) === input.currency) return;
+		// An account that paid through the provider before currencies existed has no lock yet; its history fixes it.
+		if (!account.currencyLockedAt && await this.#sentToProvider(account)) await this.#lockCurrency(account);
+		if (account.currencyLockedAt) throw new BillingCurrencyLockedError(account.ownerId, this.#currency(account));
+		// Conditional update: a charge that locks the currency between the read above and this write wins.
+		const changed = await BillingAccount.where('id', account.id).whereNull('currencyLockedAt').patch({ currency });
+		if (!changed) throw new BillingCurrencyLockedError(account.ownerId, this.#currency(await BillingAccount.findOrFail(account.id)));
+	}
+
+	currencyForCountry(country: string | null | undefined): string {
+		return currencyForCountry(this.config, country);
+	}
+
 	async setPlan(input: { ownerId: string; plan: string | null; billFrom?: Date }): Promise<void> {
 		if (input.plan !== null && !Object.hasOwn(this.config.plans, input.plan)) throw new Error(`Plan ${input.plan} is not in db3/billing.json plans.`);
 		const plan = input.plan === null ? null : this.config.plans[input.plan];
@@ -199,14 +223,16 @@ export class Billing implements BillingService {
 		return (await BillingAccount.where('ownerId', ownerId).first())?.plan ?? null;
 	}
 
-	async checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck> {
+	async checkSpend(ownerId: string, input: number | BillingSpendPrice): Promise<BillingSpendCheck> {
 		const account = await BillingAccount.where('ownerId', ownerId).first();
+		const currency = account ? this.#currency(account) : this.config.currency;
+		const monthly = typeof input === 'number' ? convertAmount(this.config, input, currency) : this.#priceIn(input.price, currency) - (input.replaces ? this.#priceIn(input.replaces, currency) : 0);
 		const spendLimit = account ? this.#spendLimit(account) : this.config.newAccountSpendLimit;
 		const now = this.#now();
 		const monthToDate = account ? await this.#total(account, { start: monthStart(now), end: now }) : 0;
 		const month = account ? await this.#total(account, { start: monthStart(now), end: nextMonth(now) }) : 0;
 		// The platform fee only appears once a month has charges, so the first resource brings it in.
-		const fee = month === 0 && monthly > 0 ? this.config.platformFee?.amount ?? 0 : 0;
+		const fee = month === 0 && monthly > 0 && this.config.platformFee ? amountIn(this.config, this.config.platformFee, currency) : 0;
 		const projected = month + monthly + fee;
 		const result = { monthToDate, projected, spendLimit };
 		if (account?.complimentary) return this.#status(account) === 'suspended' ? { allowed: false, reason: 'suspended', ...result } : { allowed: true, ...result, spendLimit: null };
@@ -313,10 +339,13 @@ export class Billing implements BillingService {
 		const bucket = Object.hasOwn(this.config.credits, input.bucket) ? this.config.credits[input.bucket] : undefined;
 		const pack = bucket && Object.hasOwn(bucket.packs, input.pack) ? bucket.packs[input.pack] : undefined;
 		if (!bucket || !pack) throw new Error(`Credit pack ${input.pack} is not in db3/billing.json credits.${input.bucket}.`);
+		// Locked before the price is worked out, so the charge row and the provider charge share the currency that won.
+		const currency = account.complimentary ? this.#currency(account) : await this.#lockCurrency(account);
+		const amount = amountIn(this.config, pack, currency);
 		const charge = BillingCharge.create({
-			accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: pack.amount, currency: this.config.currency,
+			accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount, currency,
 			bucket: input.bucket, wallet: input.wallet, credits: pack.credits, invoiceCustomerId: account.complimentary ? null : account.providerCustomerId,
-			lines: [{ price: input.pack, label: `${bucket.label}: ${pack.credits}`, quantity: 1, unit: 'use', amount: pack.amount }],
+			lines: [{ price: input.pack, label: `${bucket.label}: ${pack.credits}`, quantity: 1, unit: 'use', amount }],
 		});
 		await charge.save();
 		return charge;
@@ -344,8 +373,9 @@ export class Billing implements BillingService {
 		const now = this.#now();
 		const period = { start: monthStart(now), end: now };
 		const account = await BillingAccount.where('ownerId', ownerId).first();
-		const lines = account ? usageInvoiceLines(this.config, period, await this.#spans(account.id), await this.#uses(account.id)) : [];
-		return { period, lines, amount: lines.reduce((sum, line) => sum + line.amount, 0), currency: this.config.currency };
+		const currency = account ? this.#currency(account) : this.config.currency;
+		const lines = account ? usageInvoiceLines(this.config, currency, period, await this.#spans(account.id), await this.#uses(account.id)) : [];
+		return { period, lines, amount: lines.reduce((sum, line) => sum + line.amount, 0), currency };
 	}
 
 	async invoices(ownerId: string, options: { limit?: number } = {}): Promise<BillingInvoiceSummary[]> {
@@ -383,10 +413,12 @@ export class Billing implements BillingService {
 				let charge = await BillingCharge.where('idempotencyKey', key).first();
 				if (charge && charge.state !== 'pending') return null;
 				if (!charge) {
-					const lines = usageInvoiceLines(this.config, period, await this.#spans(accountId), await this.#uses(accountId));
+					// Fixed before the charge row, so the row and the provider invoice share one currency.
+					const currency = account.complimentary || !account.providerCustomerId ? this.#currency(account) : await this.#lockCurrency(account);
+					const lines = usageInvoiceLines(this.config, currency, period, await this.#spans(accountId), await this.#uses(accountId));
 					const amount = lines.reduce((sum, line) => sum + line.amount, 0);
 					if (amount === 0) return null;
-					charge = BillingCharge.create({ accountId, kind: 'invoice', idempotencyKey: key, state: 'pending', amount, currency: this.config.currency, periodStart: period.start, lines });
+					charge = BillingCharge.create({ accountId, kind: 'invoice', idempotencyKey: key, state: 'pending', amount, currency, periodStart: period.start, lines });
 					await charge.save();
 				}
 				if (!charge.invoiceCustomerId) {
@@ -579,7 +611,7 @@ export class Billing implements BillingService {
 		if (charge && !paidPack && charge.state !== 'pending') return;
 		if (!charge) {
 			charge = BillingCharge.create({
-				accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
+				accountId: account.id, kind: 'credits', idempotencyKey, state: 'pending', amount: event.amount, currency: this.#currency(account),
 				bucket: purchase.bucket, wallet: purchase.wallet, credits: purchase.credits, providerId: event.providerId,
 			});
 			await charge.save();
@@ -648,7 +680,7 @@ export class Billing implements BillingService {
 		const paid = charge?.periodStart ?? this.#now();
 		if (!charge) {
 			charge = BillingCharge.create({
-				accountId: account.id, kind: 'invoice', idempotencyKey, state: 'pending', amount: event.amount, currency: this.config.currency,
+				accountId: account.id, kind: 'invoice', idempotencyKey, state: 'pending', amount: event.amount, currency: this.#currency(account),
 				periodStart: paid, providerId: event.providerId, invoiceCustomerId: event.customerId,
 				lines: [{ price: plan.price, label: `${plan.label}: first month`, quantity: 1, unit: 'month', amount: event.amount }],
 			});
@@ -790,7 +822,7 @@ export class Billing implements BillingService {
 	}
 
 	async #total(account: BillingAccount, period: BillingPeriod): Promise<number> {
-		const lines = usageInvoiceLines(this.config, period, await this.#spans(account.id), await this.#uses(account.id));
+		const lines = usageInvoiceLines(this.config, this.#currency(account), period, await this.#spans(account.id), await this.#uses(account.id));
 		return lines.reduce((sum, line) => sum + line.amount, 0);
 	}
 
@@ -814,7 +846,38 @@ export class Billing implements BillingService {
 
 	#spendLimit(account: BillingAccount): number | null {
 		if (account.spendLimit !== null && account.spendLimit !== undefined) return account.spendLimit;
-		return account.firstPaidAt ? null : this.config.newAccountSpendLimit;
+		return account.firstPaidAt ? null : convertAmount(this.config, this.config.newAccountSpendLimit, this.#currency(account));
+	}
+
+	/** What the account pays in; a currency removed from the config is still reported, and amounts in it then fail loudly. */
+	#currency(account: BillingAccount): string {
+		return account.currency ?? this.config.currency;
+	}
+
+	/** A price from `db3/billing.json` in `currency`. */
+	#priceIn(key: string, currency: string): number {
+		const price = Object.entries(this.config.prices).find(([name]) => name === key)?.[1];
+		if (!price) throw new Error(`Billing price ${key} is not in db3/billing.json.`);
+		return amountIn(this.config, price, currency);
+	}
+
+	/** Whether any charge of the account was sent to the provider (not paid at $0 or failed for want of a card). */
+	async #sentToProvider(account: BillingAccount): Promise<boolean> {
+		const charges = await BillingCharge.where('accountId', account.id).whereNotNull('providerId').all();
+		return charges.some(({ providerId = '' }) => !providerId?.startsWith('complimentary:') && !providerId?.startsWith('none:'));
+	}
+
+	/**
+	 * Fixes the currency before anything reaches the provider, which keeps one currency per customer.
+	 * Writes the resolved code too, so a later change of the main currency leaves the account as it was.
+	 */
+	async #lockCurrency(account: BillingAccount): Promise<string> {
+		const currency = this.#currency(account);
+		if (account.currencyLockedAt) return currency;
+		await BillingAccount.where('id', account.id).whereNull('currencyLockedAt').patch({ currency, currencyLockedAt: this.#now() });
+		const fresh = await BillingAccount.findOrFail(account.id);
+		Object.assign(account, { currency: fresh.currency, currencyLockedAt: fresh.currencyLockedAt });
+		return this.#currency(account);
 	}
 
 	/** A plan from db3/billing.json, or an error naming it. */
