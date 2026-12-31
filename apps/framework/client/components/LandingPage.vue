@@ -35,6 +35,28 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 			<FrameworkDiagram />
 		</section>
 
+		<section class="landing-languages" aria-labelledby="languages-title">
+			<h2 id="languages-title">Choosing a language</h2>
+			<dl class="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-4">
+				<div>
+					<dt>TypeScript &amp; JavaScript</dt>
+					<dd>JavaScript is the language of the browser. TypeScript lets you share types between the browser and your Node.js server. Rename a field in an API response and your editor can show you which screens need updating.</dd>
+				</div>
+				<div>
+					<dt>Go</dt>
+					<dd>Go is a good fit for services that spend much of their time waiting on the network. Lightweight goroutines let one worker check many websites at once, and you can deploy it as a single binary.</dd>
+				</div>
+				<div>
+					<dt>Rust</dt>
+					<dd>Rust gives you control over memory without a garbage collector. Choose it for CPU-intensive jobs like resizing thousands of images, where you want predictable memory use as the workload grows.</dd>
+				</div>
+				<div>
+					<dt>Python <span class="landing-section-label ml-2">In development</span></dt>
+					<dd>Python connects db3 to the AI ecosystem. A Python worker can load a Hugging Face model once and turn web pages into embeddings for semantic search, even when your app is written in another language.</dd>
+				</div>
+			</dl>
+		</section>
+
 		<section class="landing-capabilities" aria-labelledby="capabilities-title">
 			<div class="landing-capabilities-intro">
 				<h2 id="capabilities-title">Everything your product needs</h2>

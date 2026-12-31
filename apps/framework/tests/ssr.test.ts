@@ -42,6 +42,12 @@ test('the docs server renders canonical, hydratable pages and a noindex 404', as
 	assert.match(landing.body, /<title>db3\.ai Framework Documentation<\/title>/);
 	assert.match(landing.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
 	assert.match(landing.body, /One framework for TypeScript, Go and Rust\./);
+	assert.match(landing.body, /id="languages-title">Choosing a language/);
+	assert.match(landing.body, /JavaScript is the language of the browser/);
+	assert.match(landing.body, /goroutines/);
+	assert.match(landing.body, /without a garbage collector/);
+	assert.match(landing.body, /Python <span[^>]*>In development<\/span>/);
+	assert.doesNotMatch(landing.body, /href="[^"]*\/docs\/python\//);
 	assert.doesNotMatch(landing.body, /Put AI to work/);
 	assert.equal(framework.statusCode, 200);
 	assert.match(framework.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
