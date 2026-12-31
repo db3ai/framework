@@ -13,6 +13,7 @@ import type * as stream from './contracts/AgentConversationStream';
 import type { AgentConversationAttention, AgentConversationNotice } from './contracts/AgentConversationAttention';
 import { endRunAttention, runRequester } from './agentAttention';
 import { AiConversationNotification } from './AiConversationNotification';
+import { AI_CONTEXT_LIMIT_EXCEEDED, isOpenAIContextLimitError } from './OpenAIProviderError';
 
 /** Saved conversation history, execution control and best-effort live publication. */
 export class AgentConversations {
@@ -164,6 +165,29 @@ export class AgentConversations {
 			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
 			return { accepted: true, aiRequestId: state.run.aiRequestId };
 		});
+	}
+
+	/**
+	 * Ends the running turn now instead of at its next model call: its current model
+	 * call and tools stop, saved work stays, and the steering it has not read yet
+	 * starts the next turn at once. Authorize the sender first. Returns false when no
+	 * turn is running or every message has been read.
+	 */
+	async interrupt(input: stream.AgentInterruptInput): Promise<stream.AgentInterruptResult> {
+		if (!input.conversationId) throw new AgentConversationReadError(400, 'A conversation is required.');
+		const committed = databaseTransactionCommit(this.ai.models.conversation.getDb());
+		// Transaction invariant: the flag is set only while this turn still owns unread steering, so a
+		// turn that already read every message, or ended, is never cut short.
+		const result = await this.#transaction(async () => {
+			const conversation = await this.ai.models.conversation.where('id', input.conversationId).forUpdate().first();
+			const state = conversation?.streamState;
+			if (!conversation || !state || state.run.status !== 'running' || !state.owner || !state.steering?.length) return { interrupted: false, aiRequestId: state?.run.aiRequestId ?? null };
+			state.interrupt = state.run.aiRequestId;
+			await this.ai.models.conversation.where('id', conversation.id).patch({ streamState: state });
+			return { interrupted: true, aiRequestId: state.run.aiRequestId };
+		});
+		if (result.interrupted && result.aiRequestId) this.#afterStateChange(input.conversationId, [result.aiRequestId], committed);
+		return result;
 	}
 
 	/** Wakes a local execution promptly; remote workers observe the same durable fence. */
@@ -350,6 +374,7 @@ export class AgentConversations {
 		if (status === 'cancelled') await this.#cancelRequest(aiRequestId);
 		else await this.ai.models.request.where('id', aiRequestId).where('status', 'pending').patch({ status: 'failed', completedAt: new Date(), errorMessage: message });
 		conversation.streamState = { ...previous, owner: null, run: { ...previous.run, status, completedAt: new Date().toISOString(), error: status === 'cancelled' ? null : { code: root.errorCode ?? undefined, message: message.slice(0, 512) } }, activity: { code: status, label: status === 'cancelled' ? 'Stopped' : status.charAt(0).toUpperCase() + status.slice(1) } };
+		delete conversation.streamState.interrupt;
 		if (status === 'cancelled') delete conversation.streamState.notice;
 		else endRunAttention(conversation.streamState, aiRequestId, status, runRequester(root.metadata));
 		await conversation.save();
@@ -401,7 +426,7 @@ export class AgentConversations {
 	#publicRun(run: stream.AgentRunState | null, view: stream.AgentView): stream.AgentRunState | null {
 		if (!run || view === 'admin') return run;
 		// Older persisted failures predate safe error codes; retain recoverability without leaking diagnostics.
-		const code = run.error?.code ?? (/exceeds the context window|context_length_exceeded/i.test(run.error?.message ?? '') ? 'context_length_exceeded' : undefined);
+		const code = isOpenAIContextLimitError(run.error) ? AI_CONTEXT_LIMIT_EXCEEDED : run.error?.code;
 		return { ...run, error: run.error ? { code, message: 'The agent could not complete this run.' } : null };
 	}
 	/** Filters transient frames using the same policy as saved history. */

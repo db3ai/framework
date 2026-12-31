@@ -211,6 +211,18 @@ describe('agent runs spend billing credits', () => {
 		expect(await application.billing.credits.balance({ ownerId: 'org_low', bucket: 'ai' })).toMatchObject({ available: 3, held: 0 });
 	});
 
+	it('keeps paid tool requests in the active attempt and scope before they reach the provider', async () => {
+		const request = new AiRequest({ user: 'ada', scope: 'org_tool', id: 'attempt' });
+		const state = { aiRequest: request, creditWallet: { ownerId: 'org_tool', bucket: 'ai' } } as AgentPersistenceState;
+		await aiExecutionContext.run(state, async () => {
+			for (const options of [{ user: 'another_actor' }, { scope: 'another_scope' }, { parentAiRequest: 'another_attempt' }, { saveAiResponse: false }]) {
+				await expect(application.ai.generateText({ input: 'Read owned data.', instructions: '' }, options))
+					.rejects.toMatchObject({ code: 'ai_request_unavailable' });
+			}
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it('spends nothing for an agent that charges its own work', async () => {
 		await buyCredits('org_self');
 		/** Charges its own work, such as only when the outcome is the customer's. */

@@ -38,6 +38,9 @@ try {
 - stops after `maxRedirects` (default 4), or returns the first redirect
   unfollowed with `redirect: 'manual'`.
 
+Set `allowedOrigin` from trusted application configuration to constrain the
+first request and every followed redirect to the same HTTP(S) origin.
+
 It sends requests with the runtime's global `fetch`, so tests that replace
 `globalThis.fetch` keep working.
 
@@ -71,23 +74,21 @@ Decide address policy in application configuration (for example only when
 
 ## Headless browsers
 
-Browsers make their own requests for redirects, frames, scripts and images.
-The optional `@db3.ai/app/network/playwright` entry point requires Playwright
-and Chromium. It gives each context an authenticated loopback proxy that checks
-every HTTP destination and HTTPS CONNECT tunnel, including connect-time DNS.
-Chromium's implicit loopback bypass is disabled. Callers cannot override the proxy.
+`newGuardedBrowserContext` gives Chromium an authenticated loopback proxy for
+HTTP and HTTPS CONNECT. It checks addresses at connection time and applies the
+proxy to loopback requests. A separate browser worker can use `startBrowserProxy`
+to obtain the same settings.
 
 ```ts
 import { chromium } from 'playwright';
 import { newGuardedBrowserContext } from '@db3.ai/app/network/playwright';
 
 const browser = await chromium.launch({
-	args: ['--force-webrtc-ip-handling-policy', '--webrtc-ip-handling-policy=disable_non_proxied_udp'],
+	args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'],
 });
 try {
 	const context = await newGuardedBrowserContext(browser, {}, {
 		blockedResourceTypes: ['font', 'media'],
-		onBlocked: ({ url }) => console.warn('Blocked', url),
 	});
 	try {
 		const page = await context.newPage();
@@ -101,17 +102,13 @@ try {
 }
 ```
 
-Redirects, cookie storage, origins and TLS certificate verification stay native to
-Chromium. The proxy streams HTTP bodies without collecting them in memory and
-handles interrupted streams as ordinary network failures. `requestTimeoutMs`
-sets socket inactivity timeout (30 seconds by default). Closing a context closes
-its listener and all in-flight proxy sockets. Setup failures also clean up.
+Chromium follows redirects, stores cookies and verifies TLS. The proxy streams
+bodies, times out idle sockets after `requestTimeoutMs` (30 seconds by default)
+and closes them with the context. `onBlocked` observes refusals.
 
-Service workers and WebSockets are disabled. WebRTC is not HTTP traffic, which is
-why the Chromium launch flags above remain necessary for untrusted pages.
-`allowPrivate` permits local destinations but does not disable Chromium TLS
-verification; explicit `ignoreHTTPSErrors` is a separate browser option. Run these
-workers behind a network egress policy as an additional infrastructure boundary.
+The adapter blocks service workers and WebSockets. Use the launch flags and
+worker egress controls for browser traffic outside HTTP. `BrowserCapture`
+uses a local worker to return a bounded PNG.
 
 ## Address policy
 

@@ -117,9 +117,10 @@ and is sent only while the item is unread. `holdUntilUnread(channel)` returns se
 to wait first (default 0), so someone already looking at the thing is not pinged. A
 `subject()` names that thing; opening it calls `app().inApp.readSubject()`.
 
-The job claims the channel for the item in the `notifications` table before sending
-and gives the claim back if the send fails, so a retried `send()` with the same `key()`
-sends only what is missing, never twice. Without an in-app item, channels send directly.
+The job claims the channel for the item in `notifications` before sending and
+releases the claim on failure. A repeated `send()` with the same `key()` can
+schedule another attempt for a held row. Provider acceptance and history
+persistence settle separately. Without an in-app item, channels send directly.
 `send()` returns, per user, the in-app acceptance and `channels`: each driver's result,
 or `held`.
 
@@ -154,7 +155,8 @@ await NotificationRecord.where({ userId, type: 'key-information' }).orderBy('id'
 // [{ channel: 'sms', address: '+447700900123', status: 'sent', reference: 'SM123', content: { channel: 'sms', body: '…' }, sentAt, … }]
 ```
 
-To keep no content for a type, such as one-time codes, list it in config:
+List a type in `withoutContent` to keep the history metadata and omit
+its message. A held delivery's job record still holds the rendered message.
 
 ```ts
 notifications: { withoutContent: ['account.code'] }

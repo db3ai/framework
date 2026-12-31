@@ -1,21 +1,27 @@
-import { ActiveRecord, type Database } from '../db';
+import { ActiveRecord, EncryptedJsonFieldError, type Database } from '../db';
 import type { Knex } from 'knex';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { Config } from '../config';
 import { AuthProvider, PASSWORD_AUTH_PROVIDER } from './AuthProvider';
+import { AuthPasskey } from './AuthPasskey';
 import { AuthToken, type AuthTokenUsage, type CreateAuthTokenOptions } from './AuthToken';
 import { describeUserAgent } from './describeUserAgent';
 import { PasswordResetToken } from './PasswordResetToken';
 import { AuthTwoFactor } from './AuthTwoFactor';
-import { AuthPasskey } from './AuthPasskey';
-import { PasskeyError, Passkeys, type AuthenticationResponseJSON, type PasskeySettings } from './Passkeys';
-import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchTotp, totpUri } from './totp';
+import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, totpUri } from './totp';
+import { factorDigest, factorWindowMs, pendingFactorLimit, useFactorCode, type FactorChallenge } from './twoFactorState';
 import { app } from '../server/appContext';
 import { defaultPasswordHash, type PasswordHash } from './passwordHash';
 import { UserIdentity, type UserIdentityModel } from './UserIdentity';
+import { PasskeyError, Passkeys, type AuthenticationResponseJSON, type PasskeySettings } from './Passkeys';
 import type * as auth from './contracts';
 import { PasswordAuthProvider, resolveAuthProviders } from './providers';
+
+/** Detects a uniqueness conflict from a concurrent or differently collated provider write. */
+function isDuplicateProviderWrite(error: unknown): boolean {
+	return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ER_DUP_ENTRY');
+}
 
 /**
  * Credentials accepted by the built-in password provider.
@@ -229,6 +235,9 @@ export interface AuthOptions<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	providers?: auth.AuthProviderRegistry<TIdentity>;
 
+	/** Application policy for creating an account from an unlinked provider. */
+	allowProviderRegistration?: (email: string) => boolean;
+
 	/**
 	 * App config repository used to read `auth.providers` when explicit
 	 * providers are not supplied.
@@ -260,15 +269,10 @@ export interface AuthOptions<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	twoFactorModel?: typeof AuthTwoFactor;
 
-	/**
-	 * Passkey model.
-	 */
+	/** Model override for applications that own a separate passkey table. */
 	passkeyModel?: typeof AuthPasskey;
 
-	/**
-	 * Where passkeys belong (site name and origin). Defaults to app config `auth.passkeys`;
-	 * passkeys stay off without it.
-	 */
+	/** Relying party settings. Defaults to `auth.passkeys` in app config. */
 	passkeys?: PasskeySettings;
 
 	/**
@@ -324,6 +328,19 @@ export class AuthProviderLinkedError extends AuthIdentityExistsError {
 	}
 }
 
+/** Raised when a merge lacks distinct accounts or live recent session proof. */
+export class AuthMergeError extends Error {
+	/**
+	 * @param reason - The invalid account pair or session proof.
+	 */
+	constructor(public readonly reason: 'accounts' | 'sessions') {
+		super(reason === 'accounts'
+			? 'Merging needs two different saved accounts.'
+			: 'Sign in to both accounts again before merging.');
+		this.name = 'AuthMergeError';
+	}
+}
+
 /** Options for {@link Auth.mergeUsers}. */
 export interface MergeUsersOptions {
 	/**
@@ -331,6 +348,18 @@ export interface MergeUsersOptions {
 	 * the merge transaction, before the merged account is deleted.
 	 */
 	moveData?: (transaction: Knex.Transaction, fromId: string, intoId: string) => Promise<void>;
+	/**
+	 * Checks two live, recently issued sessions inside the merge transaction.
+	 * Trusted callers may establish both proofs separately.
+	 */
+	sessions?: {
+		/** Session of the account being removed. */
+		sourceToken: string;
+		/** Session of the account that survives. */
+		destinationToken: string;
+		/** Maximum session age in milliseconds. */
+		maxAgeMs: number;
+	};
 }
 
 export class AuthProviderNotConfiguredError extends Error {
@@ -378,6 +407,24 @@ export class TwoFactorCodeError extends Error {
 	}
 }
 
+/** Signals a temporary account-wide limit on second-factor attempts. */
+export class TwoFactorLimitedError extends TwoFactorCodeError {
+	/** Gives callers a safe retry explanation. */
+	constructor() { super('Too many two-factor attempts. Try again later.'); this.name = 'TwoFactorLimitedError'; }
+}
+
+/** Signals a missing or unusable persistent encryption key. */
+export class TwoFactorUnavailableError extends Error {
+	/** Keeps key details out of authentication responses. */
+	constructor() { super('Two-factor sign-in is unavailable.'); this.name = 'TwoFactorUnavailableError'; }
+}
+
+/** Prevents enrollment from replacing an active authenticator. */
+export class TwoFactorEnabledError extends Error {
+	/** Gives callers a safe conflict explanation. */
+	constructor() { super('Two-factor sign-in is already on.'); this.name = 'TwoFactorEnabledError'; }
+}
+
 /** Where an account's two-factor sign-in stands. */
 export interface TwoFactorStatus {
 	enabled: boolean;
@@ -386,7 +433,6 @@ export interface TwoFactorStatus {
 }
 
 /** How long a sign-in waits for its second-factor code. */
-const TWO_FACTOR_CHALLENGE_MS = 5 * 60 * 1000;
 const TWO_FACTOR_CONTEXT = { additionalAuthenticatedData: 'auth:two-factor-challenge' };
 
 export const AUTH_USER_CONTEXT_KEY = 'auth.user';
@@ -407,9 +453,10 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	private readonly PasswordResetTokenModel: typeof PasswordResetToken;
 	private readonly TwoFactorModel: typeof AuthTwoFactor;
 	private readonly PasskeyModel: typeof AuthPasskey;
-	/** Passkey sign-in: add, list, rename and remove an account's passkeys. See {@link Passkeys}. */
+	/** Passkey enrollment, sign-in and account-owned credential management. */
 	readonly passkeys: Passkeys;
 	private readonly providerRegistry: Record<string, auth.AuthProviderDriver<unknown, TIdentity>>;
+	private readonly allowProviderRegistration?: (email: string) => boolean;
 	private readonly passwordHash: PasswordHash;
 	private readonly tokenLifetimeMs: number | null;
 	private readonly passwordResetTokenLifetimeMs: number;
@@ -422,6 +469,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	constructor(options: AuthOptions<TIdentity>) {
 		this.db = options.db;
+		this.allowProviderRegistration = options.allowProviderRegistration;
 		this.IdentityModel = options.identityModel
 			?? (UserIdentity as unknown as UserIdentityModel<TIdentity>);
 		this.ProviderModel = options.providerModel ?? AuthProvider;
@@ -433,6 +481,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			knex: () => this.db.knex,
 			model: this.PasskeyModel,
 			settings: () => options.passkeys ?? options.config?.get<PasskeySettings>('auth.passkeys'),
+			lockAccount: async (id, transaction) => Boolean(await this.#lockIdentity(id, transaction)),
 		});
 		this.passwordHash = options.passwordHash ?? defaultPasswordHash;
 		this.providerRegistry = resolveAuthProviders<TIdentity>(
@@ -621,6 +670,25 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	}
 
 	/**
+	 * Signs in to an existing provider link without enrolling an account.
+	 * Account settings use this when another existing identity must prove its sign-in.
+	 */
+	async issueTokenForLinkedProvider(
+		provider: string,
+		input: unknown,
+		options: AuthTokenOptions = {},
+	): Promise<IssuedAuthToken<TIdentity> | null> {
+		const profile = await this.verifyProvider(provider, input, null);
+		const linked = profile && await this.findProvider(profile.provider, profile.providerUserId);
+		const user = profile && linked && await this.persistProviderSignIn(profile, linked);
+		if (!user || !linked?.id) {
+			this.logout();
+			return null;
+		}
+		return this.issueAfterSecondFactor(user, options, linked.id);
+	}
+
+	/**
 	 * Creates a new password-backed identity and returns its first bearer token.
 	 *
 	 * @param input - User fields and password provider credential.
@@ -645,7 +713,8 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		input: RegisterPasswordInput,
 		options: AuthTokenOptions = {},
 	): Promise<IssuedAuthToken<TIdentity>> {
-		this.requireProvider(PASSWORD_AUTH_PROVIDER);
+		// Confirm that the configured provider can write a password before saving the account.
+		this.passwordProvider();
 
 		const identity = this.normalizedIdentity(input);
 
@@ -718,6 +787,23 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		return this.saveLinkedProvider(user, profile);
 	}
 
+	/** Adds a missing password provider for an authorized account without replacing a current password. */
+	async addPasswordProvider(user: TIdentity, password: string): Promise<AuthProvider> {
+		const userId = this.userPrimaryKey(user);
+		if (!userId) throw new Error('The account is unavailable.');
+		// An overlapping add must not replace the winner's credential or create a second password provider.
+		const provider = await this.db.knex.transaction(async transaction => {
+			const account = await this.#lockIdentity(userId, transaction);
+			if (!account) throw new Error('The account is unavailable.');
+			if (await this.ProviderModel.query(transaction).where('userId', userId).where('provider', PASSWORD_AUTH_PROVIDER).first()) {
+				throw new AuthIdentityExistsError('provider', PASSWORD_AUTH_PROVIDER);
+			}
+			return ActiveRecord.withDb(transaction, () => this.passwordProvider().setPassword(account, password));
+		});
+		provider.setDb(this.db.knex);
+		return provider;
+	}
+
 	/**
 	 * Removes one provider from a user while preserving at least one login path.
 	 *
@@ -726,20 +812,19 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 * @returns True when a provider row was deleted.
 	 */
 	async unlinkProvider(user: TIdentity, providerIdOrName: string): Promise<boolean> {
-		const providers = await this.providersFor(user);
-
-		if (providers.length <= 1) {
-			throw new AuthLastProviderError();
-		}
-
-		const provider = providers.find(candidate => {
-			return candidate.id === providerIdOrName || candidate.provider === providerIdOrName;
+		const userId = this.userPrimaryKey(user);
+		if (!userId) return false;
+		// Concurrent removals must observe the first deletion before deciding whether another login survives.
+		return this.db.knex.transaction(async transaction => {
+			if (!await this.#lockIdentity(userId, transaction)) return false;
+			const providers = await this.ProviderModel.query(transaction).where('userId', userId).all();
+			const provider = providers.find(candidate => candidate.id === providerIdOrName || candidate.provider === providerIdOrName);
+			if (!provider) return false;
+			if (providers.length <= 1) throw new AuthLastProviderError();
+			await provider.delete(transaction);
+			await this.invalidatePendingFactors(userId, transaction);
+			return true;
 		});
-
-		if (!provider) return false;
-
-		await provider.delete(this.db.knex);
-		return true;
 	}
 
 	/**
@@ -752,16 +837,30 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 *
 	 * @param fromId - Primary key of the account to merge and delete, such as `AuthProviderLinkedError.userId`.
 	 * @param into - Account that remains.
-	 * @param options - App hook that moves app-owned rows.
+	 * @param options - App data transfer and optional recent session proofs.
 	 * @example
 	 * await app.auth.mergeUsers(error.userId, current, { moveData: (trx, from, into) => trx('memberships').where('user_id', from).update({ user_id: into }) });
 	 */
 	async mergeUsers(fromId: string, into: TIdentity, options: MergeUsersOptions = {}): Promise<void> {
 		const intoId = this.userPrimaryKey(into);
-		if (!fromId || !intoId || fromId === intoId) throw new Error('Merging needs two different saved accounts.');
-		// The app's moved rows, the moved sign-in and the account delete commit together, so a
-		// failure never leaves data on a deleted account or a login pointing nowhere.
+		if (!fromId || !intoId || fromId === intoId) throw new AuthMergeError('accounts');
+		const proof = options.sessions;
+		if (proof && (!Number.isSafeInteger(proof.maxAgeMs) || proof.maxAgeMs <= 0)) {
+			throw new AuthMergeError('sessions');
+		}
+		// Serialize account changes before moving app rows. Data, provider ownership and source
+		// deletion must commit together so no account loses access after a later write fails.
 		await this.db.knex.transaction(async transaction => {
+			const [firstId, secondId] = fromId < intoId ? [fromId, intoId] : [intoId, fromId];
+			const first = await this.#lockIdentity(firstId, transaction);
+			const second = await this.#lockIdentity(secondId, transaction);
+			if (!first || !second || this.userPrimaryKey(first) === this.userPrimaryKey(second)) {
+				throw new AuthMergeError('accounts');
+			}
+			if (proof) {
+				await this.#requireMergeSession(transaction, proof.sourceToken, fromId, proof.maxAgeMs);
+				await this.#requireMergeSession(transaction, proof.destinationToken, intoId, proof.maxAgeMs);
+			}
 			await options.moveData?.(transaction, fromId, intoId);
 			const kept = new Set((await this.ProviderModel.query(transaction).where('userId', intoId).all()).map(row => row.provider));
 			for (const provider of await this.ProviderModel.query(transaction).where('userId', fromId).all()) {
@@ -771,11 +870,26 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			await this.TokenModel.query(transaction).where('userId', fromId).forceDelete();
 			await this.PasswordResetTokenModel.query(transaction).where('userId', fromId).forceDelete();
 			await this.TwoFactorModel.query(transaction).where('userId', fromId).delete();
-			// Passkeys prove the same person, so they keep signing in to the account that remains.
-			await this.PasskeyModel.query(transaction).where('userId', fromId).patch({ userId: intoId });
+			// Older consumers can still merge before applying the passkey expansion.
+			if (await transaction.schema.hasTable(this.PasskeyModel.table)) {
+				await this.PasskeyModel.query(transaction).where('userId', fromId).patch({ userId: intoId });
+			}
 			await this.IdentityModel.query(transaction).where(this.IdentityModel.primaryKey, fromId).forceDelete();
 		});
 		this.#forgetRevokedUser(fromId);
+	}
+
+	/** Locks and validates the recent session of the exact account being merged. */
+	async #requireMergeSession(transaction: Knex.Transaction, token: string, userId: string, maxAgeMs: number): Promise<void> {
+		if (typeof token !== 'string' || !token || token.length > 4096) throw new AuthMergeError('sessions');
+		const row = await this.TokenModel.query(transaction).where('tokenHash', AuthToken.hashToken(token))
+			.where('userId', userId).toKnex().forUpdate().first();
+		const session = row ? this.TokenModel.fromDb(row, transaction) : null;
+		const now = new Date();
+		const age = now.getTime() - (session?.createdAt?.getTime() ?? Number.NEGATIVE_INFINITY);
+		if (!session?.isActive(now) || !Number.isFinite(age) || age < 0 || age > maxAgeMs) {
+			throw new AuthMergeError('sessions');
+		}
 	}
 
 	/**
@@ -806,20 +920,51 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		currentPassword: string,
 		nextPassword: string,
 	): Promise<boolean> {
+		return (await this.#changePassword(user, currentPassword, nextPassword, undefined, () => true)) === true;
+	}
+
+	/**
+	 * Replaces the current password and issues a new bearer in the same transaction.
+	 * Call this after authenticating the current session. All earlier sessions are revoked.
+	 */
+	async changePasswordAndCreateToken(
+		user: TIdentity,
+		sessionId: string,
+		currentPassword: string,
+		nextPassword: string,
+		options: AuthTokenOptions = {},
+	): Promise<IssuedAuthToken<TIdentity> | null> {
+		if (!sessionId) return null;
+		return this.#changePassword(user, currentPassword, nextPassword, sessionId, (lockedUser, transaction) =>
+			this.persistToken(lockedUser, options, transaction));
+	}
+
+	/** Runs the credential transition and its optional issuance on the owning connection. */
+	async #changePassword<T>(
+		user: TIdentity,
+		currentPassword: string,
+		nextPassword: string,
+		sessionId: string | undefined,
+		finish: (user: TIdentity, transaction: Knex.Transaction) => T | Promise<T>,
+	): Promise<T | null> {
 		const userId = this.userPrimaryKey(user);
-		if (!userId) return false;
+		if (!userId) return null;
 
 		// Transaction invariant: Avoid changing a password while old recovery tokens/sessions or password
 		// suspension state remain valid after a later invalidation failure.
 		const changed = await this.db.knex.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
 			const lockedUser = await this.#lockIdentity(userId, transaction);
-			if (!lockedUser) return false;
-			if (!await this.passwordProvider().changePassword(lockedUser, currentPassword, nextPassword)) return false;
+			if (!lockedUser) return null;
+			if (sessionId !== undefined) {
+				const session = await this.TokenModel.query(transaction).where('id', sessionId).where('userId', userId).forUpdate().first();
+				if (!session?.isActive()) return null;
+			}
+			if (!await this.passwordProvider().changePassword(lockedUser, currentPassword, nextPassword)) return null;
 			await this.#invalidatePasswordRecovery(userId, transaction);
-			return true;
+			return finish(lockedUser, transaction);
 		}));
 
-		if (changed) this.#forgetRevokedUser(userId);
+		if (changed !== null) this.#forgetRevokedUser(userId);
 		return changed;
 	}
 
@@ -841,29 +986,46 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			return null;
 		}
 
-		const providerRecord = await this.findProvider(profile.provider, profile.providerUserId);
-		const user = providerRecord
-			? await this.userForProvider(providerRecord)
-			: await this.createIdentityForProvider(profile);
-
-		if (!user) {
-			this.logout();
-			return null;
+		const linked = await this.findProvider(profile.provider, profile.providerUserId);
+		let user: TIdentity | null;
+		try {
+			user = await this.persistProviderSignIn(profile, linked);
+		} catch (error) {
+			if (!isDuplicateProviderWrite(error) && !(error instanceof AuthIdentityExistsError)) throw error;
+			const winner = await this.findProvider(profile.provider, profile.providerUserId);
+			if (linked || !winner) {
+				if (error instanceof AuthIdentityExistsError) throw error;
+				throw new AuthIdentityExistsError('provider', profile.provider);
+			}
+			user = await this.persistProviderSignIn(profile, winner);
 		}
-
-		this.applyProviderProfileDefaults(user, profile);
-
-		const linkedProvider = providerRecord ?? new this.ProviderModel({}, {
-			db: this.db.knex,
-		});
-
-		linkedProvider.userId = this.userPrimaryKey(user);
-		linkedProvider.applyProfile(profile);
-		linkedProvider.markUsed();
-		await linkedProvider.save();
-		await this.login(user);
-
+		user?.setDb(this.db.knex);
+		if (user) this.setAuthenticatedUser(user);
+		else this.logout();
 		return user;
+	}
+
+	/** Persists the first provider link with its account or rechecks an owned link before sign-in. */
+	private async persistProviderSignIn(profile: auth.AuthProviderProfile, linked: AuthProvider | null): Promise<TIdentity | null> {
+		// Failure to persist the first link must roll back its newly created account. An existing link may be removed while proof is verified.
+		return this.db.knex.transaction(async transaction => {
+			const user = linked
+				? await this.#lockIdentity(String(linked.userId), transaction)
+				: await this.createIdentityForProvider(profile, transaction);
+			if (!user) return null;
+			const userId = this.userPrimaryKey(user);
+			const current = linked ? await this.findProvider(profile.provider, profile.providerUserId, transaction) : null;
+			if (linked && (!current || current.userId !== userId)) return null;
+			const record = current ?? new this.ProviderModel({}, { db: transaction });
+			record.userId = userId;
+			record.applyProfile(profile);
+			record.markUsed();
+			await record.save();
+			this.applyProviderProfileDefaults(user, profile);
+			user.lastLoginAt = new Date();
+			await user.save();
+			return user;
+		});
 	}
 
 	/**
@@ -880,6 +1042,39 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		user: TIdentity,
 		options: PasswordResetTokenOptions = {},
 	): Promise<IssuedPasswordResetToken<TIdentity>> {
+		return this.#storePasswordResetToken(user, options, this.db.knex);
+	}
+
+	/**
+	 * Creates a proof alongside private delivery data in the caller-owned transaction.
+	 * Deliver only after commit. A changed address leaves the transaction without a proof.
+	 */
+	async createPasswordResetTokenInTransaction(
+		user: TIdentity, transaction: Database, options: PasswordResetTokenOptions = {},
+	): Promise<IssuedPasswordResetToken<TIdentity> | null> {
+		if (!transaction.knex.isTransaction) throw new Error('Password reset delivery requires an active transaction.');
+		const userId = this.userPrimaryKey(user);
+		if (!userId) return null;
+		const current = await this.#lockIdentity(userId, transaction.knex);
+		if (!current || this.userIdentityValue(current) !== this.userIdentityValue(user)) return null;
+		return this.#storePasswordResetToken(current, options, transaction.knex);
+	}
+
+	/** Checks a previously issued proof against the canonical account and current recovery address. */
+	async isPasswordResetTokenUsable(user: TIdentity, token: string): Promise<boolean> {
+		const userId = this.userPrimaryKey(user);
+		const email = this.userIdentityValue(user);
+		if (!userId || !email || !token || token.length > 4096) return false;
+		const current = await this.IdentityModel.query(this.db.knex).where(this.IdentityModel.primaryKey, userId).first() as TIdentity | null;
+		if (!current || this.userIdentityValue(current) !== email) return false;
+		const proof = await this.PasswordResetTokenModel.query(this.db.knex).where({
+			userId, email, tokenHash: this.PasswordResetTokenModel.hashToken(token),
+		}).first() as PasswordResetToken | null;
+		return Boolean(proof?.isUsable());
+	}
+
+	/** Persists a fresh secret's digest on the exact connection chosen by the caller. */
+	async #storePasswordResetToken(user: TIdentity, options: PasswordResetTokenOptions, connection: Knex): Promise<IssuedPasswordResetToken<TIdentity>> {
 		this.requireProvider(PASSWORD_AUTH_PROVIDER);
 
 		const userId = this.userPrimaryKey(user);
@@ -901,7 +1096,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			tokenHash: this.PasswordResetTokenModel.hashToken(token),
 			expiresAt,
 		}, {
-			db: this.db.knex,
+			db: connection,
 		});
 
 		await tokenRecord.save();
@@ -965,7 +1160,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	}
 
 	/** Locks the account row to serialize concurrent password replacements. */
-	async #lockIdentity(userId: string, transaction: Knex.Transaction): Promise<TIdentity | null> {
+	async #lockIdentity(userId: string, transaction: Knex): Promise<TIdentity | null> {
 		const row = await this.IdentityModel.query(transaction)
 			.where(this.IdentityModel.primaryKey, userId).toKnex().forUpdate().first();
 		return row ? this.IdentityModel.fromDb(row, transaction) as TIdentity : null;
@@ -976,6 +1171,16 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		await this.PasswordResetTokenModel.query(transaction)
 			.where('userId', userId).whereNull('usedAt').patch({ usedAt: new Date() });
 		await this.#revokeTokens(userId, transaction);
+		await this.invalidatePendingFactors(userId, transaction);
+	}
+
+	/** Clears outstanding primary proof after password replacement or provider removal. */
+	private async invalidatePendingFactors(userId: string, transaction: Knex.Transaction): Promise<void> {
+		const factor = await this.readTwoFactor(userId, transaction, true);
+		if (factor?.secret?.pending?.length) {
+			factor.secret = { ...factor.secret, pending: [] };
+			await factor.save();
+		}
 	}
 
 	/** Applies session revocation on the owning connection or password transaction. */
@@ -986,17 +1191,25 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 
 	/** Discards cached bearer authentication after committed account revocation. */
 	#forgetRevokedUser(userId: string): void {
+		this.#forgetBearerChecks();
+		if (this.user && this.userPrimaryKey(this.user) === userId) this.logout();
+	}
+
+	/** Starts a new generation of bearer checks in the same request after revocation. */
+	#forgetBearerChecks(): void {
 		if (this.requestContext?.active) {
 			const key = `${AUTH_TOKEN_CONTEXT_KEY_PREFIX}.${this.TokenModel.table}.revision`;
 			this.requestContext.set(key, (this.requestContext.get<number>(key) ?? 0) + 1);
 		}
-		if (this.user && this.userPrimaryKey(this.user) === userId) this.logout();
 	}
 
 	/** Whether the account signs in with a second factor, and how many recovery codes are left. */
 	async twoFactorStatus(user: TIdentity): Promise<TwoFactorStatus> {
-		const row = await this.confirmedTwoFactor(this.requireUserId(user));
-		return { enabled: !!row, recoveryCodesLeft: row?.recoveryCodes?.length ?? 0 };
+		const row = await this.TwoFactorModel.query(this.db.knex).where('userId', this.requireUserId(user))
+			.whereNotNull('confirmedAt').toKnex().first('recovery_codes');
+		const stored: unknown = row?.recovery_codes;
+		const codes: unknown = typeof stored === 'string' ? JSON.parse(stored) : stored;
+		return { enabled: !!row, recoveryCodesLeft: Array.isArray(codes) ? codes.length : 0 };
 	}
 
 	/**
@@ -1007,11 +1220,17 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	async startTwoFactor(user: TIdentity, options: { issuer: string }): Promise<{ secret: string; uri: string }> {
 		const userId = this.requireUserId(user);
-		if (await this.confirmedTwoFactor(userId)) throw new Error('Two-factor sign-in is already on. Turn it off before setting it up again.');
-		await this.TwoFactorModel.query(this.db.knex).where('userId', userId).delete();
+		this.factorSecurity();
 		const secret = generateTotpSecret();
-		await new this.TwoFactorModel({ userId, secret: { key: secret } }, { db: this.db.knex }).save();
-		return { secret, uri: totpUri(secret, { issuer: options.issuer, account: String(user.email ?? userId) }) };
+		// Serialize setup and confirmation so an active authenticator cannot be overwritten.
+		return this.db.knex.transaction(async transaction => {
+			const account = await this.#lockIdentity(userId, transaction);
+			if (!account) throw new TwoFactorCodeError();
+			if (await this.readTwoFactor(userId, transaction, true)) throw new TwoFactorEnabledError();
+			await this.TwoFactorModel.query(transaction).where('userId', userId).delete();
+			await new this.TwoFactorModel({ userId, secret: { key: secret } }, { db: transaction }).save();
+			return { secret, uri: totpUri(secret, { issuer: options.issuer, account: String(account.email ?? userId) }) };
+		});
 	}
 
 	/**
@@ -1019,36 +1238,44 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 * Returns ten recovery codes, shown once; only their hashes are kept.
 	 */
 	async confirmTwoFactor(user: TIdentity, code: string): Promise<string[]> {
-		const userId = this.requireUserId(user);
-		const row = await this.TwoFactorModel.query(this.db.knex).where('userId', userId).first() as AuthTwoFactor | null;
-		if (!row || row.confirmedAt) throw new TwoFactorCodeError('Start two-factor setup first.');
-		const step = matchTotp(row.secret!.key, code);
-		if (step === null) throw new TwoFactorCodeError();
-		const codes = generateRecoveryCodes();
-		row.recoveryCodes = codes.map(hashRecoveryCode);
-		row.lastStep = step;
-		row.confirmedAt = new Date();
-		await row.save();
-		return codes;
+		return this.changeTwoFactor(user, code, 'confirm');
 	}
 
 	/** Turns two-factor sign-in off, which takes a current code or a recovery code. */
 	async disableTwoFactor(user: TIdentity, code: string): Promise<void> {
-		const row = await this.confirmedTwoFactor(this.requireUserId(user));
-		if (!row) return;
-		await this.useSecondFactor(row, code);
-		await row.delete();
+		await this.changeTwoFactor(user, code, 'disable');
 	}
 
 	/** Swaps the recovery codes for ten new ones, which takes a current code. */
 	async regenerateRecoveryCodes(user: TIdentity, code: string): Promise<string[]> {
-		const row = await this.confirmedTwoFactor(this.requireUserId(user));
-		if (!row) throw new TwoFactorCodeError('Two-factor sign-in is off.');
-		await this.useSecondFactor(row, code);
-		const codes = generateRecoveryCodes();
-		row.recoveryCodes = codes.map(hashRecoveryCode);
-		await row.save();
-		return codes;
+		return this.changeTwoFactor(user, code, 'regenerate');
+	}
+
+	/** Commits code consumption and the selected enrollment change under one account lock. */
+	private async changeTwoFactor(user: TIdentity, code: string, change: 'confirm' | 'disable' | 'regenerate'): Promise<string[]> {
+		const userId = this.requireUserId(user);
+		// Only one concurrent change can consume a recovery code or move the authenticator step.
+		const result = await this.db.knex.transaction(async transaction => {
+			if (!await this.#lockIdentity(userId, transaction)) throw new TwoFactorCodeError();
+			const row = await this.readTwoFactor(userId, transaction, change !== 'confirm');
+			if (!row || Boolean(row.confirmedAt) === (change === 'confirm')) {
+				if (change === 'disable') return [];
+				throw new TwoFactorCodeError(change === 'confirm' ? 'Start two-factor setup first.' : 'Two-factor sign-in is off.');
+			}
+			const failure = await this.checkTwoFactorCode(row, code, Date.now());
+			if (failure) return failure;
+			if (change === 'disable') {
+				await row.delete(transaction);
+				return [];
+			}
+			const codes = generateRecoveryCodes();
+			row.recoveryCodes = codes.map(hashRecoveryCode);
+			row.confirmedAt ??= new Date();
+			await row.save();
+			return codes;
+		});
+		if (result instanceof TwoFactorCodeError) throw result;
+		return result;
 	}
 
 	/**
@@ -1056,68 +1283,104 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 * code, which is then used up) and issues the session.
 	 */
 	async completeTwoFactor(challenge: string, code: string, options: AuthTokenOptions = {}): Promise<IssuedAuthToken<TIdentity>> {
-		let sealed: { userId: string; expiresAt: number };
-		try { sealed = app().security.decryptJson(challenge, TWO_FACTOR_CONTEXT); } catch { throw new TwoFactorCodeError('This sign-in has expired. Sign in again.'); }
-		if (sealed.expiresAt < Date.now()) throw new TwoFactorCodeError('This sign-in has expired. Sign in again.');
-		const row = await this.confirmedTwoFactor(sealed.userId);
-		const user = await this.IdentityModel.query(this.db.knex).where(this.IdentityModel.primaryKey, sealed.userId).first() as TIdentity | null;
-		if (!user) throw new TwoFactorCodeError('This sign-in has expired. Sign in again.');
-		if (row) await this.useSecondFactor(row, code);
-		return this.createToken(user, options);
-	}
-
-	/**
-	 * Signs in with a passkey and starts a session. A passkey already checked who is holding
-	 * the device (Face ID, fingerprint or device PIN), so it counts as both factors: no
-	 * authenticator code is asked for, even when two-factor sign-in is on.
-	 *
-	 * @param input - The sealed `state` from `passkeys.signInOptions()` and the browser's answer.
-	 * @param options - Token creation options, as for password sign-in.
-	 * @throws PasskeyError when the passkey is unknown, expired, used twice or wrong.
-	 */
-	async issueTokenForPasskey(input: { state: string; response: AuthenticationResponseJSON }, options: AuthTokenOptions = {}): Promise<IssuedAuthToken<TIdentity>> {
-		const userId = await this.passkeys.verifySignIn(input);
-		const user = await this.IdentityModel.query(this.db.knex).where(this.IdentityModel.primaryKey, userId).first() as TIdentity | null;
-		if (!user) throw new PasskeyError();
-		return this.createToken(user, options);
+		const cipher = this.factorSecurity();
+		const expired = new TwoFactorCodeError('This sign-in has expired. Sign in again.');
+		if (challenge.length > 1000) throw expired;
+		let sealed: FactorChallenge;
+		try { sealed = cipher.decryptJson(challenge, TWO_FACTOR_CONTEXT); } catch { throw expired; }
+		if (!sealed || typeof sealed.userId !== 'string' || typeof sealed.nonce !== 'string' || !Number.isSafeInteger(sealed.expiresAt)) throw expired;
+		// Code consumption, challenge removal and session issuance must commit together so an insert failure can be retried.
+		const result = await this.db.knex.transaction(async transaction => {
+			const user = await this.#lockIdentity(sealed.userId, transaction);
+			const now = Date.now();
+			if (!user || sealed.expiresAt <= now) throw expired;
+			const row = await this.readTwoFactor(sealed.userId, transaction, true);
+			const hash = factorDigest(sealed.nonce);
+			if (!row?.secret?.pending?.some(item => item.hash === hash && item.expiresAt === sealed.expiresAt)) throw expired;
+			const failure = await this.checkTwoFactorCode(row, code, now);
+			if (failure) return failure;
+			row.secret = { ...row.secret!, pending: row.secret!.pending!.filter(item => item.hash !== hash) };
+			await row.save();
+			return this.persistToken(user, options, transaction);
+		});
+		if (result instanceof TwoFactorCodeError) throw result;
+		result.user.setDb(this.db.knex);
+		this.setAuthenticatedUser(result.user);
+		return result;
 	}
 
 	/** Issues the session, or asks for the second factor first when the account has one. */
-	private async issueAfterSecondFactor(user: TIdentity, options: AuthTokenOptions): Promise<IssuedAuthToken<TIdentity>> {
+	private async issueAfterSecondFactor(user: TIdentity, options: AuthTokenOptions, requiredLinkId?: string): Promise<IssuedAuthToken<TIdentity>> {
 		const userId = this.requireUserId(user);
-		if (await this.confirmedTwoFactor(userId)) {
-			throw new TwoFactorRequiredError(app().security.encryptJson({ userId, expiresAt: Date.now() + TWO_FACTOR_CHALLENGE_MS }, TWO_FACTOR_CONTEXT));
-		}
-		return this.createToken(user, options);
+		this.logout();
+		// Lock against confirmation or removal so the first factor alone cannot issue a session during enrollment.
+		const result = await this.db.knex.transaction(async transaction => {
+			const account = await this.#lockIdentity(userId, transaction);
+			if (!account) throw new TwoFactorCodeError('This sign-in has expired. Sign in again.');
+			if (requiredLinkId && !await this.ProviderModel.query(transaction).where({ id: requiredLinkId, userId }).first()) {
+				throw new TwoFactorCodeError('This sign-in has expired. Sign in again.');
+			}
+			const row = await this.readTwoFactor(userId, transaction, true);
+			if (!row) return this.persistToken(account, options, transaction);
+			const now = Date.now();
+			const nonce = randomBytes(32).toString('base64url');
+			const expiresAt = now + factorWindowMs;
+			const challenge = this.factorSecurity().encryptJson({ userId, nonce, expiresAt }, TWO_FACTOR_CONTEXT);
+			const pending = (row.secret!.pending ?? []).filter(item => item.expiresAt > now).slice(-(pendingFactorLimit - 1));
+			row.secret = { ...row.secret!, pending: [...pending, { hash: factorDigest(nonce), expiresAt }] };
+			await row.save();
+			return new TwoFactorRequiredError(challenge);
+		});
+		if (result instanceof TwoFactorRequiredError) throw result;
+		result.user.setDb(this.db.knex);
+		this.setAuthenticatedUser(result.user);
+		return result;
 	}
 
-	private async confirmedTwoFactor(userId: string): Promise<AuthTwoFactor | null> {
-		return await this.TwoFactorModel.query(this.db.knex).where('userId', userId).whereNotNull('confirmedAt').first() as AuthTwoFactor | null;
+	/** Reads factor state from the connection that holds the account's transition lock. */
+	private async readTwoFactor(userId: string, connection: Knex, confirmedOnly: boolean): Promise<AuthTwoFactor | null> {
+		const query = this.TwoFactorModel.query(connection).where('userId', userId);
+		if (confirmedOnly) query.whereNotNull('confirmedAt');
+		try { return await query.first() as AuthTwoFactor | null; }
+		catch (error) {
+			if (error instanceof EncryptedJsonFieldError) throw new TwoFactorUnavailableError();
+			throw error;
+		}
 	}
 
-	/** Accepts a fresh authenticator code, or uses up one recovery code; refuses anything else. */
-	private async useSecondFactor(row: AuthTwoFactor, code: string): Promise<void> {
-		const step = matchTotp(row.secret!.key, code, { after: row.lastStep });
-		if (step !== null) {
-			// Only a newer step wins, so the same code racing in twice is accepted once.
-			const updated = await this.db.knex(this.TwoFactorModel.table).where('id', row.id).andWhere(query => query.whereNull('last_step').orWhere('last_step', '<', step)).update({ last_step: step });
-			if (!updated) throw new TwoFactorCodeError();
-			row.lastStep = step;
-			return;
-		}
-		// Every stored hash is compared in constant time, so timing says nothing about which matched.
-		const given = Buffer.from(hashRecoveryCode(code), 'hex');
-		const codes = row.recoveryCodes ?? [];
-		const matches = codes.map(stored => { const bytes = Buffer.from(stored, 'hex'); return bytes.length === given.length && timingSafeEqual(bytes, given); });
-		if (!matches.includes(true)) throw new TwoFactorCodeError();
-		row.recoveryCodes = codes.filter((_, index) => !matches[index]);
+	/** Stores failed verification attempts without consuming a pending sign-in. */
+	private async checkTwoFactorCode(row: AuthTwoFactor, code: string, now: number): Promise<TwoFactorCodeError | null> {
+		const failure = useFactorCode(row, code, now);
+		if (failure === 'limited') return new TwoFactorLimitedError();
+		if (!failure) return null;
 		await row.save();
+		return new TwoFactorCodeError();
+	}
+
+	/** Resolves persistent encryption before a caller submits or receives factor secrets. */
+	private factorSecurity() {
+		try { return app().security; } catch { throw new TwoFactorUnavailableError(); }
 	}
 
 	private requireUserId(user: TIdentity): string {
 		const userId = this.userPrimaryKey(user);
 		if (!userId) throw new Error('This needs a saved account.');
 		return userId;
+	}
+
+	/**
+	 * Verifies a user-verified passkey and creates the account's normal bearer session.
+	 * Both writes commit together so a failed session insert leaves the prompt usable.
+	 */
+	async issueTokenForPasskey(
+		input: { state: string; response: AuthenticationResponseJSON },
+		options: AuthTokenOptions = {},
+	): Promise<IssuedAuthToken<TIdentity>> {
+		return this.passkeys.completeSignIn(input, async (userId, transaction) => {
+			const user = await this.IdentityModel.query(transaction).where(this.IdentityModel.primaryKey, userId).first() as TIdentity | null;
+			if (!user) throw new PasskeyError();
+			return this.persistToken(user, options, transaction);
+		});
 	}
 
 	/**
@@ -1131,6 +1394,11 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		user: TIdentity,
 		options: AuthTokenOptions = {},
 	): Promise<IssuedAuthToken<TIdentity>> {
+		return this.persistToken(user, options, this.db.knex);
+	}
+
+	/** Writes a bearer token on the connection owned by its authentication transition. */
+	private async persistToken(user: TIdentity, options: AuthTokenOptions, connection: Knex): Promise<IssuedAuthToken<TIdentity>> {
 		const userId = this.userPrimaryKey(user);
 
 		if (!userId) {
@@ -1147,7 +1415,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		const operatingSystem = options.operatingSystem ?? described.operatingSystem;
 		const device = options.device ?? described.device;
 		// Every earlier session counts, ended ones too, so signing out and back in is not "new".
-		const earlier = await this.TokenModel.query(this.db.knex).where('userId', userId).all() as AuthToken[];
+		const earlier = await this.TokenModel.query(connection).where('userId', userId).all() as AuthToken[];
 		const newDevice = earlier.length > 0 && !earlier.some(token => token.browser === browser && token.operatingSystem === operatingSystem && token.device === device);
 		const tokenRecord = new this.TokenModel({
 			userId,
@@ -1161,7 +1429,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			location: options.location,
 			expiresAt,
 		}, {
-			db: this.db.knex,
+			db: connection,
 		});
 
 		await tokenRecord.save();
@@ -1185,23 +1453,18 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	async authenticateToken(token: string, usage: AuthTokenUsage = {}): Promise<TIdentity | null> {
 		const tokenHash = this.TokenModel.hashToken(token);
-
-		if (this.requestContext?.active) {
-			const user = await this.requestContext.remember(
-				this.tokenContextKey(tokenHash),
-				() => this.authenticateTokenHash(tokenHash, usage),
-			);
-
-			if (user) {
-				this.setAuthenticatedUser(user);
-			} else {
-				this.logout();
-			}
-
-			return user;
+		/** Loads and records usage for this bearer on its first check. */
+		const check = () => this.authenticateTokenHash(tokenHash, usage);
+		const verified = await (this.requestContext?.active
+			? this.requestContext.remember(this.tokenContextKey(tokenHash), check)
+			: check());
+		if (!verified) {
+			this.logout();
+			return null;
 		}
-
-		return this.authenticateTokenHash(tokenHash, usage);
+		this.setAuthenticatedUser(verified.user);
+		this.setAuthenticatedToken(verified.token);
+		return verified.user;
 	}
 
 	/**
@@ -1220,6 +1483,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			.where('userId', userId)
 			.whereNull('revokedAt')
 			.orderBy('createdAt', 'desc')
+			.orderBy('id', 'desc')
 			.all() as AuthToken[];
 
 		return tokens.filter(token => token.isActive());
@@ -1257,18 +1521,23 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 
 		if (!userId || !tokenId) return false;
 
-		const token = await this.TokenModel
+		/** Keeps the ownership and revocation checks on both the read and the compare-and-set write. */
+		const ownedToken = () => this.TokenModel
 			.query(this.db.knex)
 			.where('id', tokenId)
 			.where('userId', userId)
-			.first() as AuthToken | null;
+			.whereNull('revokedAt');
 
-		if (!token || !token.isActive()) return false;
+		const token = await ownedToken().first() as AuthToken | null;
+		const revokedAt = new Date();
+		if (!token || !token.isActive(revokedAt)) return false;
 
-		token.revoke();
-		await token.save();
-
-		return true;
+		const revoked = (await ownedToken().patch({ revokedAt })) > 0;
+		if (revoked) {
+			this.#forgetBearerChecks();
+			if (this.token && String(this.token.id) === tokenId) this.logout();
+		}
+		return revoked;
 	}
 
 	/**
@@ -1283,6 +1552,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 
 		token.revoke();
 		await token.save();
+		this.#forgetBearerChecks();
 		this.logout();
 
 		return true;
@@ -1304,38 +1574,32 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 * Authenticates a pre-hashed bearer token against persistent auth records.
 	 *
 	 * @param tokenHash - Hashed bearer token.
-	 * @returns Authenticated identity, or null when the token is invalid.
+	 * @returns Verified account and token, or null when the token is invalid.
 	 */
 	private async authenticateTokenHash(
 		tokenHash: string,
 		usage: AuthTokenUsage,
-	): Promise<TIdentity | null> {
+	): Promise<{ user: TIdentity; token: AuthToken } | null> {
 		const tokenRecord = await this.TokenModel
 			.query(this.db.knex)
 			.where('tokenHash', tokenHash)
 			.first() as AuthToken | null;
 
-		if (!tokenRecord || !tokenRecord.isActive()) {
-			this.logout();
-			return null;
-		}
+		if (!tokenRecord || !tokenRecord.isActive()) return null;
 
 		const user = await this.IdentityModel.findByPk(
 			tokenRecord.userId,
 			this.db.knex,
 		);
 
-		if (!user) {
-			this.logout();
-			return null;
-		}
+		if (!user) return null;
 
 		tokenRecord.markUsed(new Date(), usage);
 		await tokenRecord.save();
 		this.setAuthenticatedToken(tokenRecord);
 		await this.login(user);
 
-		return user;
+		return { user, token: tokenRecord };
 	}
 
 	/**
@@ -1442,26 +1706,36 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		user: TIdentity,
 		profile: auth.AuthProviderProfile,
 	): Promise<AuthProvider> {
-		const existing = await this.findProvider(profile.provider, profile.providerUserId);
 		const userId = this.userPrimaryKey(user);
 
 		if (!userId) {
 			throw new Error('Cannot link an auth provider to a user without an ID.');
 		}
 
-		if (existing && existing.userId !== userId) {
-			throw new AuthProviderLinkedError(profile.provider, profile.providerUserId, String(existing.userId));
+		try {
+			// Serialize account-owned links and removals while the unique subject protects ownership across accounts.
+			const providerRecord = await this.db.knex.transaction(async transaction => {
+				if (!await this.#lockIdentity(userId, transaction)) throw new Error('The account is unavailable.');
+				const existing = await this.findProvider(profile.provider, profile.providerUserId, transaction);
+				if (existing && existing.userId !== userId) {
+					throw new AuthProviderLinkedError(profile.provider, profile.providerUserId, String(existing.userId));
+				}
+				const record = existing ?? new this.ProviderModel({}, { db: transaction });
+				record.userId = userId;
+				record.applyProfile(profile);
+				await record.save();
+				return record;
+			});
+			providerRecord.setDb(this.db.knex);
+			return providerRecord;
+		} catch (error) {
+			if (!isDuplicateProviderWrite(error)) throw error;
+			const existing = await this.findProvider(profile.provider, profile.providerUserId);
+			if (existing && existing.userId !== userId) {
+				throw new AuthProviderLinkedError(profile.provider, profile.providerUserId, String(existing.userId));
+			}
+			throw new AuthIdentityExistsError('provider', profile.provider);
 		}
-
-		const providerRecord = existing ?? new this.ProviderModel({}, {
-			db: this.db.knex,
-		});
-
-		providerRecord.userId = userId;
-		providerRecord.applyProfile(profile);
-		await providerRecord.save();
-
-		return providerRecord;
 	}
 
 	/**
@@ -1474,27 +1748,14 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	private async findProvider(
 		provider: string,
 		providerUserId: string,
+		connection = this.db.knex,
 	): Promise<AuthProvider | null> {
-		return this.ProviderModel
-			.query(this.db.knex)
+		const linked = await this.ProviderModel
+			.query(connection)
 			.where('provider', provider)
 			.where('providerUserId', providerUserId)
-			.first() as Promise<AuthProvider | null>;
-	}
-
-	/**
-	 * Loads the user attached to a provider row.
-	 *
-	 * @param provider - Persisted provider row.
-	 * @returns Linked identity, or null when missing.
-	 */
-	private async userForProvider(provider: AuthProvider): Promise<TIdentity | null> {
-		if (!provider.userId) return null;
-
-		return this.IdentityModel.findByPk(
-			provider.userId,
-			this.db.knex,
-		);
+			.first();
+		return linked?.provider === provider && linked.providerUserId === providerUserId ? linked : null;
 	}
 
 	/**
@@ -1505,14 +1766,15 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 */
 	private async createIdentityForProvider(
 		profile: auth.AuthProviderProfile,
+		connection: Knex,
 	): Promise<TIdentity | null> {
 		const email = profile.email ? normalizeIdentity(profile.email) : null;
 
-		if (!email) return null;
+		if (!email || this.allowProviderRegistration?.(email) === false) return null;
 
 		const existing = await this.findIdentity({
 			[this.IdentityModel.identityField]: email,
-		});
+		}, connection);
 
 		if (existing) {
 			throw new AuthIdentityExistsError(this.IdentityModel.identityField, email);
@@ -1524,7 +1786,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 			emailVerifiedAt: profile.emailVerifiedAt ?? null,
 			avatarUrl: profile.avatarUrl ?? null,
 		}, {
-			db: this.db.knex,
+			db: connection,
 		});
 
 		await user.save();
@@ -1589,7 +1851,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 	 * @param input - Payload containing the configured identity value.
 	 * @returns Matching identity, or null.
 	 */
-	private async findIdentity(input: Record<string, unknown>): Promise<TIdentity | null> {
+	private async findIdentity(input: Record<string, unknown>, connection = this.db.knex): Promise<TIdentity | null> {
 		const identityField = this.IdentityModel.identityField;
 		const identityValue = input[identityField];
 
@@ -1598,7 +1860,7 @@ export class Auth<TIdentity extends UserIdentity = UserIdentity> {
 		}
 
 		return await this.IdentityModel
-			.query(this.db.knex)
+			.query(connection)
 			.where(identityField, '=', identityValue)
 			.first();
 	}

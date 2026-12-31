@@ -8,6 +8,7 @@ import { app } from '../server/appContext';
 import { agentConversationTimeline } from './AgentHistory';
 import { endRunAttention, runRequester } from './agentAttention';
 import { AgentConversationReadError } from './AgentConversations';
+import { AgentInterruptedError } from './AgentInterruptedError';
 import type { AiConversation } from './AiConversation';
 import type { AiMessage } from './AiMessage';
 import type * as agent from './contracts/Agent';
@@ -97,16 +98,16 @@ export class AgentStreamRecorder {
 	 * A retry must never see a new continuation without the finalized marker. The same
 	 * conversation lock keeps the sequence watermark and queued-followup exclusions atomic.
 	 */
-	async checkpoint(save: () => Promise<unknown>, history?: { model: string; input: agent.AgentModelInput }): Promise<void> {
+	async checkpoint(save: () => Promise<unknown>, history?: { model: string; account: string | null; input: agent.AgentModelInput }): Promise<void> {
 		await this.#serialize(() => this.#write(async conversation => {
 			await save();
-			if (!history) return;
+			if (!history?.account) return;
 			let index = history.input.length - 1;
 			while (index >= 0 && history.input[index]?.type !== 'compaction') index -= 1;
 			if (index < 0) return;
 			const latest = await app().ai.models.message.where('conversation', conversation.id).orderBy('sequence', 'desc').first();
 			conversation.streamState!.contextCheckpoint = {
-				model: history.model, input: history.input.slice(index), throughSequence: latest?.sequence ?? 0,
+				model: history.model, account: history.account, input: history.input.slice(index), throughSequence: latest?.sequence ?? 0,
 				excludedRequestIds: [...conversation.streamState!.pending ?? []],
 			};
 		}));
@@ -186,6 +187,12 @@ export class AgentStreamRecorder {
 		}, false));
 	}
 
+	/** Messages this ended turn never read, for queueing as followups. */
+	async unreadSteering(): Promise<stream.AgentSteeringMessage[]> {
+		const conversation = await app().ai.models.conversation.findOrFail(this.state.conversation.id);
+		return conversation.streamState?.run.aiRequestId === String(this.state.rootAiRequest.id) ? conversation.streamState.steering ?? [] : [];
+	}
+
 	/** Takes messages sent to the running turn since its previous model call. */
 	async takeSteering(): Promise<stream.AgentSteeringMessage[]> {
 		return this.#serialize(() => this.#write(async conversation => {
@@ -226,7 +233,12 @@ export class AgentStreamRecorder {
 	#abort(error: unknown): void { this.#failure = error; this.#pending = []; this.#stop.abort(error); }
 	/** Requires current ownership, or admitted queued ownership while saving its user message. */
 	async #assertRun(conversation: AiConversation): Promise<void> {
-		if (conversation.streamState?.owner === this.#owner || !this.#claimed && conversation.streamState?.pending?.includes(String(this.state.rootAiRequest.id))) return;
+		if (conversation.streamState?.owner === this.#owner) {
+			// A person asked for unread steering now: end this turn so it starts the next one.
+			if (conversation.streamState.interrupt === String(this.state.rootAiRequest.id)) throw new AgentInterruptedError();
+			return;
+		}
+		if (!this.#claimed && conversation.streamState?.pending?.includes(String(this.state.rootAiRequest.id))) return;
 		const root = await app().ai.models.request.findOrFail(this.state.rootAiRequest.id);
 		if (root.errorCode === 'agent_cancelled') throw new JobRunStoppedError('cancelled', 'Conversation stopped.');
 		throw new Error('Agent writer ownership was lost.');

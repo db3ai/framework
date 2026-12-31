@@ -229,7 +229,7 @@ export class QueryMonitor {
 	 * Publishes a failed completed query event.
 	 */
 	private handleQueryError(error: unknown, query: KnexQueryEvent): void {
-		this.complete(query, 'error', errorMessage(error));
+		this.complete(query, 'error', queryErrorMessage(error, this.includeBindings));
 	}
 
 	/**
@@ -450,7 +450,12 @@ function stringValue(input: unknown): string | undefined {
 /**
  * Converts an unknown thrown value into a useful event message.
  */
-function errorMessage(error: unknown): string {
+function queryErrorMessage(error: unknown, includeBindings: boolean): string {
+	// Database drivers can add rendered values to messages even when event bindings are disabled.
+	if (!includeBindings && error && typeof error === 'object' && 'code' in error) {
+		const code = typeof error.code === 'string' && /^[A-Z0-9_]{1,48}$/.test(error.code) ? error.code : undefined;
+		return code ? `Database rejected the query (${code})` : 'Database query failed';
+	}
 	if (error instanceof Error) return error.message;
 	if (error === undefined || error === null) return '';
 	return String(error);

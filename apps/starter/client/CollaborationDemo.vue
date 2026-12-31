@@ -102,7 +102,7 @@ onUnmounted(() => socket?.close());
 	<section class="space-y-6" aria-label="Collaboration demo">
 		<div><p class="text-sm uppercase tracking-widest text-muted-fg">WebSocket playground</p><h1 class="mt-2 text-3xl font-semibold">A room for ideas.</h1><p class="mt-3 text-muted-fg">Chat, draw and see who is here. Open this page in another tab to collaborate. Refresh to reload saved drawings and recent chat.</p></div>
 		<div class="flex flex-wrap items-end gap-4 rounded-xl border border-border p-4">
-			<label>Room<select v-model="room" class="form-input mt-1"><option value="lobby">Public lobby</option><option value="members">Signed-in members</option><option value="studio">Gated studio</option></select></label>
+			<div><label for="collaboration-room">Room</label><select id="collaboration-room" v-model="room" class="form-input mt-1"><option value="lobby">Public lobby</option><option value="members">Signed-in members</option><option value="studio">Gated studio</option></select></div>
 			<label v-if="room === 'lobby'">Guest name<input v-model="name" class="form-input mt-1" maxlength="32" @change="profile"></label>
 			<label>Drawing color<input v-model="color" type="color" class="mt-1 block h-10 w-16" @change="profile"></label>
 			<p role="status" class="py-2 text-sm">{{ state }} · {{ participants.length }} here</p>

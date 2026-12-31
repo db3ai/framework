@@ -19,7 +19,9 @@ export class WebSockets {
 	constructor(readonly app: App, readonly options: socket.WebSocketServiceOptions = {}) {
 		if (options.publish) {
 			const { url, token, timeoutMs = 5000 } = options.publish;
-			const target = new URL(url);
+			let target: URL;
+			try { target = new URL(url); }
+			catch { throw new Error('Invalid WebSocket publishing URL.'); }
 			if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash || target.search) throw new Error('Use a trusted HTTP(S) publishing URL without credentials, query or fragment.');
 			if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) throw new Error('WebSocket publish token must contain 32 to 256 URL-safe characters.');
 			if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('Invalid WebSocket publish timeout.');

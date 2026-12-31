@@ -1,0 +1,86 @@
+{
+	"modelByProvider": {
+		"openai": "primary-notes-model",
+		"openrouter": "backup/notes-model",
+		"groq": "chat-only-notes-model",
+		"xai": "xai-notes-fixture",
+		"deepseek": "deepseek-notes-fixture"
+	},
+	"chatAccounts": {
+		"providers": ["groq", "xai", "deepseek"],
+		"xaiCostTicks": 17500000,
+		"xaiKnownCostUSD": 0.0035
+	},
+	"plain": {
+		"title": "Recover the direct summary",
+		"body": "The release owner is ready to approve the handover.",
+		"reply": "The handover is ready for approval."
+	},
+	"structured": {
+		"title": "Recover the structured summary",
+		"body": "Ask the release owner to approve the handover.",
+		"data": {
+			"summary": "The handover needs approval.",
+			"nextSteps": ["Ask the release owner to approve it."]
+		}
+	},
+	"authentication": {
+		"title": "Provider authentication rejected",
+		"body": "This request must stop on the primary account."
+	},
+	"contextLimit": {
+		"title": "Provider context limit",
+		"body": "This request must stop without moving its input to another account."
+	},
+	"agent": {
+		"message": "After the providers switch, read the saved note before replying.",
+		"reply": "The saved note has been read once."
+	},
+	"selection": {
+		"summary": [
+			{ "provider": "deepseek", "model": "disabled-pinned-provider" },
+			{ "provider": "xai", "model": "missing-key-pinned-provider" },
+			{ "provider": "groq", "model": "chat-only-pinned-provider" },
+			{ "provider": "openrouter", "model": "pinned/notes-summary-model" },
+			{ "provider": "openai", "model": "pinned-summary-backup-model" }
+		],
+		"assistant": [
+			{ "provider": "openrouter", "model": "pinned/notes-assistant-model" }
+		]
+	},
+	"failedUsage": { "input_tokens": 7, "output_tokens": 0, "total_tokens": 7 },
+	"completedUsage": { "input_tokens": 21, "output_tokens": 4, "total_tokens": 25 },
+	"creditBudget": { "model": "gpt-5.6-terra", "maxPerRun": 1, "outputTokens": 512 },
+	"creditHandoff": { "reply": "The next operator should review the saved handover.", "outputTokens": 1024, "credits": 1 },
+	"nestedCredits": {
+		"summary": "The handover needs review.",
+		"reply": "I summarised the saved note.",
+		"usage": { "input_tokens": 3000, "output_tokens": 350, "total_tokens": 3350 },
+		"knownCostUSD": 0.01038,
+		"maxPerRun": 3,
+		"credits": 2
+	},
+	"openRouterCostUSD": 0.00125,
+	"fileSearch": {
+		"store": "vs_notes_reference_fixture",
+		"message": "Check the handover against the approved reference file and cite it.",
+		"reply": "The reference file supports the handover.",
+		"query": "deployment handover",
+		"fileId": "file-notes-reference",
+		"title": "handover-reference.md",
+		"initialCostUSD": 0.002532,
+		"recoveryCostUSD": 0.0025468
+	},
+	"hostedSearch": {
+		"message": "Check the handover against the public deployment guide and cite the source.",
+		"reply": "📘 Public guidance supports the handover [1].",
+		"title": "Fixture deployment guide",
+		"url": "https://source.example.test/deployment",
+		"usage": { "input_tokens": 40, "output_tokens": 10, "total_tokens": 50 },
+		"recoveryCostUSD": 0.0200468,
+		"cases": [
+			{ "model": "gpt-4.1-mini", "knownCostUSD": 0.020032, "completeCostUSD": 0.020032 },
+			{ "model": "fixture-unpriced-hosted-search", "knownCostUSD": 0.02, "completeCostUSD": null }
+		]
+	}
+}

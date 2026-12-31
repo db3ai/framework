@@ -2,6 +2,17 @@
 
 @source "./**/*.{vue,ts}";
 
+/* Both site themes use the same dark code surface. */
+:root {
+	--syntax-keyword: #ff94a4;
+	--syntax-string: #a6e3b0;
+	--syntax-type: #70ded7;
+	--syntax-title: #d6b5ff;
+	--syntax-property: #93caff;
+	--syntax-literal: #ffbe81;
+	--syntax-comment: #a0b1c6;
+}
+
 :root,
 [data-theme="light"] {
 	color-scheme: light;

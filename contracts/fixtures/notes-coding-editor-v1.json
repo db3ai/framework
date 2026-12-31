@@ -1,0 +1,269 @@
+{
+	"version": 1,
+	"name": "note-file-editor",
+	"model": "notes-editor-fixture-model",
+	"prompt": "Update the local release notes.",
+	"followUp": "Which files were edited?",
+	"answer": "I updated the draft and release notes.",
+	"prior": {
+		"release.md": "Section A\nalpha\n  status: old  \n\nSection B\nbound\nend\n",
+		"stale.md": "old example\n",
+		"unchanged.md": "first\nsecond\n",
+		"draft.md": null
+	},
+	"result": {
+		"release.md": "Section A\nalpha\n  status: revised\n\nSection B\nbound\ndone\n",
+		"stale.md": null,
+		"unchanged.md": "first\nsecond\n",
+		"draft.md": "Second draft\n",
+		"forbidden.txt": null
+	},
+	"batches": [
+		[
+			{
+				"id": "call_start_plan",
+				"arguments": {
+					"explanation": "I will inspect the draft and update the release notes.",
+					"plan": [
+						{ "step": "Inspect the draft", "status": "in_progress" },
+						{ "step": "Update the release notes", "status": "pending" }
+					]
+				}
+			}
+		],
+		[
+			{
+				"id": "call_create_draft",
+				"operation": {
+					"type": "create_file",
+					"path": "draft.md",
+					"diff": "+First draft\n+"
+				},
+				"status": "completed"
+			},
+			{
+				"id": "call_shell_review",
+				"action": {
+					"commands": [
+						"read draft",
+						"nonzero",
+						"long output",
+						"warn"
+					],
+					"timeout_ms": 4000,
+					"max_output_length": 20
+				},
+				"outputs": [
+					{
+						"stdout": "First draft\n",
+						"stderr": "",
+						"outcome": {
+							"type": "exit",
+							"exit_code": 0
+						}
+					},
+					{
+						"stdout": "",
+						"stderr": "",
+						"outcome": {
+							"type": "exit",
+							"exit_code": 3
+						}
+					},
+					{
+						"stdout": "abcdefghij\n… 5 characters omitted …\npqrstuvwxy",
+						"stderr": "",
+						"outcome": {
+							"type": "exit",
+							"exit_code": 0
+						}
+					},
+					{
+						"stdout": "",
+						"stderr": "reviewed\n",
+						"outcome": {
+							"type": "exit",
+							"exit_code": 0
+						}
+					}
+				]
+			},
+			{
+				"id": "call_update_draft",
+				"operation": {
+					"type": "update_file",
+					"path": "./draft.md",
+					"diff": "@@\n-First draft\n+Second draft\n"
+				},
+				"status": "completed"
+			},
+			{
+				"id": "call_release",
+				"operation": {
+					"type": "update_file",
+					"path": "release.md",
+					"diff": "@@ Section A\n alpha\n-  status: old\n+  status: revised\n \n@@ Section B\n bound\n-end\n+done\n*** End of File\n"
+				},
+				"status": "completed"
+			}
+		],
+		[
+			{
+				"id": "call_bad_context",
+				"operation": {
+					"type": "update_file",
+					"path": "unchanged.md",
+					"diff": "@@\n-first\n+changed\n@@\n-absent\n+unreachable\n"
+				},
+				"status": "failed"
+			},
+			{
+				"id": "call_outside",
+				"operation": {
+					"type": "delete_file",
+					"path": "../outside.md"
+				},
+				"status": "failed",
+				"reason": "relative path inside the workspace"
+			},
+			{
+				"id": "call_outside_link",
+				"operation": {
+					"type": "update_file",
+					"path": "outside-link.md",
+					"diff": "@@\n-outside the editing workspace\n+must stay private\n"
+				},
+				"status": "failed"
+			},
+			{
+				"id": "call_delete_stale",
+				"operation": {
+					"type": "delete_file",
+					"path": "stale.md"
+				},
+				"status": "completed"
+			},
+			{
+				"id": "call_shell_timeout",
+				"action": {
+					"commands": [
+						"read draft",
+						"wait",
+						"write forbidden"
+					],
+					"timeout_ms": 5,
+					"max_output_length": 0
+				},
+				"outputs": [
+					{
+						"stdout": "",
+						"stderr": "",
+						"outcome": {
+							"type": "exit",
+							"exit_code": 0
+						}
+					},
+					{
+						"stdout": "",
+						"stderr": "",
+						"outcome": {
+							"type": "timeout"
+						}
+					}
+				]
+			}
+		],
+		[
+			{
+				"id": "call_shell_small_limit",
+				"action": { "commands": ["long output"], "timeout_ms": 4000, "max_output_length": 1 },
+				"outputs": [
+					{ "stdout": "a\n… 24 characters omitted …\n", "stderr": "", "outcome": { "type": "exit", "exit_code": 0 } }
+				]
+			},
+			{
+				"id": "call_shell_unicode_limit",
+				"action": { "commands": ["unicode output"], "timeout_ms": 4000, "max_output_length": 2 },
+				"outputs": [
+					{ "stdout": "�\n… 3 characters omitted …\n�", "stderr": "", "outcome": { "type": "exit", "exit_code": 0 } }
+				]
+			}
+		],
+		[
+			{
+				"id": "call_finish_plan",
+				"arguments": {
+					"explanation": null,
+					"plan": [
+						{ "step": "Inspect the draft", "status": "completed" },
+						{ "step": "Update the release notes", "status": "completed" }
+					]
+				}
+			}
+		],
+		[
+			{
+				"id": "call_view_portrait",
+				"name": "view_image",
+				"arguments": { "path": "portrait.png" },
+				"picture": { "width": 114, "height": 2048 }
+			},
+			{
+				"id": "call_view_landscape",
+				"name": "view_image",
+				"arguments": { "path": "$WORKSPACE/landscape.jpg" },
+				"picture": { "width": 2048, "height": 114 }
+			},
+			{
+				"id": "call_view_gif",
+				"name": "view_image",
+				"arguments": { "path": "animated.gif" },
+				"picture": { "width": 8, "height": 6 }
+			},
+			{
+				"id": "call_view_webp",
+				"name": "view_image",
+				"arguments": { "path": "animated.webp" },
+				"picture": { "width": 8, "height": 6 }
+			},
+			{
+				"id": "call_view_missing",
+				"name": "view_image",
+				"arguments": { "path": "missing.png" },
+				"status": "failed",
+				"reason": "missing\\.png does not exist"
+			},
+			{
+				"id": "call_view_invalid",
+				"name": "view_image",
+				"arguments": { "path": "invalid.png" },
+				"status": "failed",
+				"reason": "could not be read as an image"
+			},
+			{
+				"id": "call_view_outside",
+				"name": "view_image",
+				"arguments": { "path": "outside-image.png" },
+				"status": "failed",
+				"reason": "inside the workspace|workspace image could not be read"
+			},
+			{
+				"id": "call_view_large",
+				"name": "view_image",
+				"arguments": { "path": "oversized.png" },
+				"status": "failed",
+				"reason": "larger than 20000000 bytes"
+			}
+		]
+	],
+	"invocations": [
+		"read draft",
+		"nonzero",
+		"long output",
+		"warn",
+		"read draft",
+		"wait",
+		"long output",
+		"unicode output"
+	]
+}

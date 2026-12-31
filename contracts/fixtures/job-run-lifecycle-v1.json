@@ -1,0 +1,12 @@
+{
+	"version": 1,
+	"checkpointsPerAttempt": 4,
+	"cases": [
+		{ "mode": "complete", "maxTries": 1, "statuses": ["completed"], "attempts": ["completed"], "completed": 4, "events": 3 },
+		{ "mode": "retry", "maxTries": 2, "statuses": ["waiting", "completed"], "attempts": ["retrying", "completed"], "completed": 8, "events": 5 },
+		{ "mode": "defer", "maxTries": 1, "statuses": ["waiting", "completed"], "attempts": ["retrying", "completed"], "completed": 8, "events": 5 },
+		{ "mode": "terminal", "maxTries": 2, "statuses": ["failed"], "attempts": ["failed"], "completed": 4, "events": 2 },
+		{ "mode": "blocked", "maxTries": 2, "statuses": ["blocked"], "attempts": ["blocked"], "completed": 4, "events": 2 },
+		{ "mode": "cancel", "maxTries": 2, "statuses": ["cancelled"], "attempts": ["cancelled"], "completed": 4, "events": 2 }
+	]
+}

@@ -8,9 +8,9 @@ import {
 	expect,
 	it,
 } from 'vitest';
-import { Database } from '../../db';
+import { ActiveRecord, Database } from '../../db';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '../../db/test/db';
-import { MediaFile, MediaItem, MediaLibrary } from '@db3.ai/app/media';
+import { MediaFile, MediaItem, MediaItemUnavailableError, MediaLibrary, MediaPathConflictError } from '@db3.ai/app/media';
 import { App } from '../../server';
 
 const tempRoots: string[] = [];
@@ -85,6 +85,95 @@ describe('MediaManager', () => {
 		await app.media.deleteItem(first.item.id!);
 		expect(await MediaItem.find(first.item.id!)).toBeNull();
 		for (const file of [first.file, second.file, third.file]) expect(await MediaFile.find(file.id!)).toBeNull();
+	});
+
+	it('inherits revision details and refuses a stale edit after storing has begun', async () => {
+		const { app } = await createMediaTestApp('stable_item_edit');
+		const library = await app.media.libraryFor({ scopeType: 'test.versions', scopeId: 'one' });
+		const initial = await app.media.storeVisibleFile({
+			library, name: 'report.txt', itemName: 'review.txt', mimeType: 'text/plain', contents: Buffer.from('Original'),
+		});
+		const edited = await app.media.storeVersion({
+			item: initial.item, stream: Readable.from(['Reviewed']), name: 'approved.md', mimeType: 'text/markdown',
+			source: 'review-export', meta: { stage: 'approved' },
+		});
+		const inherited = await app.media.storeVersion({ item: initial.item, stream: Readable.from(['Follow-up']) });
+		expect(inherited.item.path).toBe(initial.item.path);
+		expect(inherited.file).toMatchObject({ name: 'approved.md', mimeType: 'text/markdown', source: 'review-export', meta: null });
+		expect((await MediaFile.find(edited.file.id!))?.meta).toEqual({ stage: 'approved' });
+		expect((await app.media.versions(initial.item)).map(file => file.id)).toContain(initial.file.id);
+
+		let markStarted!: () => void;
+		const started = new Promise<void>(resolve => { markStarted = resolve; });
+		let releaseUpload!: () => void;
+		const uploadGate = new Promise<void>(resolve => { releaseUpload = resolve; });
+		/** Lets the manager admit the revision before the test retires its target. */
+		async function* staleContents() {
+			markStarted();
+			await uploadGate;
+			yield 'Stale editor';
+		}
+		const stopped = expect(app.media.storeVersion({
+			item: initial.item.id!, stream: Readable.from(staleContents()),
+		})).rejects.toBeInstanceOf(MediaItemUnavailableError);
+		let replacement: Awaited<ReturnType<typeof app.media.storeItemVersion>>;
+		try {
+			await Promise.race([started, stopped]);
+			await expect(app.media.deleteVersionedItem(library, initial.item.id!)).resolves.toBe(true);
+			replacement = await app.media.storeItemVersion({
+				library, path: initial.item.path!, mimeType: 'text/plain', stream: Readable.from(['Replacement']),
+			});
+		} finally {
+			releaseUpload();
+			await stopped;
+		}
+		expect(replacement.item.id).not.toBe(initial.item.id);
+		const remaining = await MediaFile.where({ library }).all();
+		expect(remaining.map(file => file.id)).toEqual([replacement.file.id]);
+		expect(await app.media.readFile(replacement.file.id!)).toEqual(Buffer.from('Replacement'));
+	});
+
+	it('keeps a version available when a caller cannot commit its retirement before deleting bytes', async () => {
+		const { app } = await createMediaTestApp('version_retirement');
+		const library = await app.media.libraryFor({ scopeType: 'test.versions', scopeId: 'one' });
+		const { item, file } = await app.media.storeItemVersion({
+			library, path: '/plan.md', stream: Readable.from(['# Retained']), mimeType: 'text/markdown',
+		});
+		// An enclosing application write could roll back after a savepoint while
+		// the object store would already have lost the bytes.
+		await app.db.knex.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+			await expect(app.media.deleteVersionedItem(library, item.id!)).rejects.toThrow('requires its own commit');
+		}));
+		expect(await MediaItem.find(item.id!)).not.toBeNull();
+		expect(await app.media.readFile(file.id!)).toEqual(Buffer.from('# Retained'));
+		await expect(app.media.deleteVersionedItem(library, item.id!)).resolves.toBe(true);
+	});
+
+	it('promotes a placed file, retains its original revision and numbers later placements', async () => {
+		const { app } = await createMediaTestApp('versioned_tree');
+		const library = await app.media.libraryFor({ scopeType: 'test.versions', scopeId: 'one' });
+		const folderPath = '/Reports';
+		const original = await app.media.storeVisibleFile({ library, name: 'report.txt', folderPath, contents: Buffer.from('Original') });
+		const copy = await app.media.storeVisibleFile({ library, name: 'report.txt', folderPath, contents: Buffer.from('Copy') });
+		const alias = await app.media.attachFile({ file: original.file, library, folderPath, name: 'alias.txt' });
+		const promoted = await app.media.storeItemVersion({
+			library, path: original.item.path!, stream: Readable.from(['Review']), mimeType: 'text/plain', receipt: '1'.repeat(64),
+		});
+		expect(promoted.created).toBe(false);
+		expect(promoted.item.id).toBe(original.item.id);
+		expect(promoted.item.parent?.stringIdOrFail()).toBe(original.item.parent?.stringIdOrFail());
+		expect((await app.media.versions(promoted.item)).map(file => file.id)).toEqual([promoted.file.id, original.file.id]);
+		expect((await app.media.recoverItemVersion(library, '1'.repeat(64), original.item.path!))?.file.id).toBe(promoted.file.id);
+		await expect(app.media.deleteVersionedItem(library, alias.id!)).resolves.toBe(true);
+		expect(await app.media.readFile(original.file)).toEqual(Buffer.from('Original'));
+		await app.media.ensureFolder({ library, path: folderPath + '/report-3.txt' });
+		const uploaded = await app.media.storeVisibleFile({ library, name: 'report.txt', folderPath, contents: Buffer.from('Upload') });
+		expect(copy.item.path).toBe(folderPath + '/report-2.txt');
+		expect(uploaded.item.path).toBe(folderPath + '/report-4.txt');
+		await expect(app.media.storeItemVersion({
+			library, path: folderPath + '/report-3.txt', stream: Readable.from(['Refused']), mimeType: 'text/plain',
+		})).rejects.toBeInstanceOf(MediaPathConflictError);
+		expect(await MediaFile.where({ library }).count()).toBe(4);
 	});
 
 	it('stores managed files without creating browser items', async () => {

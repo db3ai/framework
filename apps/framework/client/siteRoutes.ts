@@ -1,3 +1,5 @@
+import type { FrameworkLanguage } from './editionGuideTypes';
+
 export const LANDING_PATH = '/framework';
 export const LEARNING_PATH = '/framework/learn';
 export const DOCUMENTATION_PATH_PREFIX = '/framework/docs/';
@@ -24,6 +26,8 @@ export function parseDocumentationRoute(value: string): DocumentationRoute {
 	const url = new URL(value || LANDING_PATH, 'https://db3.ai');
 	const pathname = normalizePathname(url.pathname);
 	const sectionId = decodeSegment(url.hash.replace(/^#/, ''));
+
+	if (pathname === '/framework/docs') return { kind: 'article', pathname, articleId: 'welcome', sectionId };
 
 	if (pathname === LANDING_PATH) {
 		return {
@@ -116,4 +120,21 @@ function decodeSegment(value: string): string {
 	} catch {
 		return value;
 	}
+}
+
+/** Builds the canonical path for a specific edition guide and optional topic. */
+export function editionPath(language: FrameworkLanguage, version: string, section: string, topic = ''): string {
+	const path = `${DOCUMENTATION_PATH_PREFIX}${language}/${encodeURIComponent(version)}/${encodeURIComponent(section)}`;
+	return topic ? `${path}#${encodeURIComponent(topic)}` : path;
+}
+
+/** Identifies versioned guide URLs without loading their content. */
+export function parseEditionPath(value: string): { language: FrameworkLanguage; version: string; section: string } | null {
+	const path = new URL(value, 'https://db3.ai').pathname;
+	const match = /^\/framework\/docs\/(typescript|go|rust|python)\/([a-z0-9.-]+)\/([a-z0-9-]+)\/?$/.exec(path);
+	if (!match) return null;
+
+	const [, language, version, section] = match;
+	if (language !== 'typescript' && language !== 'go' && language !== 'rust' && language !== 'python') return null;
+	return { language, version, section };
 }

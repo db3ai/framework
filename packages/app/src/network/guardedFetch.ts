@@ -40,11 +40,15 @@ let privateDispatcher: Dispatcher | undefined;
  */
 export async function guardedFetch(rawUrl: string, options: network.GuardedFetchOptions = {}): Promise<network.GuardedFetchResult> {
 	const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+	const scope = options.allowedOrigin === undefined ? undefined : guardedUrl(options.allowedOrigin);
+	if (scope && scope.href !== scope.origin + '/') throw new BlockedUrlError('The outbound origin policy is not valid.');
 	let current = rawUrl;
 	let init: RequestInit = { ...options.init };
 
 	for (let hop = 0; ; hop++) {
-		await assertPublicUrl(current, options);
+		const target = guardedUrl(current);
+		if (scope && scope.origin !== target.origin) throw new BlockedUrlError('The URL is outside the allowed origin.');
+		await authorizeHop(current, options, init.signal);
 
 		const response = await fetchHop(current, init, options.allowPrivate === true);
 		const location = response.headers.get('location');
@@ -57,10 +61,36 @@ export async function guardedFetch(rawUrl: string, options: network.GuardedFetch
 
 		if (hop >= maxRedirects) throw new BlockedUrlError('Too many redirects.');
 
-		const next = new URL(location, current).toString();
+		const next = guardedUrl(location, current);
 
-		init = redirectInit(init, response.status, new URL(current).origin !== new URL(next).origin);
-		current = next;
+		init = redirectInit(init, response.status, target.origin !== next.origin);
+		current = next.toString();
+	}
+}
+
+/** Parses a request hop without leaking invalid URL contents in an exception. */
+function guardedUrl(value: string, base?: string): URL {
+	let url: URL;
+	try { url = new URL(value, base); }
+	catch { throw new BlockedUrlError('The URL is not valid.'); }
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new BlockedUrlError('Only http and https URLs are allowed.');
+	if (url.username || url.password) throw new BlockedUrlError('URL credentials are not allowed.');
+	return url;
+}
+
+/** Bounds preflight DNS waiting by the same signal used by the request and its body. */
+async function authorizeHop(value: string, options: network.PublicUrlOptions, signal?: AbortSignal | null): Promise<void> {
+	if (!signal) return assertPublicUrl(value, options);
+	signal.throwIfAborted();
+	let abort!: () => void;
+	const cancelled = new Promise<never>((_resolve, reject) => {
+		abort = () => reject(signal.reason);
+		signal.addEventListener('abort', abort, { once: true });
+	});
+	try {
+		await Promise.race([assertPublicUrl(value, options), cancelled]);
+	} finally {
+		signal.removeEventListener('abort', abort);
 	}
 }
 

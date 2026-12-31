@@ -1,0 +1,70 @@
+{
+	"version": 1,
+	"defaults": {
+		"settings": { "enabled": true, "tags": [] },
+		"checkpoint": { "stage": "queued" },
+		"report": "Review draft"
+	},
+	"updatedSettings": { "enabled": false, "tags": ["reviewed"] },
+	"largeReport": { "unit": "evidence ", "repeat": 8000 },
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FE0",
+			"input": { "outcome": " { \"score\": 0.125, \"verdict\": \"pass\" } ", "checkpoint": [true, { "memo": "<ok>" }] },
+			"stored": { "settings": { "enabled": false, "tags": ["reviewed"] }, "outcome": { "score": 0.125, "verdict": "pass" }, "checkpoint": [true, { "memo": "<ok>" }], "report": "Review draft" },
+			"output": { "settings": { "enabled": false, "tags": ["reviewed"] }, "outcome": { "score": 0.125, "verdict": "pass" }, "checkpoint": [true, { "memo": "<ok>" }], "report": "Review draft" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FE1",
+			"input": { "settings": "[]", "outcome": "\"accepted\"", "checkpoint": "null", "report": null },
+			"stored": { "settings": [], "outcome": "accepted", "checkpoint": null, "report": null },
+			"output": { "settings": [], "outcome": "accepted", "checkpoint": { "stage": "queued" }, "report": "Review draft" }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FE2",
+			"input": { "settings": {}, "outcome": false, "checkpoint": "\"\"", "report": [null, 0, { "text": "héllo" }] },
+			"stored": { "settings": {}, "outcome": false, "checkpoint": "", "report": [null, 0, { "text": "héllo" }] },
+			"output": { "settings": {}, "outcome": false, "checkpoint": { "stage": "queued" }, "report": [null, 0, { "text": "héllo" }] }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FE3",
+			"largeReport": true,
+			"input": { "settings": { "mode": "manual", "enabled": true }, "outcome": 0, "checkpoint": " { \"tags\": [\"a\", null], \"active\": true } " },
+			"stored": { "settings": { "mode": "manual", "enabled": true }, "outcome": 0, "checkpoint": { "tags": ["a", null], "active": true } },
+			"output": { "settings": { "mode": "manual", "enabled": true }, "outcome": 0, "checkpoint": { "tags": ["a", null], "active": true } }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FE4",
+			"input": { "outcome": "" },
+			"stored": { "settings": { "enabled": true, "tags": [] }, "outcome": null, "checkpoint": { "stage": "queued" }, "report": "Review draft" },
+			"output": { "settings": { "enabled": true, "tags": [] }, "outcome": null, "checkpoint": { "stage": "queued" }, "report": "Review draft" }
+		}
+	],
+	"rejected": [
+		{ "field": "outcome", "input": "{bad json", "code": "json" },
+		{ "field": "checkpoint", "input": "true false", "code": "json" },
+		{ "field": "report", "input": " \t\n ", "code": "json" },
+		{ "field": "settings", "input": " null ", "code": "required" },
+		{ "field": "settings", "input": "\"\"", "code": "required" }
+	],
+	"legacy": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FE5",
+		"documents": { "settings": " { \"z\": 2, \"a\": 1 } ", "outcome": "null", "checkpoint": "", "report": null },
+		"output": { "settings": { "z": 2, "a": 1 }, "outcome": null, "checkpoint": { "stage": "queued" }, "report": "Review draft" }
+	},
+	"invalidLegacy": { "id": "01ARZ3NDEKTSV4RRFFQ69G5FE6", "report": "{older truncated document" },
+	"documentLookup": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FE7",
+		"legacy": "01ARZ3NDEKTSV4RRFFQ69G5FE8",
+		"legacyReordered": "01ARZ3NDEKTSV4RRFFQ69G5FE9",
+		"legacySpaced": "01ARZ3NDEKTSV4RRFFQ69G5FEA",
+		"decodedID": "01ARZ3NDEKTSV4RRFFQ69G5FEB",
+		"decodedInput": { "10": "ten", "2": "two", "a": { "floor": 0.000001, "score": 1.0, "span": 1e20, "text": "<tag>\u2028" }, "z": true },
+		"decodedEncoded": "{\"2\":\"two\",\"10\":\"ten\",\"a\":{\"floor\":0.000001,\"score\":1,\"span\":100000000000000000000,\"text\":\"<tag>\u2028\"},\"z\":true}",
+		"input": " { \"z\": 1, \"8\": 2e0, \"a\": [{\"ratio\":1281249456116698.25,\"delta\":1e-7,\"cap\":1e21,\"floor\":1e-6,\"text\":\"<tag>\u2028\u2029🗒️\"}], \"1\": {\"credits\":-0.0}, \"z\": 5.00 } ",
+		"equivalent": "{\"1\":{\"credits\":0},\"8\":2,\"z\":5e0,\"a\":[{\"ratio\":1281249456116698.2,\"delta\":0.0000001,\"cap\":1000000000000000000000,\"floor\":0.000001,\"text\":\"<tag>\u2028\u2029🗒️\"}]}",
+		"encoded": "{\"1\":{\"credits\":0},\"8\":2,\"z\":5,\"a\":[{\"ratio\":1281249456116698.2,\"delta\":1e-7,\"cap\":1e+21,\"floor\":0.000001,\"text\":\"<tag>\u2028\u2029🗒️\"}]}",
+		"reordered": "{\"1\":{\"credits\":0},\"8\":2,\"a\":[{\"ratio\":1281249456116698.2,\"delta\":1e-7,\"cap\":1e+21,\"floor\":0.000001,\"text\":\"<tag>\u2028\u2029🗒️\"}],\"z\":5}",
+		"spaced": "{ \"1\":{\"credits\":0},\"8\":2.00,\"z\":5,\"a\":[{\"ratio\":1281249456116698.2,\"delta\":1e-7,\"cap\":1e+21,\"floor\":0.000001,\"text\":\"<tag>\u2028\u2029🗒️\"}]}"
+	}
+}

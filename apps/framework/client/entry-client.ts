@@ -9,7 +9,7 @@ interface DocsHydrationState {
 }
 
 const state = readHydrationState();
-const application = createDocsApp(state.location || browserDocumentationLocation(window.location));
+const application = await createDocsApp(state.location || browserDocumentationLocation(window.location));
 
 application.mount('#app');
 initTheme();

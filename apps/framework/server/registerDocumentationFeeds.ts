@@ -1,3 +1,9 @@
+import { archives } from '../client/tagged.js';
+import { editionPages } from '../client/guideSections.js';
+import { guideIntroduction } from '../client/documentationMarkdown.js';
+import { editionIndexPath, editionReleases } from '../client/editionGuides.js';
+import { editionContracts } from '../client/generated/edition-guides.js';
+import { editionPath } from '../client/siteRoutes.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { docArticles } from '../client/docs.js';
 import { articleReferencePath } from '../client/articleContent.js';
@@ -49,6 +55,55 @@ export function registerDocumentationFeeds(
 	server.get('/framework/robots.txt', async (_request, reply) => {
 		return sendDocument(reply, 'text/plain; charset=utf-8', robotsDocument);
 	});
+
+	for (const { path, markdown } of Object.values(editionContracts)) {
+		server.get(path, async (_request, reply) =>
+			sendDocument(reply, 'text/markdown; charset=utf-8', markdown),
+		);
+	}
+	for (const { version, articles } of archives) {
+		const base = editionPath('typescript', version, 'llms.txt').slice(0, -'llms.txt'.length);
+		const archiveIndex = ['# TypeScript · framework-' + version];
+		for (const article of articles) {
+			const canonical = new URL(base + article.id, origin);
+			archiveIndex.push('- [' + article.title + '](' + canonical + '.md)');
+			const markdown = documentationArticleMarkdown(article, { origin, catalogue: articles, includeSourceDocument: false })
+				.replaceAll(new URL('/framework/docs/', origin).href, new URL(base, origin).href);
+			server.get(base + article.id + '.md', async (_request, reply) => {
+				reply.header('link', '<' + canonical + '>; rel="canonical"');
+				return sendDocument(reply, 'text/markdown; charset=utf-8', 'TypeScript · framework-' + version + '\n\n' + markdown);
+			});
+		}
+		server.get(base + 'llms.txt', async (_request, reply) => sendDocument(reply, 'text/plain; charset=utf-8', archiveIndex.join('\n\n') + '\n'));
+	}
+
+	for (const release of editionReleases) {
+		const pages = editionPages(release);
+		const index = [
+			`# db3 Framework for ${release.label}`,
+			`Version: ${release.version}`,
+			...pages.map(section => `- [${section.title}](${new URL(editionPath(release.language, release.version, section.id) + '.md', origin)})`),
+			...(release.language === 'python' ? [] : [`- [Shared behaviour contracts](${new URL(editionContracts[release.version].path, origin)})`]),
+		].join('\n\n') + '\n';
+		server.get(editionIndexPath(release), async (_request, reply) =>
+			sendDocument(reply, 'text/plain; charset=utf-8', index),
+		);
+		for (const section of pages) {
+			const path = editionPath(release.language, release.version, section.id);
+			const canonical = new URL(path, origin).toString();
+			const body = [
+				`# ${section.title} · ${release.label}`,
+				`Version: ${release.version}\n\n[Edition guide index](${new URL(editionIndexPath(release), origin)})`,
+				section.description,
+				...(release.language !== 'python' && ['welcome', 'app', 'getting-started'].includes(section.id) ? [guideIntroduction(release.language, release.version, origin)] : []),
+				section.markdown,
+			].join('\n\n') + '\n';
+			server.get(path + '.md', async (_request, reply) => {
+				reply.header('link', `<${canonical}>; rel="canonical"`);
+				return sendDocument(reply, 'text/markdown; charset=utf-8', body);
+			});
+		}
+	}
 
 	for (const article of docArticles) {
 		const encodedArticleId = encodeURIComponent(article.id);

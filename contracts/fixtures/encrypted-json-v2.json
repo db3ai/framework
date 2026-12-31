@@ -1,0 +1,22 @@
+{
+	"version": 2,
+	"applicationKey": "base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+	"initial": {"token": "fixture-before-rotation", "scopes": ["read"], "active": true},
+	"rotated": {"token": "fixture-after-rotation", "scopes": ["read", "write"], "active": true},
+	"malformedInput": "synthetic private value without JSON quotes",
+	"emptyStringDocument": "\"\"",
+	"nullInputs": [null, "", "null"],
+	"requests": [
+		{"input": {}, "valid": false},
+		{"input": {"secret": null, "backup": null}, "valid": false},
+		{"input": {"secret": "", "backup": ""}, "valid": false},
+		{"input": {"secret": false, "backup": 0}, "valid": true},
+		{"input": {"secret": {"enabled": true}}, "valid": true}
+	],
+	"ids": {
+		"typescript": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"go": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		"rust": "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	},
+	"wrongTableId": "01ARZ3NDEKTSV4RRFFQ69G5FAY"
+}

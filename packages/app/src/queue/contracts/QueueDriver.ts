@@ -69,6 +69,8 @@ export interface QueueDriver {
 	reportWorker?(snapshot: QueueWorkerSnapshot): Promise<void>;
 	/** Driver name stored on failed job records and shown in diagnostics. */
 	readonly name: QueueDriverName | string;
+	/** Releases resources after the host has stopped dispatching and drained its workers. */
+	close?(): void | Promise<void>;
 
 	/**
 	 * Discovers names with pending, delayed or reserved work in this driver's namespace.
@@ -110,6 +112,9 @@ export interface QueueDriver {
 	 * @returns True when the current attempt owned and deleted the job.
 	 */
 	delete(job: QueueJob): Promise<boolean>;
+
+	/** Completes a live attempt with one immediately eligible successor on the same queue. Null means ownership was lost. */
+	completeWithSuccessor?(job: QueueJob, successor: QueueDriverPushInput): Promise<QueueJobId | null>;
 
 	/**
 	 * Releases an owned failed attempt while consuming the attempt.

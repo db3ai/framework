@@ -42,9 +42,9 @@ export class VectorField extends FieldType<
 	 */
 	constructor(config: VectorFieldConfig = {}) {
 		const resolvedConfig: VectorFieldConfig = {
-			selectedByDefault: false,
-			index: config.index ?? Boolean(config.required),
 			...config,
+			selectedByDefault: config.selectedByDefault ?? false,
+			index: config.index ?? Boolean(config.required),
 		};
 
 		super(resolvedConfig);
@@ -154,7 +154,7 @@ export class VectorField extends FieldType<
 		const errors = await super.collectErrors(state);
 		const value = state.value as unknown;
 
-		if (this.isEmpty(value)) {
+		if (super.isEmpty(value) || errors.length > 0) {
 			return errors;
 		}
 
@@ -170,13 +170,13 @@ export class VectorField extends FieldType<
 		}
 
 		const invalidIndex = value.findIndex(item => (
-			typeof item !== 'number' || !Number.isFinite(item)
+			typeof item !== 'number' || !Number.isFinite(Math.fround(item))
 		));
 
 		if (invalidIndex !== -1) {
 			errors.push({
 				field: this.fieldName,
-				message: `${this.fieldName} must contain only finite numbers`,
+				message: `${this.fieldName} must contain only finite float32 numbers`,
 				code: 'numberArray',
 				value,
 				details: {

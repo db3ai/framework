@@ -93,6 +93,14 @@ const { resolvedTheme, setMode } = useTheme();
 	outline-offset: 4px;
 }
 
+@media (max-width: 26rem) {
+	.db3-site-header { padding-inline: 1rem; column-gap: 0.5rem; }
+	.db3-site-actions { gap: 0.5rem; }
+	.db3-site-sign-up { padding-inline: 0.625rem; }
+	.db3-site-sign-up svg { display: none; }
+	.db3-site-navigation { column-gap: 0.75rem; }
+}
+
 @media (min-width: 40rem) {
 	.db3-site-navigation { column-gap: 1.5rem; font-size: 0.875rem; line-height: 1.25rem; }
 }

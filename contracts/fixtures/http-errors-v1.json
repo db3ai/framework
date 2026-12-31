@@ -1,0 +1,21 @@
+{
+	"version": 1,
+	"note": {"title":"Support reference exercise","body":"This saved note stays readable after the transient failure."},
+	"notFoundId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+	"failureEnvelope": {"error":"server_error","message":"Unexpected server error"},
+	"missingColumnDetail": "Unknown column",
+	"databaseFailureDetail": "connection|socket|EOF|end of file|broken pipe|pool timed out",
+	"storageFailureDetail": "not a directory|ENOTDIR",
+	"unconfiguredDetail": "Note embeddings are not configured.",
+	"referencePattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+	"inputFailures": {
+		"origin": {"message":"Request origin is not allowed."},
+		"tooLarge": {"error":"request_failed","message":"Request body is too large"},
+		"invalidJson": {"error":"bad_request","message":"Body is not valid JSON but content-type is set to 'application/json'"},
+		"emptyJson": {"error":"bad_request","message":"Body cannot be empty when content-type is set to 'application/json'"}
+	},
+	"profiles": [
+		{"environment":"production","diagnostics":false},
+		{"environment":"development","diagnostics":true}
+	]
+}

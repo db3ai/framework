@@ -85,3 +85,34 @@ test('service references are explicit public resources and never arbitrary repos
 	assert.match(reference.body, /# Sub apps: add a folder, then install/);
 	assert.equal((await server.inject('/framework/docs/internal-plan/reference.md')).statusCode, 404);
 });
+
+test('native installation guides start from public tags and include consumer dependencies', async t => {
+	const server = testServer(t);
+	registerDocumentationFeeds(server);
+	for (const language of ['go', 'rust']) {
+		const guide = await server.inject(`/framework/docs/${language}/0.1.0/getting-started.md`);
+		assert.equal(guide.statusCode, 200);
+		assert.ok(guide.body.includes(`git clone --depth 1 --branch v0.1.0 https://github.com/db3ai/framework-${language}.git`));
+		assert.match(guide.body, /export DATABASE_URL=/);
+		assert.doesNotMatch(guide.body, /\/path\/to\/|framework-preview\/|scripts\/go\.sh/);
+		if (language === 'go') assert.ok(guide.body.includes('go get github.com/db3ai/framework-go@v0.1.0'));
+		else assert.ok(guide.body.includes('git = "https://github.com/db3ai/framework-rust.git", tag = "v0.1.0"'));
+	}
+});
+
+test('0.2.0 guides install the matching public edition and retain the preview', async () => {
+	const server = Fastify();
+	registerDocumentationFeeds(server, {});
+	try {
+		for (const language of ['typescript', 'go', 'rust']) {
+			const guide = await server.inject(`/framework/docs/${language}/0.2.0/getting-started.md`);
+			assert.equal(guide.statusCode, 200);
+			assert.ok(guide.body.includes(language === 'typescript' ? '@db3.ai/create@0.2.0' : `--branch v0.2.0 https://github.com/db3ai/framework-${language}.git`));
+			const previous = await server.inject(`/framework/docs/${language}/0.1.0/getting-started.md`);
+			assert.equal(previous.statusCode, 200);
+			assert.doesNotMatch(previous.body, /@0\.2\.0|--branch v0\.2\.0/);
+		}
+	} finally {
+		await server.close();
+	}
+});

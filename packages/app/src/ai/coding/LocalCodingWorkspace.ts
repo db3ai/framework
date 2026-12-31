@@ -79,11 +79,29 @@ export class LocalCodingWorkspace implements CodingWorkspace {
  * @returns The image bytes, or null when the file does not exist.
  */
 export async function readImageThroughShell(workspace: Pick<CodingWorkspace, 'run'>, path: string, maxBytes: number): Promise<Uint8Array | null> {
+	if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error('Image reads require a bounded byte limit.');
 	const quoted = `'${path.replace(/'/g, `'\\''`)}'`;
-	const result = await workspace.run(`if [ ! -f ${quoted} ]; then echo missing; elif [ "$(wc -c < ${quoted})" -gt ${maxBytes} ]; then echo large; else base64 ${quoted} | tr -d '\\n'; fi`, { timeoutMs: 15_000 });
+	const result = await workspace.run(`
+if [ ! -f ${quoted} ]; then
+	echo missing
+else
+	db3_image_bytes=$(wc -c < ${quoted}) || exit $?
+	if [ "$db3_image_bytes" -gt ${maxBytes} ]; then
+		echo large
+	else
+		printf '%s\\n' "$db3_image_bytes"
+		base64 < ${quoted} | tr -d '\\n'
+	fi
+fi`, { timeoutMs: 15_000 });
 	if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `${path} could not be read.`);
 	const output = result.stdout.trim();
 	if (output === 'missing') return null;
 	if (output === 'large') throw new Error(`${path} is larger than ${maxBytes} bytes. Take a viewport-sized screenshot instead of a full-page one.`);
-	return Buffer.from(output, 'base64');
+	const separator = output.indexOf('\n');
+	const size = Number(output.slice(0, separator < 0 ? output.length : separator));
+	const bytes = Buffer.from(separator < 0 ? '' : output.slice(separator + 1), 'base64');
+	if (!output || !Number.isSafeInteger(size) || size < 0 || size > maxBytes || bytes.length !== size) {
+		throw new Error(`${path} did not return the complete image.`);
+	}
+	return bytes;
 }

@@ -1804,6 +1804,1006 @@
 			"foreignKeys": []
 		},
 		{
+			"name": "billing_accounts",
+			"comment": "Billing standing, provider customer and saved card per billed owner.",
+			"columns": [
+				{
+					"name": "auto_top_up",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Packs bought automatically when a wallet bucket runs low: [{ wallet, bucket, pack }]."
+				},
+				{
+					"name": "card_brand",
+					"type": "varchar(40)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "card_country",
+					"type": "varchar(2)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "card_exp_month",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "card_exp_year",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "card_fingerprint",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Same value for the same card across accounts."
+				},
+				{
+					"name": "card_last4",
+					"type": "varchar(4)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "complimentary",
+					"type": "tinyint(1)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Everything is free: usage is recorded and invoiced as normal, and each charge is paid at once without the provider.",
+					"default": 0
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "first_paid_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "owner_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": "App id of the billed owner, for example an organization id."
+				},
+				{
+					"name": "past_due_since",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "plan",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Plan key from db3/billing.json plans; null for none."
+				},
+				{
+					"name": "provider_customer_id",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": true,
+					"comment": "Payment provider customer id."
+				},
+				{
+					"name": "spend_limit",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Monthly limit override in minor units; null uses the config default."
+				},
+				{
+					"name": "status",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Stored standing; past_due becomes suspended once graceDays pass.",
+					"default": "none"
+				},
+				{
+					"name": "suspended_reason",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_accounts_card_fingerprint_index",
+					"columns": [
+						{
+							"name": "card_fingerprint"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_charges",
+			"comment": "Monthly usage invoices and credit pack payments, with their provider ids and outcome.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "amount",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Minor units."
+				},
+				{
+					"name": "bucket",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Credit bucket for credit packs."
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credits",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Credits granted when paid."
+				},
+				{
+					"name": "currency",
+					"type": "varchar(3)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "failure_reason",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "idempotency_key",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": "invoice:{account}:{YYYY-MM} or credits:{id}; also the provider idempotency key."
+				},
+				{
+					"name": "invoice_customer_id",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Frozen invoice customer for retries after an uncertain charge."
+				},
+				{
+					"name": "kind",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "lines",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "paid_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "pay_url",
+					"type": "varchar(2048)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "period_start",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "plan_notified_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "provider_id",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "state",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": "pending"
+				},
+				{
+					"name": "wallet",
+					"type": "varchar(191)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Wallet a credit pack goes to; empty for the owner itself."
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_charges_account_id_index",
+					"columns": [
+						{
+							"name": "account_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_credit_allowances",
+			"comment": "Monthly use-or-lose credits per wallet and bucket.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "anchor",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Periods count monthly from here; null follows calendar months (the owner bill)."
+				},
+				{
+					"name": "bucket",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credits",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "first_period",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": "full"
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "paused_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "resumed",
+					"type": "tinyint(1)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "startedAt is a resume, which is always prorated.",
+					"default": 0
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "When it began or last resumed; that period may be prorated."
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "wallet",
+					"type": "varchar(191)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-chosen split of the owner, such as website:42; null for the owner itself."
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_credit_allowances_wallet",
+					"columns": [
+						{
+							"name": "account_id"
+						},
+						{
+							"name": "wallet"
+						},
+						{
+							"name": "bucket"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_credit_grants",
+			"comment": "Credits granted to a wallet, with what is left of them and when they expire.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "bucket",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credits",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "expires_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Null: lasts until spent."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "key",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "remaining",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Credits not yet spent."
+				},
+				{
+					"name": "source",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "pack, allowance, coupon, admin, owed, ..."
+				},
+				{
+					"name": "wallet",
+					"type": "varchar(191)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-chosen split of the owner, such as website:42; null for the owner itself."
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_credit_grants_wallet",
+					"columns": [
+						{
+							"name": "account_id"
+						},
+						{
+							"name": "wallet"
+						},
+						{
+							"name": "bucket"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_credit_holds",
+			"comment": "Credits set aside for running work so parallel work cannot spend them twice.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "bucket",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credits",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "key",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "until",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "wallet",
+					"type": "varchar(191)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-chosen split of the owner, such as website:42; null for the owner itself."
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_credit_holds_wallet",
+					"columns": [
+						{
+							"name": "account_id"
+						},
+						{
+							"name": "wallet"
+						},
+						{
+							"name": "bucket"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_credit_spends",
+			"comment": "Credits spent by keyed work, the grants that paid them and any shortfall still owed.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "allocations",
+					"type": "json",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "bucket",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "credits",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "key",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "owed",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Part of credits no grant paid yet; the next grant pays it.",
+					"default": 0
+				},
+				{
+					"name": "refunded_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "source",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "What spent the credits, such as an app id or agent name."
+				},
+				{
+					"name": "wallet",
+					"type": "varchar(191)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-chosen split of the owner, such as website:42; null for the owner itself."
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_credit_spends_created_at_index",
+					"columns": [
+						{
+							"name": "created_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "billing_credit_spends_wallet",
+					"columns": [
+						{
+							"name": "account_id"
+						},
+						{
+							"name": "wallet"
+						},
+						{
+							"name": "bucket"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_events",
+			"comment": "Verified payment provider events; unique by provider event id.",
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "error",
+					"type": "varchar(1000)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "event",
+					"type": "json",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "event_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "processed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "type",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_usage_spans",
+			"comment": "Resource run spans billed by hour (month prices) or day; hours are worked out at invoice time.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "ended_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "price",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "resource_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_usage_open",
+					"columns": [
+						{
+							"name": "account_id"
+						},
+						{
+							"name": "resource_id"
+						},
+						{
+							"name": "ended_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "billing_uses",
+			"comment": "Counted uses of per-use prices.",
+			"columns": [
+				{
+					"name": "account_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "at",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "key",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "price",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "quantity",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "billing_uses_account_id_index",
+					"columns": [
+						{
+							"name": "account_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "billing_uses_at_index",
+					"columns": [
+						{
+							"name": "at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
 			"name": "collaboration_access",
 			"comment": null,
 			"columns": [
@@ -1858,6 +2858,743 @@
 			],
 			"indexes": [],
 			"foreignKeys": []
+		},
+		{
+			"name": "flow_run_events",
+			"comment": "Ordered flow lifecycle and block log entries used by run timelines.",
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "data",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Optional structured event or diagnostic data."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable flow run event ULID."
+				},
+				{
+					"name": "level",
+					"type": "varchar(20)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Optional block log severity."
+				},
+				{
+					"name": "message",
+					"type": "varchar(1024)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Human-readable timeline or diagnostic message."
+				},
+				{
+					"name": "run_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Flow run that owns this event."
+				},
+				{
+					"name": "sequence",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Monotonic zero-based ordering within the flow run."
+				},
+				{
+					"name": "step_run_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Block step associated with this event, when applicable."
+				},
+				{
+					"name": "type",
+					"type": "varchar(40)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Lifecycle or log event type."
+				}
+			],
+			"indexes": [
+				{
+					"name": "flow_run_events_created_at_index",
+					"columns": [
+						{
+							"name": "created_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_run_events_run_id_index",
+					"columns": [
+						{
+							"name": "run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_run_events_run_sequence_unique",
+					"columns": [
+						{
+							"name": "run_id"
+						},
+						{
+							"name": "sequence"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "flow_run_events_step_run_id_index",
+					"columns": [
+						{
+							"name": "step_run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_run_events_type_index",
+					"columns": [
+						{
+							"name": "type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "flow_run_events_run_id_foreign",
+					"column": "run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "flow_run_events_step_run_id_foreign",
+					"column": "step_run_id",
+					"referencesTable": "flow_step_runs",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				}
+			]
+		},
+		{
+			"name": "flow_runs",
+			"comment": "Durable flow invocation and immutable definition snapshot used for observability and replay.",
+			"columns": [
+				{
+					"name": "completed_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Time the run completed or failed."
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "definition_revision",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "SHA-256 revision of the source definition used for this run."
+				},
+				{
+					"name": "definition_snapshot",
+					"type": "longtext",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Immutable normalized flow definition executed by this run."
+				},
+				{
+					"name": "error",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Structured terminal error when the run fails."
+				},
+				{
+					"name": "flow_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Stable ULID from the source flow definition."
+				},
+				{
+					"name": "flow_name",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Flow name captured when this run was created."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable flow run ULID."
+				},
+				{
+					"name": "input",
+					"type": "longtext",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Validated public input supplied to the root block."
+				},
+				{
+					"name": "output",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Validated public output produced by the terminal block."
+				},
+				{
+					"name": "parent_block_id",
+					"type": "varchar(64)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Flow-backed block occurrence (ULID) or step name in the parent run."
+				},
+				{
+					"name": "parent_run_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Parent flow run waiting for this nested invocation."
+				},
+				{
+					"name": "replay_definition",
+					"type": "varchar(20)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Definition source selected when this run replays an earlier invocation."
+				},
+				{
+					"name": "replay_of_run_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Earlier flow run replayed by this invocation, when applicable."
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Time the first block began execution."
+				},
+				{
+					"name": "status",
+					"type": "varchar(20)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Current durable lifecycle state for the flow invocation.",
+					"default": "queued"
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "flow_runs_completed_at_index",
+					"columns": [
+						{
+							"name": "completed_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_created_at_index",
+					"columns": [
+						{
+							"name": "created_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_definition_revision_index",
+					"columns": [
+						{
+							"name": "definition_revision"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_flow_id_index",
+					"columns": [
+						{
+							"name": "flow_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_parent_block_id_index",
+					"columns": [
+						{
+							"name": "parent_block_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_parent_run_id_index",
+					"columns": [
+						{
+							"name": "parent_run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_replay_of_run_id_index",
+					"columns": [
+						{
+							"name": "replay_of_run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_started_at_index",
+					"columns": [
+						{
+							"name": "started_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_runs_status_index",
+					"columns": [
+						{
+							"name": "status"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "flow_runs_parent_run_id_foreign",
+					"column": "parent_run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "flow_runs_replay_of_run_id_foreign",
+					"column": "replay_of_run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "SET NULL"
+				}
+			]
+		},
+		{
+			"name": "flow_step_runs",
+			"comment": "Per-block flow execution input, output, error, queue identity, and timing.",
+			"columns": [
+				{
+					"name": "attempt",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Most recent queue attempt observed for this step.",
+					"default": 0
+				},
+				{
+					"name": "block_id",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Block occurrence ULID (schema 1) or step name (schema 2) from the definition snapshot."
+				},
+				{
+					"name": "block_name",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Block instance or type name captured for run history."
+				},
+				{
+					"name": "block_type",
+					"type": "varchar(160)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Registered executable block type used for this step."
+				},
+				{
+					"name": "completed_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Time the step completed or terminally failed."
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "error",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Structured error from the most recent failed attempt."
+				},
+				{
+					"name": "exit",
+					"type": "varchar(64)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Named exit the step took, for blocks with exits and failures routed to an error exit."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable flow step-run ULID."
+				},
+				{
+					"name": "input",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Validated values supplied to the block function."
+				},
+				{
+					"name": "nested_run_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Child flow run delegated to by this flow-backed block."
+				},
+				{
+					"name": "output",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Validated values returned by the block function."
+				},
+				{
+					"name": "queue_job_id",
+					"type": "varchar(255)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Driver-owned queue job id for the current step dispatch."
+				},
+				{
+					"name": "run_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Flow run that owns this block execution."
+				},
+				{
+					"name": "sequence",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Zero-based position in the compiled sequential plan."
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Time the current or successful attempt began."
+				},
+				{
+					"name": "status",
+					"type": "varchar(20)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Current durable lifecycle state for this block execution.",
+					"default": "pending"
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp(3)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "flow_step_runs_block_type_index",
+					"columns": [
+						{
+							"name": "block_type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_nested_run_id_index",
+					"columns": [
+						{
+							"name": "nested_run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_queue_job_id_index",
+					"columns": [
+						{
+							"name": "queue_job_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_run_block_unique",
+					"columns": [
+						{
+							"name": "run_id"
+						},
+						{
+							"name": "block_id"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_run_id_index",
+					"columns": [
+						{
+							"name": "run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_run_sequence_unique",
+					"columns": [
+						{
+							"name": "run_id"
+						},
+						{
+							"name": "sequence"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "flow_step_runs_status_index",
+					"columns": [
+						{
+							"name": "status"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "flow_step_runs_nested_run_id_foreign",
+					"column": "nested_run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "SET NULL"
+				},
+				{
+					"name": "flow_step_runs_run_id_foreign",
+					"column": "run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				}
+			]
+		},
+		{
+			"name": "flow_trigger_deliveries",
+			"comment": "Webhook deliveries by idempotency key, so retries return the run they started.",
+			"columns": [
+				{
+					"name": "flow_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Flow ULID the delivery started."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Delivery ULID."
+				},
+				{
+					"name": "idempotency_hash",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "SHA-256 of the sender's Idempotency-Key."
+				},
+				{
+					"name": "payload_hash",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "SHA-256 of the canonical JSON body, to refuse a reused key with other inputs."
+				},
+				{
+					"name": "run_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Run the delivery started."
+				},
+				{
+					"name": "trigger",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Trigger name in the flow file."
+				}
+			],
+			"indexes": [
+				{
+					"name": "flow_trigger_deliveries_key_unique",
+					"columns": [
+						{
+							"name": "flow_id"
+						},
+						{
+							"name": "trigger"
+						},
+						{
+							"name": "idempotency_hash"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "flow_trigger_deliveries_run_id_index",
+					"columns": [
+						{
+							"name": "run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "flow_trigger_deliveries_run_id_foreign",
+					"column": "run_id",
+					"referencesTable": "flow_runs",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				}
+			]
 		},
 		{
 			"name": "in_app_messages",
@@ -2001,6 +3738,480 @@
 						},
 						{
 							"name": "subject"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "job_run_attempts",
+			"comment": null,
+			"columns": [
+				{
+					"name": "attempt",
+					"type": "int",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "completed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "delivery_id",
+					"type": "varchar(100)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "error",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "run_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "status",
+					"type": "varchar(30)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "tenant_id",
+					"type": "varchar(100)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "job_run_attempts_run_id_index",
+					"columns": [
+						{
+							"name": "run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_run_attempts_tenant_id_index",
+					"columns": [
+						{
+							"name": "tenant_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "job_run_events",
+			"comment": null,
+			"columns": [
+				{
+					"name": "attempt",
+					"type": "int",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": 0
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "data",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "level",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": "info"
+				},
+				{
+					"name": "message",
+					"type": "varchar(1024)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "run_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "tenant_id",
+					"type": "varchar(100)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "job_run_events_run_id_index",
+					"columns": [
+						{
+							"name": "run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_run_events_tenant_id_index",
+					"columns": [
+						{
+							"name": "tenant_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "job_runs",
+			"comment": null,
+			"columns": [
+				{
+					"name": "actor_id",
+					"type": "varchar(100)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "attempt_count",
+					"type": "int",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": 0
+				},
+				{
+					"name": "cancel_requested_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "completed",
+					"type": "int",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Job-owned processed unit count, e.g. pages scanned or 1 for one operation; not a completion flag.",
+					"default": 0
+				},
+				{
+					"name": "completed_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "delivery_key",
+					"type": "varchar(36)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "error",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "failures",
+					"type": "int",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Job-owned failed unit count; units may also be counted as completed. Job failure is recorded in status.",
+					"default": 0
+				},
+				{
+					"name": "heartbeat_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "input",
+					"type": "json",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Immutable application inputs captured when the run is created."
+				},
+				{
+					"name": "job_type",
+					"type": "varchar(200)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "lease_token",
+					"type": "varchar(36)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "parent_run_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "queued_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "result",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Application outcome or result summary, separate from mutable progress state."
+				},
+				{
+					"name": "stage",
+					"type": "varchar(200)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Job-owned current phase; lifecycle outcome is stored in status."
+				},
+				{
+					"name": "started_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "state",
+					"type": "json",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Mutable application checkpoint for progress, diagnosis and explicit recovery; may contain private data."
+				},
+				{
+					"name": "status",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": "waiting"
+				},
+				{
+					"name": "subject_id",
+					"type": "varchar(100)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "tenant_id",
+					"type": "varchar(100)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "total",
+					"type": "int",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Planned units in the same measure as completed; null when unknown."
+				},
+				{
+					"name": "trigger",
+					"type": "varchar(40)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": "manual"
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "job_runs_job_type_index",
+					"columns": [
+						{
+							"name": "job_type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_runs_parent_run_id_index",
+					"columns": [
+						{
+							"name": "parent_run_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_runs_status_index",
+					"columns": [
+						{
+							"name": "status"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_runs_subject_history",
+					"columns": [
+						{
+							"name": "subject_id"
+						},
+						{
+							"name": "id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "job_runs_tenant_history",
+					"columns": [
+						{
+							"name": "tenant_id"
+						},
+						{
+							"name": "id"
 						}
 					],
 					"unique": false,
@@ -2321,6 +4532,614 @@
 			"foreignKeys": []
 		},
 		{
+			"name": "media_files",
+			"comment": "Framework-managed storage file, optionally attached to one or more media browser items.",
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "disk",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Configured storage disk that contains the file bytes."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable managed file id used by apps and media browser selections."
+				},
+				{
+					"name": "item_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Id of the browser item this file is a version of; empty until a second version is stored. MediaManager.deleteItem removes every version."
+				},
+				{
+					"name": "library_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Media library that owns this file."
+				},
+				{
+					"name": "meta_json",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-owned non-indexed file metadata such as dimensions, prompts, or provider ids."
+				},
+				{
+					"name": "mime_type",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "MIME type recorded when the file was written."
+				},
+				{
+					"name": "name",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Display filename used by browser rows and downloads."
+				},
+				{
+					"name": "path",
+					"type": "varchar(2048)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Storage path relative to the configured disk root."
+				},
+				{
+					"name": "retired_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Time a versioned item made this file unavailable while its bytes await deletion."
+				},
+				{
+					"name": "size",
+					"type": "bigint unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "File size in bytes."
+				},
+				{
+					"name": "source",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Optional app-owned source label such as generated-image, upload, or export."
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "visibility",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Storage visibility used when the file was written.",
+					"default": "private"
+				}
+			],
+			"indexes": [
+				{
+					"name": "media_files_disk_index",
+					"columns": [
+						{
+							"name": "disk"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_item_id_index",
+					"columns": [
+						{
+							"name": "item_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_library_id_index",
+					"columns": [
+						{
+							"name": "library_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_library_mime_index",
+					"columns": [
+						{
+							"name": "library_id"
+						},
+						{
+							"name": "mime_type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_library_source_index",
+					"columns": [
+						{
+							"name": "library_id"
+						},
+						{
+							"name": "source"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_mime_type_index",
+					"columns": [
+						{
+							"name": "mime_type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_files_source_index",
+					"columns": [
+						{
+							"name": "source"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "media_files_library_id_foreign",
+					"column": "library_id",
+					"referencesTable": "media_libraries",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				}
+			]
+		},
+		{
+			"name": "media_items",
+			"comment": "Browser-visible media folder or file placement inside a scoped media library.",
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "file_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Managed file shown by this item when type is file."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable media browser item id."
+				},
+				{
+					"name": "library_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Media library that owns this browser item."
+				},
+				{
+					"name": "meta_json",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-owned non-indexed browser item metadata."
+				},
+				{
+					"name": "name",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Display name rendered in media browser rows."
+				},
+				{
+					"name": "parent_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Parent folder item. Root rows leave this empty."
+				},
+				{
+					"name": "path",
+					"type": "varchar(2048)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Slash-prefixed browser path unique within the media library."
+				},
+				{
+					"name": "root_id",
+					"type": "char(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Root item for this tree. Root rows leave this empty."
+				},
+				{
+					"name": "type",
+					"type": "varchar(20)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Browser item type: root, dir, or file."
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "media_items_file_id_index",
+					"columns": [
+						{
+							"name": "file_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_library_id_index",
+					"columns": [
+						{
+							"name": "library_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_library_parent_index",
+					"columns": [
+						{
+							"name": "library_id"
+						},
+						{
+							"name": "parent_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_library_path_unique",
+					"columns": [
+						{
+							"name": "library_id"
+						},
+						{
+							"name": "path"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_library_type_index",
+					"columns": [
+						{
+							"name": "library_id"
+						},
+						{
+							"name": "type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_parent_id_index",
+					"columns": [
+						{
+							"name": "parent_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_items_root_id_index",
+					"columns": [
+						{
+							"name": "root_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "media_items_file_id_foreign",
+					"column": "file_id",
+					"referencesTable": "media_files",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "media_items_library_id_foreign",
+					"column": "library_id",
+					"referencesTable": "media_libraries",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "media_items_parent_id_foreign",
+					"column": "parent_id",
+					"referencesTable": "media_items",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "media_items_root_id_foreign",
+					"column": "root_id",
+					"referencesTable": "media_items",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				}
+			]
+		},
+		{
+			"name": "media_libraries",
+			"comment": "Scoped namespace for framework-managed files and optional media-browser trees.",
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "default_disk",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Optional storage disk used when callers do not choose a disk for new files."
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": "Stable media library id."
+				},
+				{
+					"name": "library_key",
+					"type": "varchar(80)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Scope-local library key, such as default, generated-images, or reference-material.",
+					"default": "default"
+				},
+				{
+					"name": "meta_json",
+					"type": "json",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "App-owned non-indexed library metadata."
+				},
+				{
+					"name": "name",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Human-readable library name for administration and browser headings."
+				},
+				{
+					"name": "path_prefix",
+					"type": "varchar(1024)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Optional storage path prefix used for files written into this library."
+				},
+				{
+					"name": "scope_id",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Application-owned scope id. The media package treats this as an opaque string."
+				},
+				{
+					"name": "scope_type",
+					"type": "varchar(120)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Application-owned scope type, for example app.website or app.organization."
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "media_libraries_scope_index",
+					"columns": [
+						{
+							"name": "scope_type"
+						},
+						{
+							"name": "scope_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "media_libraries_scope_key_unique",
+					"columns": [
+						{
+							"name": "scope_type"
+						},
+						{
+							"name": "scope_id"
+						},
+						{
+							"name": "library_key"
+						}
+					],
+					"unique": true,
+					"type": "normal"
+				},
+				{
+					"name": "media_libraries_scope_type_index",
+					"columns": [
+						{
+							"name": "scope_type"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "note_attachments",
+			"comment": null,
+			"columns": [
+				{
+					"name": "file_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "note_id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "note_attachments_file_id_index",
+					"columns": [
+						{
+							"name": "file_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				},
+				{
+					"name": "note_attachments_note_id_index",
+					"columns": [
+						{
+							"name": "note_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": [
+				{
+					"name": "note_attachments_file_id_foreign",
+					"column": "file_id",
+					"referencesTable": "media_files",
+					"referencesColumn": "id",
+					"onDelete": "CASCADE"
+				},
+				{
+					"name": "note_attachments_note_id_foreign",
+					"column": "note_id",
+					"referencesTable": "notes",
+					"referencesColumn": "id",
+					"onDelete": "RESTRICT"
+				}
+			]
+		},
+		{
 			"name": "notes",
 			"comment": null,
 			"columns": [
@@ -2334,7 +5153,7 @@
 				},
 				{
 					"name": "created_at",
-					"type": "timestamp",
+					"type": "timestamp(3)",
 					"nullable": true,
 					"primary": false,
 					"unique": false,
@@ -2366,7 +5185,7 @@
 				},
 				{
 					"name": "updated_at",
-					"type": "timestamp",
+					"type": "timestamp(3)",
 					"nullable": true,
 					"primary": false,
 					"unique": false,
@@ -2385,6 +5204,312 @@
 					"type": "normal"
 				}
 			],
+			"foreignKeys": []
+		},
+		{
+			"name": "notes_ai_output_holds",
+			"comment": null,
+			"columns": [
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "held_tokens",
+					"type": "int unsigned",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "model",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "note_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "owner_id",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "provider",
+					"type": "varchar(32)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "provider_status",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "reconcile_after_ms",
+					"type": "bigint unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "reported_tokens",
+					"type": "int unsigned",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "request_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "root_request_id",
+					"type": "varchar(26)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "settled_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "state",
+					"type": "varchar(16)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "notes_ai_output_holds_note_id_index",
+					"columns": [
+						{
+							"name": "note_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "notes_recovery_admissions",
+			"comment": null,
+			"columns": [
+				{
+					"name": "id",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "next_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "notes_recovery_admissions_next_at_index",
+					"columns": [
+						{
+							"name": "next_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "notes_recovery_deliveries",
+			"comment": null,
+			"columns": [
+				{
+					"name": "deadline_at",
+					"type": "timestamp",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "varchar(36)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "sealed",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "settled",
+					"type": "tinyint(1)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null,
+					"default": 0
+				}
+			],
+			"indexes": [
+				{
+					"name": "notes_recovery_deliveries_deadline_at_index",
+					"columns": [
+						{
+							"name": "deadline_at"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
+			"foreignKeys": []
+		},
+		{
+			"name": "notes_workspaces",
+			"comment": null,
+			"columns": [
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "integration_settings",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "memo",
+					"type": "longtext",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "name",
+					"type": "varchar(80)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "owner",
+					"type": "varchar(26)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [],
+			"foreignKeys": []
+		},
+		{
+			"name": "notification_preferences",
+			"comment": "Which notifications may reach each user outside the app.",
+			"columns": [
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "level",
+					"type": "varchar(16)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "everything, important or inApp."
+				},
+				{
+					"name": "updated_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "user_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				}
+			],
+			"indexes": [],
 			"foreignKeys": []
 		},
 		{
@@ -2596,6 +5721,97 @@
 				}
 			],
 			"indexes": [],
+			"foreignKeys": []
+		},
+		{
+			"name": "push_subscriptions",
+			"comment": "Browsers and devices that receive web push notifications for a user.",
+			"columns": [
+				{
+					"name": "auth",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "created_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "endpoint",
+					"type": "longtext",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": "Push service URL chosen by the browser."
+				},
+				{
+					"name": "endpoint_hash",
+					"type": "varchar(64)",
+					"nullable": false,
+					"primary": false,
+					"unique": true,
+					"comment": null
+				},
+				{
+					"name": "id",
+					"type": "char(26)",
+					"nullable": false,
+					"primary": true,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "label",
+					"type": "varchar(120)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": "Readable device name, such as \"Chrome on macOS\"."
+				},
+				{
+					"name": "last_used_at",
+					"type": "timestamp",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "p256dh",
+					"type": "varchar(128)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "user_id",
+					"type": "varchar(255)",
+					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				}
+			],
+			"indexes": [
+				{
+					"name": "push_subscriptions_user_id_index",
+					"columns": [
+						{
+							"name": "user_id"
+						}
+					],
+					"unique": false,
+					"type": "normal"
+				}
+			],
 			"foreignKeys": []
 		},
 		{
@@ -2875,6 +6091,22 @@
 					"name": "name",
 					"type": "varchar(255)",
 					"nullable": false,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "notes_lifecycle_stage",
+					"type": "varchar(32)",
+					"nullable": true,
+					"primary": false,
+					"unique": false,
+					"comment": null
+				},
+				{
+					"name": "notes_view",
+					"type": "varchar(4)",
+					"nullable": true,
 					"primary": false,
 					"unique": false,
 					"comment": null

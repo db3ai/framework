@@ -1,10 +1,10 @@
 import { agentCitationOccurrenceKey, normalizedAgentCitations, type AgentCitation } from '@db3.ai/pure';
 
 /**
- * Extracts a normalized URL citation from a Responses streaming annotation.
+ * Extracts a source citation from a Responses streaming annotation.
  *
  * @param record - Raw `response.output_text.annotation.added` event.
- * @returns Valid URL citation, or null for unsupported annotations.
+ * @returns Valid source citation, or null for unsupported annotations.
  */
 export function agentCitationFromStreamRecord(record: Record<string, unknown>): AgentCitation | null {
 	if (record.type !== 'response.output_text.annotation.added') return null;
@@ -14,14 +14,14 @@ export function agentCitationFromStreamRecord(record: Record<string, unknown>): 
 	const annotationIndex = integerValue(record.annotation_index) ?? integerValue(record.annotationIndex);
 	const contentIndex = integerValue(record.content_index) ?? integerValue(record.contentIndex) ?? 0;
 
-	return providerUrlCitation(annotation, {
+	return providerCitation(annotation, {
 		id: citationId(itemId, contentIndex, annotationIndex),
 		offset: contentIndex === 0 ? 0 : null,
 	});
 }
 
 /**
- * Extracts URL citations from the final Agents SDK model response.
+ * Extracts source citations from the final Agents SDK model response.
  *
  * A null result means the provider did not expose an authoritative annotation
  * collection, so callers may fall back to citations observed in stream events.
@@ -69,7 +69,7 @@ export function agentCitationsFromFinalModelResponse(rawResponses: unknown): Age
 			hasAnnotationCollection = true;
 
 			for (let annotationIndex = 0; annotationIndex < annotations.length; annotationIndex += 1) {
-				const citation = providerUrlCitation(recordValue(annotations[annotationIndex]), {
+				const citation = providerCitation(recordValue(annotations[annotationIndex]), {
 					id: citationId(messageId, contentIndex, annotationIndex),
 					offset: textOffset,
 				});
@@ -102,7 +102,7 @@ export function rememberAgentCitation(citations: AgentCitation[], citation: Agen
 }
 
 /**
- * Context needed to normalize a provider URL annotation.
+ * Context needed to normalize a provider annotation.
  */
 interface ProviderCitationContext {
 	/** Stable id assigned to this annotation occurrence. */
@@ -113,13 +113,20 @@ interface ProviderCitationContext {
 }
 
 /**
- * Converts a provider URL annotation into application's public citation contract.
+ * Converts a provider annotation into the application's public citation contract.
  *
  * @param annotation - Raw provider annotation object.
  * @param context - Stable id and complete-message character offset.
  * @returns Valid normalized citation, or null when required data is absent.
  */
-function providerUrlCitation(annotation: Record<string, unknown> | null, context: ProviderCitationContext): AgentCitation | null {
+function providerCitation(annotation: Record<string, unknown> | null, context: ProviderCitationContext): AgentCitation | null {
+	if (annotation?.type === 'file_citation') {
+		const fileId = stringValue(annotation.file_id) || stringValue(annotation.fileId);
+		const index = integerValue(annotation.index);
+		const title = stringValue(annotation.filename)?.trim().slice(0, 800);
+		if (!fileId || index === null || !title) return null;
+		return normalizedAgentCitations([{ id: context.id, type: 'file', fileId, title, index }])[0] ?? null;
+	}
 	if (!annotation || annotation.type !== 'url_citation' || context.offset === null) return null;
 
 	const startIndex = integerValue(annotation.start_index) ?? integerValue(annotation.startIndex);

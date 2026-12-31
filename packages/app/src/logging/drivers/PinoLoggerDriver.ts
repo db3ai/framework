@@ -347,7 +347,7 @@ function devtoolsEnabled(
  * @returns Absolute module path suitable for Pino's worker loader.
  */
 function devtoolsTransportTarget(): string {
-	const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+	const extension = new URL(import.meta.url).pathname.endsWith('.ts') ? 'ts' : 'js';
 
 	return fileURLToPath(
 		new URL(`../transports/DevtoolsLogTransport.${extension}`, import.meta.url),

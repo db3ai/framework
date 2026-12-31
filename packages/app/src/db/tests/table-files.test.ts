@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import { App } from '@db3.ai/app/server';
 import { Cli } from '@db3.ai/app/cli';
@@ -10,6 +11,9 @@ import { createGeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 
 const customers = { version: 1, name: 'customers', help: 'People who buy from us.', display: ['name'], fields: [{ name: 'name', type: 'text', label: 'Name', required: true }, { name: 'email', type: 'email', help: 'Where receipts go.' }, { name: 'tier', type: 'choice', choices: ['free', 'pro'] }] };
 const orders = { version: 1, name: 'orders', fields: [{ name: 'customer', type: 'link', link: { table: 'customers' } }, { name: 'total', type: 'number' }, { name: 'paid', type: 'boolean' }] };
+const portable = process.env.DB3_CONTRACTS_DIR
+	? pathToFileURL(join(process.env.DB3_CONTRACTS_DIR, 'fixtures/table-design-v1.json'))
+	: new URL('../../../../../contracts/fixtures/table-design-v1.json', import.meta.url);
 
 /** Checks names, types, links and duplicates, and writes stable tab-indented JSON. */
 it('validates table definitions and writes them deterministically', () => {
@@ -89,6 +93,70 @@ it('saves tables as files with migrations that db:migrate applies', async () => 
 		await app.close().catch(() => {});
 		await database.destroy();
 		await rm(root, { recursive: true, force: true });
+	}
+}, 60_000);
+
+/** Checks file interoperability and rejects a competing edit to the same revision. */
+it('writes the shared table designs at their canonical revisions', async () => {
+	const fixture = JSON.parse(await readFile(portable, 'utf8'));
+	expect(fixture.version).toBe(1);
+	for (const invalid of fixture.invalid) expect(() => parseTableDefinition(invalid)).toThrow();
+	const root = await mkdtemp(join(tmpdir(), 'db3-shared-tables-'));
+	try {
+		const store = new FileTableDefinitionStore(join(root, 'db3/tables'));
+		for (const definition of fixture.tables) {
+			const stored = await store.write(definition, { expectedRevision: null });
+			expect(stored.revision).toBe(fixture.revisions[definition.name]);
+		}
+		const original = (await store.read('review_topics'))!;
+		const options = { expectedRevision: original.revision };
+		const competing = await Promise.allSettled(['Editor A', 'Editor B'].map(label =>
+			store.write({ ...original.definition, label }, options)));
+		expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+		const rejected = competing.find(result => result.status === 'rejected');
+		expect(rejected?.reason).toBeInstanceOf(TableDefinitionConflictError);
+		await expect(store.write(original.definition, options)).rejects.toBeInstanceOf(TableDefinitionConflictError);
+	} finally { await rm(root, { recursive: true, force: true }); }
+});
+
+/** Compiles every portable field family, applies the reviewed assets, and loads actual typed rows. */
+it('migrates and reads the shared Notes review tables', async () => {
+	const fixture = JSON.parse(await readFile(portable, 'utf8'));
+	const root = await mkdtemp(join(tmpdir(), 'db3-shared-review-tables-'));
+	const database = await createGeneratedTestDatabase('shared_table_designs');
+	const application = new App({
+		directory: root,
+		db: database.db,
+		dbOptions: { syncColumns: false, migrations: { models: [], now: () => new Date('2026-12-13T09:00:00.000Z') } },
+	});
+	try {
+		for (const definition of fixture.tables) {
+			const saved = await application.db.saveTable(definition, { expectedRevision: null });
+			expect(saved.migration.generated).toBe(true);
+		}
+		const files = await readdir(join(root, 'server/database/migrations'));
+		expect([...files].sort()).toEqual([
+			expect.stringMatching(/^20261213090000_table_review_topics_/),
+			expect.stringMatching(/^20261213090001_table_note_reviews_/),
+		]);
+		await application.db.migrations.migrate();
+		await application.db.migrations.writeFieldSettings();
+		const [Review, Topic] = application.db.tableModels;
+		await ActiveRecord.withDb(database.db, async () => {
+			const topic = await Topic!.create(fixture.topic).save();
+			expect(topic.toJSON()).toMatchObject({ contact: 'hello@example.test' });
+			const review = await Review!.create({ ...fixture.review, topic: topic.id }).save();
+			const saved = await Review!.query().where('id', review.id).firstOrFail();
+			expect(saved.toJSON()).toMatchObject(fixture.expectedReview);
+		});
+		const [[comment]] = await database.db.raw("SELECT TABLE_COMMENT AS comment FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='review_topics'");
+		expect(comment.comment).toBe("Categories for today's Notes reviews.");
+		const settings = await database.db('db3_tables').where('name', 'note_reviews').first();
+		expect(JSON.parse(settings.definition).fields.body.label).toBe('Review');
+	} finally {
+		try { await application.close(); } finally {
+			try { await database.destroy(); } finally { await rm(root, { recursive: true, force: true }); }
+		}
 	}
 }, 60_000);
 

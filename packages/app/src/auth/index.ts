@@ -1,4 +1,5 @@
 export * from './Auth';
+export * from './AuthPasskey';
 export * from './AuthProvider';
 export * from './AuthToken';
 export * from './AuthTwoFactor';
@@ -8,6 +9,7 @@ export * from './passkeyProviders';
 export * from './describeUserAgent';
 export * from './contracts';
 export * from './PasswordSuspendedError';
+export * from './Passkeys';
 export * from './PasswordLoginAttempt';
 export * from './PasswordResetToken';
 export * from './passwordHash';

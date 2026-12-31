@@ -1,0 +1,28 @@
+{
+	"owner": { "name": "Ada Realtime", "email": "ada-realtime@example.test", "password": "notes-example-passphrase" },
+	"other": { "name": "Grace Realtime", "email": "grace-realtime@example.test", "password": "notes-example-passphrase" },
+	"note": { "title": "Design review", "body": "Private Notes realtime fixture." },
+	"editedTitle": "Edited from another tab",
+	"offlineTitle": "Saved during reconnect",
+	"foreignOrigin": "https://foreign.example.test",
+	"readiness": {
+		"path": "/health",
+		"status": "ok",
+		"service": "application",
+		"components": ["application", "database"],
+		"cacheControl": "no-store"
+	},
+	"socketPath": "/ws/notes",
+	"sessionSocketPath": "/ws/notes/session",
+	"machineSocketPath": "/ws/notes/machine",
+	"inboxSocketPath": "/ws/inbox",
+	"publishPath": "/_internal/realtime/publish",
+	"previewWorker": {
+		"queue": "notes-previews",
+		"repairQueue": "notes-repair",
+		"delayedQueue": "notes-later",
+		"delaySeconds": 600,
+		"previewPool": "previews",
+		"repairPool": "preview-repair"
+	}
+}

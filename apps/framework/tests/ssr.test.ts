@@ -41,11 +41,17 @@ test('the docs server renders canonical, hydratable pages and a noindex 404', as
 	assert.equal(landing.statusCode, 200);
 	assert.match(landing.body, /<title>db3\.ai Framework Documentation<\/title>/);
 	assert.match(landing.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
-	assert.match(landing.body, /The TypeScript framework for apps with AI\./);
+	assert.match(landing.body, /One framework for TypeScript, Go, Rust and Python\./);
+	assert.match(landing.body, /id="languages-title">Choosing a language/);
+	assert.match(landing.body, /JavaScript is the language of the browser/);
+	assert.match(landing.body, /goroutines/);
+	assert.match(landing.body, /without a garbage collector/);
+	assert.match(landing.body, /Python <span[^>]*>Developer preview<\/span>/);
+	assert.match(landing.body, /href="\/framework\/docs\/python\/0\.1\.0a1\/getting-started"/);
 	assert.doesNotMatch(landing.body, /Put AI to work/);
 	assert.equal(framework.statusCode, 200);
 	assert.match(framework.body, /<link rel="canonical" href="https:\/\/db3\.ai\/framework">/);
-	assert.match(framework.body, /The TypeScript framework for apps with AI\./);
+	assert.match(framework.body, /One framework for TypeScript, Go, Rust and Python\./);
 	assert.match(landing.body, /id="platform-ssr-state" type="application\/json">\{"location":"\/framework"\}<\/script>/);
 	assert.match(landing.body, /<link rel="stylesheet" href="\/framework\/client\/site\.css">/);
 	assert.match(landing.body, /src="\/framework\/client\/entry-client\.ts"/);
@@ -182,5 +188,5 @@ test('local development serves Vite assets for the explicit db3 hostname only', 
 function readableText(value: string, html = true): string {
 	if (!html) return value.replace(/\s+/g, ' ').trim();
 	const text = value.replace(/<[^>]*>/g, '');
-	return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+	return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#64;/g, '@').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }

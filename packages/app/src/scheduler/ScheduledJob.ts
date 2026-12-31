@@ -7,6 +7,7 @@ import { ScheduledEvent } from './ScheduledEvent';
  */
 export class ScheduledJob extends ScheduledEvent {
 	readonly kind = 'job' as const;
+	#queueName?: string;
 
 	/**
 	 * Creates a scheduled job definition.
@@ -17,6 +18,19 @@ export class ScheduledJob extends ScheduledEvent {
 		private readonly source: scheduler.ScheduledJobSource,
 	) {
 		super();
+	}
+
+	/** Selects the exact queue that will receive this schedule's recurring and manual deliveries. */
+	onQueue(name: string): this {
+		const queue = name.trim();
+		if (!queue || queue === '*') throw new Error('A scheduled job requires an exact queue name.');
+		this.#queueName = queue;
+		return this;
+	}
+
+	/** Returns the explicit queue, or lets dispatch use the application's default queue. */
+	get queueName(): string | undefined {
+		return this.#queueName;
 	}
 
 	/**

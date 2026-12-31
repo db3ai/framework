@@ -3,6 +3,7 @@ import { FailedJob } from '../FailedJob';
 import { QueuedJob } from '../QueuedJob';
 import { QueueWorkerRecord } from '../QueueWorkerRecord';
 import type * as queue from '../contracts';
+import { cancelSavedRun, savedRunReference } from '../cancelSavedRun';
 import { jobEnvelopeHasPrefix } from '../jobEnvelopeHasPrefix';
 
 /**
@@ -167,16 +168,18 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 	 * Renews the reservation for the current database queue attempt.
 	 *
 	 * @param job - Claimed job whose id and attempt count identify the lease owner.
-	 * @param _retryAfterSeconds - Lease duration used by queue polling expiry checks.
+	 * @param retryAfterSeconds - Lease duration used by queue polling expiry checks.
 	 * @returns True when the current attempt still owns the job.
 	 */
-	async touch(job: queue.QueueJob, _retryAfterSeconds: number): Promise<boolean> {
+	async touch(job: queue.QueueJob, retryAfterSeconds: number): Promise<boolean> {
 		return withQueueQueryCategory(() => ActiveRecord.withDb(ActiveRecord.getScopedDb() ?? this.db.knex, async () => {
+			const now = unixTimestamp();
 			const updated = await QueuedJob
 				.where('id', job.id)
 				.where('attempts', job.attempts)
+				.where('reservedAt', '>', now - retryAfterSeconds)
 				.patch({
-					reservedAt: unixTimestamp(),
+					reservedAt: now,
 				});
 
 			return updated === 1;
@@ -280,11 +283,19 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 	 * Deletes a job no worker has reserved, such as a delayed one.
 	 *
 	 * @param id - Queue job id.
+	 * @param afterRemoval - Optional owner cleanup inside the cancellation transaction.
 	 * @returns True when the waiting job was removed.
 	 */
-	async cancel(id: queue.QueueJobId): Promise<boolean> {
-		return await withQueueQueryCategory(() => ActiveRecord.withDb(this.db.knex, async () => {
-			return await QueuedJob.where('id', id).whereNull('reservedAt').delete() === 1;
+	async cancel(id: queue.QueueJobId, afterRemoval?: () => Promise<void>): Promise<boolean> {
+		// Keep the removal, saved outcome and any owning schedule cleanup together.
+		return withQueueQueryCategory(() => this.db.transaction(async transaction => {
+			const row = await QueuedJob.where('id', id).whereNull('reservedAt').toKnex().forUpdate().first();
+			if (!row) return false;
+			const reference = savedRunReference(QueuedJob.fromDb(row).payload);
+			if (await QueuedJob.where('id', id).whereNull('reservedAt').delete() !== 1) return false;
+			if (reference) await cancelSavedRun(transaction, reference);
+			await afterRemoval?.();
+			return true;
 		}));
 	}
 
@@ -299,6 +310,7 @@ export class DatabaseQueueDriver implements queue.QueueDriver {
 			const records = await FailedJob
 				.query()
 				.orderBy('failedAt', 'desc')
+				.orderBy('id', 'desc')
 				.limit(normalizeFailureLimit(limit))
 				.all();
 

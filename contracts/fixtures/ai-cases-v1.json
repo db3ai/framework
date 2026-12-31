@@ -1,0 +1,253 @@
+{
+	"format": 1,
+	"section": "ai",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Run a file-defined agent": "File-defined Notes agent",
+		"Save or remove an agent": "Edit an agent"
+	},
+	"cases": [
+		{
+			"id": "ai.agent-instructions.v1",
+			"runner": "test-agent-instruction-scaffold.mjs",
+			"args": [],
+			"profile": "database",
+			"sourceRunner": true,
+			"topics": ["Configure coding tools"]
+		},
+		{
+			"id": "ai.agent-definition-edits.v1",
+			"runner": "test-agent-definition-edits.mjs",
+			"args": [],
+			"topics": ["Save or remove an agent"]
+		},
+		{
+			"id": "ai.workspace-skills.v1",
+			"runner": "test-workspace-skills.mjs",
+			"args": [],
+			"topics": ["Prepare a coding workspace"]
+		},
+		{
+			"id": "ai.provider-credentials.v1",
+			"runner": "test-notes-provider-credentials.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Add your own AI key"]
+		},
+		{
+			"id": "ai.saved-conversations.v1",
+			"runner": "test-notes-past-conversations.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Use earlier conversations in an agent", "Use agent skills"]
+		},
+		{
+			"id": "ai.scoped-route-tools.v1",
+			"runner": "test-notes-agent-routes.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Give an agent a scoped app route", "Register queued agent constructors"]
+		},
+		{
+			"id": "ai.console-resume.v1",
+			"runner": "test-notes-agent-run.mjs",
+			"args": ["--console-only"],
+			"profile": "database",
+			"topics": ["Run a file-defined agent", "Extend an agent in code", "Run an agent from the console"]
+		},
+		{
+			"id": "ai.agent-request-preview.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": ["--request-preview"],
+			"profile": "database",
+			"topics": ["Preview an agent request"]
+		},
+		{
+			"id": "ai.agent-model-input.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": ["--model-input"],
+			"profile": "image-processing",
+			"topics": ["Build an agent's model input"]
+		},
+		{
+			"id": "ai.agent-output-approval.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": ["--output-approval"],
+			"profile": "database",
+			"topics": ["Prepare a queued agent and approve its output"]
+		},
+		{
+			"id": "ai.queued-lifecycle.v1",
+			"runner": "test-notes-workspace-agent.mjs",
+			"args": ["--queued-lifecycle"],
+			"profile": "database",
+			"topics": ["Observe a queued workspace agent"]
+		},
+		{
+			"id": "ai.provider-failover.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": [
+				"Configure AI provider failover", "Select providers for a call or agent",
+				"Use hosted web search", "Search a reference file collection",
+				"Spend AI credits", "Charge a queued agent run", "Charge a direct agent run",
+				"Charge provider calls made by tools", "Finish cleanup with an empty wallet",
+				"Check the account allowance", "Inspect AI usage", "Read a saved conversation snapshot"
+			]
+		},
+		{
+			"id": "ai.chat-provider-accounts.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": ["--chat-accounts"],
+			"profile": "database",
+			"topics": ["Configure AI provider failover", "Inspect AI usage"]
+		},
+		{
+			"id": "ai.provider-inactivity.v1",
+			"runner": "test-notes-provider-failover.mjs",
+			"args": ["--inactivity"],
+			"profile": "database",
+			"topics": ["Set a provider inactivity limit"]
+		},
+		{
+			"id": "ai.provider-capacity.v1",
+			"runner": "test-notes-provider-capacity.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Coordinate provider capacity"]
+		},
+		{
+			"id": "ai.provider-budget.v1",
+			"runner": "test-notes-provider-budget.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Reserve provider budget", "Budget Notes provider requests"]
+		},
+		{
+			"id": "ai.legacy-provider-holds.v1",
+			"runner": "test-notes-provider-budget.mjs",
+			"args": ["--legacy-hold"],
+			"profile": "database",
+			"topics": ["Budget Notes provider requests"]
+		},
+		{
+			"id": "ai.monthly-allowance.v1",
+			"runner": "test-notes-allowances.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Refill a monthly allowance"]
+		},
+		{
+			"id": "ai.wallet-receipts.v1",
+			"runner": "test-notes-credits.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Spend AI credits", "Check the account allowance"]
+		},
+		{
+			"id": "ai.wallet-auto-refill.v1",
+			"runner": "test-notes-auto-top-ups.mjs",
+			"args": [],
+			"profile": "stripe-billing",
+			"topics": ["Refill a wallet automatically"]
+		},
+		{
+			"id": "ai.queued-constructor.v1",
+			"runner": "test-notes-queued-state.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Register queued agent constructors", "Steer a conversation"]
+		},
+		{
+			"id": "ai.conversation-recovery.v1",
+			"runner": "test-notes-context-limit.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": [
+				"Notes AI conversation", "Stop a conversation", "Inspect conversation context",
+				"Read a saved conversation snapshot", "Reconnect to a running conversation", "Recover from the context limit"
+			]
+		},
+		{
+			"id": "ai.browser-computer.v1",
+			"runner": "test-notes-computer.mjs",
+			"args": ["--browser"],
+			"profile": "database",
+			"topics": ["Run a browser computer check"]
+		},
+		{
+			"id": "ai.browser-assistant.v1",
+			"runner": "test-notes-context-limit.mjs",
+			"args": ["--browser"],
+			"profile": "vue-ssr",
+			"topics": ["Use the Notes assistant in the browser"]
+		},
+		{
+			"id": "ai.conversation-compaction.v1",
+			"runner": "test-notes-compaction.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Queue a turn", "Compact a long AI conversation", "Inspect conversation context"]
+		},
+		{
+			"id": "ai.notes-generation.v1",
+			"runner": "test-notes-generation.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": [
+				"Track direct AI conversations", "Search saved AI conversations",
+				"Generate embeddings and illustrations", "Prepare embedding passages", "Find related notes"
+			]
+		},
+		{
+			"id": "ai.conversation-attention.v1",
+			"runner": "test-notes-agent-attention.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Notify the user about a conversation"]
+		},
+		{
+			"id": "ai.document-receipts.v1",
+			"runner": "test-notes-ai-attachments.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Attach a document to an AI turn", "Read spreadsheet rows in an AI turn"]
+		},
+		{
+			"id": "ai.image-inputs.v1",
+			"runner": "test-notes-ai-attachments.mjs",
+			"args": ["--images"],
+			"profile": "image-processing",
+			"topics": ["Attach an image to an AI turn"]
+		},
+		{
+			"id": "ai.spreadsheet-inputs.v1",
+			"runner": "test-notes-ai-attachments.mjs",
+			"args": ["--workbooks"],
+			"profile": "spreadsheet-xlsx",
+			"topics": ["Read spreadsheet rows in an AI turn"]
+		},
+		{
+			"id": "ai.workspace-file-agent.v1",
+			"runner": "test-notes-workspace-agent.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Write and open a versioned workspace file", "Write files from a queued workspace agent", "Generate an image in a workspace"]
+		},
+		{
+			"id": "ai.defensive-review.v1",
+			"runner": "test-notes-security-review.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Build a defensive security review agent"]
+		},
+		{
+			"id": "ai.coding-editor.v1",
+			"runner": "test-notes-coding-editor.mjs",
+			"args": [],
+			"profile": "image-processing",
+			"topics": ["Edit workspace files with an agent", "Inspect workspace images"]
+		}
+	]
+}

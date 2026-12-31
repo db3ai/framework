@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
+import { ActiveRecord } from '../db';
 import { mimeTypeFromPath } from '../storage/mimeTypeFromPath';
 import { normalizeStoragePath } from '../storage/path';
 import type { Storage, StorageByteRange, StorageContents, StorageDisk, StorageVisibility } from '../storage';
@@ -11,7 +13,8 @@ import { ImageReconstructionError, ImageVariantRenderer, SharpImageProcessor, ty
 import { MediaFile } from './MediaFile';
 import { MediaItem } from './MediaItem';
 import { MediaLibrary } from './MediaLibrary';
-import type { MediaAttachFileInput, MediaDocumentImages, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
+import { checkMediaPlacement, mediaFolderPath, MediaItemUnavailableError, MediaPathConflictError, MediaPlacementError } from './placement';
+import type { MediaAttachFileInput, MediaDocumentImages, MediaFolderInput, MediaLibraryInput, MediaLibraryScope, MediaStoreFileInput, MediaStoreFileStreamInput, MediaStoreItemVersionInput, MediaStoreReconstructedVisibleImageStreamInput, MediaStoredItemVersion, MediaStoredVisibleFile, MediaStoreUploadInput, MediaStoreVersionInput, MediaStoreVisibleFileInput, MediaStoreVisibleFileStreamInput } from './types';
 import { delimitedRows, xlsxRows, type MediaRows, type MediaRowsInput } from './rows';
 import { wordImages } from './wordImages';
 import { checkedUploadStream, mediaUploadType, MEDIA_UPLOAD_TYPES, MediaUploadError, ResumableUploads } from './upload';
@@ -133,13 +136,14 @@ export class MediaManager {
 	}
 
 	/**
-	 * Loads one managed file by id.
+	 * Loads one available managed file by id.
 	 *
 	 * @param id - Managed file ULID.
-	 * @returns Managed file row or null.
+	 * @returns Managed file row or null if missing or awaiting deletion.
 	 */
-	file(id: string): Promise<MediaFile | null> {
-		return MediaFile.find(id);
+	async file(id: string): Promise<MediaFile | null> {
+		const file = await MediaFile.find(id);
+		return file?.retiredAt ? null : file;
 	}
 
 	/**
@@ -302,9 +306,14 @@ export class MediaManager {
 	 * @param fileOrId - Managed file row or ULID to permanently delete.
 	 */
 	async deleteFile(fileOrId: MediaFile | string): Promise<void> {
-		const file = await this.#resolveFile(fileOrId);
+		await this.#removeFile(await this.#resolveFile(fileOrId));
+	}
+
+	/** Removes a managed object, its derived cache and its row, retaining the row if storage fails. */
+	async #removeFile(file: MediaFile): Promise<void> {
 		const diskName = requiredString(file.disk, 'Managed file disk is required.');
 		const path = requiredString(file.path, 'Managed file path is required.');
+		const disk = this.storage.disk(diskName);
 
 		// The row as saved: a copy loaded before documentImages() ran would not list the pictures.
 		for (const image of savedDocumentImages((await MediaFile.find(String(file.id)))?.meta)?.images ?? []) {
@@ -312,7 +321,7 @@ export class MediaManager {
 			if (picture) await this.deleteFile(picture);
 		}
 		await this.#imageVariants.deleteCachedVariants(file);
-		await this.storage.disk(diskName).delete(path);
+		await disk.delete(path);
 		await file.delete();
 	}
 
@@ -362,7 +371,7 @@ export class MediaManager {
 	 */
 	async ensureFolder(input: MediaFolderInput): Promise<MediaItem> {
 		const library = await this.#resolveLibrary(input.library);
-		const path = normalizeMediaPath(input.path);
+		const path = mediaFolderPath(input.path);
 
 		if (path === '/') return this.rootFor(library);
 
@@ -373,7 +382,7 @@ export class MediaManager {
 			})
 			.first();
 
-		if (existing) return existing;
+		if (existing) return requireDirectory(existing);
 
 		const root = await this.rootFor(library);
 		const segments = pathSegments(path);
@@ -405,13 +414,13 @@ export class MediaManager {
 					await folder.save();
 				} catch (error) {
 					if (!isUniqueConstraintError(error) && !isRetriableTransactionConflict(error)) throw error;
-					const raced = await MediaItem.where({ library, path: currentPath, type: MEDIA_ITEM_TYPE.directory }).first();
+				const raced = await MediaItem.where({ library, path: currentPath }).first();
 					if (!raced) throw error;
 					folder = raced;
 				}
 			}
 
-			parent = folder;
+			parent = requireDirectory(folder);
 		}
 
 		return parent;
@@ -429,12 +438,15 @@ export class MediaManager {
 		if (!library.id || file.library.id !== library.id) {
 			throw new Error('Media file does not belong to the target library.');
 		}
-		const root = await this.rootFor(library);
+		if (file.retiredAt) throw new MediaPlacementError('Media file is unavailable.');
+		const folderPath = mediaFolderPath(input.folderPath || '/');
+		const requestedName = normalizeFileName(input.name?.trim() || file.name, file.mimeType);
+		checkMediaPlacement(requestedName, joinMediaPath(folderPath, requestedName));
 		const parent = await this.ensureFolder({
 			library,
-			path: input.folderPath || '/',
+			path: folderPath,
 		});
-		const requestedName = normalizeFileName(input.name || file.name, file.mimeType);
+		const root = await this.rootFor(library);
 		const existingItems = await MediaItem
 			.where({
 				library,
@@ -448,6 +460,7 @@ export class MediaManager {
 		while (conflictRetries <= MEDIA_ITEM_NAME_CONFLICT_RETRIES) {
 			const name = numberedMediaItemName(requestedName, sequence);
 			const path = joinMediaPath(parent.path || '/', name);
+			checkMediaPlacement(name, path);
 
 			sequence += 1;
 
@@ -489,6 +502,17 @@ export class MediaManager {
 		throw new Error(`Unable to allocate a unique media item name for "${requestedName}".`);
 	}
 
+	/** Lists roots, folders and available file placements in an authorized library. */
+	async items(libraryOrId: MediaLibraryInput): Promise<MediaItem[]> {
+		const library = await this.#resolveLibrary(libraryOrId);
+		const items = await MediaItem.where('library', library).orderBy('path', 'asc').all();
+		const ids = items.flatMap(item => item.file ? [item.file.stringIdOrFail()] : []);
+		if (!ids.length) return items;
+		const files = await MediaFile.where('library', library).whereIn('id', ids).all();
+		const available = new Set(files.filter(file => !file.retiredAt).map(file => file.id));
+		return items.filter(item => !item.file || available.has(item.file.stringIdOrFail()));
+	}
+
 	/**
 	 * Writes bytes to storage and creates a browser item for the file.
 	 *
@@ -523,6 +547,7 @@ export class MediaManager {
 	 * @returns Stored file and browser item rows.
 	 */
 	async storeVisibleFileStream(input: MediaStoreVisibleFileStreamInput): Promise<MediaStoredVisibleFile> {
+		if (input.uploadId) return this.#placeResumedStream(input, input.uploadId);
 		const library = await this.#resolveLibrary(input.library);
 		const file = await this.storeFileStream({
 			...input,
@@ -547,8 +572,8 @@ export class MediaManager {
 	 * Fully decodes and reconstructs an untrusted image before durable storage.
 	 *
 	 * The processor emits new canonical bytes without source metadata or trailing
-	 * payloads. No media row becomes visible unless the complete processor stream
-	 * is successfully written.
+	 * payloads. The complete image is written before publishing its placement.
+	 * If that SQL operation rolls back, the generated object is removed.
 	 *
 	 * @param input - Untrusted image stream and browser placement metadata.
 	 * @returns Stored reconstructed file and browser item rows.
@@ -575,7 +600,7 @@ export class MediaManager {
 		source.pipe(reconstructed);
 
 		try {
-			return await this.storeVisibleFileStream({
+			return await this.#placeReconstructedStream({
 				...input,
 				mimeType,
 				size: null,
@@ -601,6 +626,76 @@ export class MediaManager {
 		}
 	}
 
+	/** Places a staged image, then cleans up a refused placement after its SQL transaction ends. */
+	async #placeReconstructedStream(input: MediaStoreVisibleFileStreamInput): Promise<MediaStoredVisibleFile> {
+		if (input.uploadId) return this.#placeResumedStream(input, input.uploadId);
+		const library = await this.#resolveLibrary(input.library);
+		const file = await this.storeFileStream({ ...input, library });
+		const database = MediaItem.getDb();
+		let commitAttempted = false;
+		try {
+			// Competing uploads share one naming lock, and a rejected file placement rolls back any new folders.
+			const item = await database.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+				const locked = await this.#lockMediaLibrary(library);
+				const placement = await this.attachFile({
+					library: locked, file, folderPath: input.folderPath, name: input.itemName, meta: input.itemMeta,
+				});
+				commitAttempted = true;
+				return placement;
+			}));
+			return { library, file, item: item.setDb(database) };
+		} catch (error) {
+			// A lost commit acknowledgement can still belong to a valid published item.
+			if (commitAttempted) throw error;
+			try {
+				if (input.path) await file.delete();
+				else await this.deleteFile(file);
+			} catch (cleanupError) {
+				throw new AggregateError([error, cleanupError], 'Could not publish or remove the reconstructed media file.');
+			}
+			throw error;
+		}
+	}
+
+	/** Allocates one numbered browser placement and commits its receipt with the file association. */
+	async #placeResumedStream(input: MediaStoreVisibleFileStreamInput, uploadId: string): Promise<MediaStoredVisibleFile> {
+		if (!/^[0-9a-f]{32}$/.test(uploadId) || input.path) throw new Error('Invalid managed upload receipt.');
+		const library = await this.#resolveLibrary(input.library);
+		const key = createHash('sha256').update(`db3-resumable-upload-v1\0${library.id}\0${uploadId}`).digest('hex');
+		const folderPath = mediaFolderPath(input.folderPath || '/');
+		const path = joinMediaPath(folderPath, normalizeFileName(input.itemName?.trim() || input.name, input.mimeType));
+		const existing = await this.#recoverUpload(library, key, path);
+		if (existing) {
+			input.stream.destroy();
+			return existing;
+		}
+		const file = await this.storeFileStream({ ...input, library });
+		const database = MediaLibrary.getDb();
+		const saved = await this.#publishStagedVersion(library, file, async locked => {
+			const existing = await this.#recoverUpload(locked, key, path);
+			if (existing) return existing;
+			const item = await this.attachFile({ library: locked, file, folderPath, name: input.itemName, meta: input.itemMeta });
+			file.meta = { ...file.meta, uploadReceipt: { key, path } };
+			const projection = await this.#associateVersion(locked, item, file);
+			return { library, file, item: projection };
+		});
+		if (saved.file.id !== file.id) await this.deleteFile(file);
+		return { library, file: saved.file.setDb(database), item: saved.item.setDb(database) };
+	}
+
+	/** Reopens the exact file version recorded by a scoped upload, including numbered placements. */
+	async #recoverUpload(library: MediaLibrary, key: string, path: string): Promise<MediaStoredVisibleFile | null> {
+		const row = await MediaFile.where({ library }).toKnex()
+			.whereJsonSupersetOf('meta_json', { uploadReceipt: { key } }).first();
+		if (!row) return null;
+		const file = MediaFile.fromDb(row, MediaFile.getDb());
+		if (file.retiredAt || !file.item) return null;
+		const recorded = file.meta?.uploadReceipt as { path?: string } | undefined;
+		if (recorded?.path !== path) throw new Error('The upload receipt belongs to another path.');
+		const item = await MediaItem.where({ library, id: file.item, type: MEDIA_ITEM_TYPE.file }).first();
+		return item ? { library, item, file } : null;
+	}
+
 	/**
 	 * Stores a file someone uploaded, streaming it to storage. This is the one way untrusted
 	 * uploads enter media: the name's extension must be one of `types`, the first bytes must
@@ -622,7 +717,7 @@ export class MediaManager {
 		/** Storage wraps stream failures in its own errors; the check's own reason is the one to give. */
 		let refused: MediaUploadError | null = null;
 		stream.once('error', error => { if (error instanceof MediaUploadError) refused = error; });
-		const placement = { library: input.library, name, source: input.source ?? 'upload', folderPath: input.folderPath ?? '/', meta: input.meta ?? null };
+		const placement = { library: input.library, name, source: input.source ?? 'upload', folderPath: input.folderPath ?? '/', meta: input.meta ?? null, uploadId: input.uploadId };
 		try {
 			return type.image
 				? await this.storeReconstructedVisibleImageStream({ ...placement, stream, mimeType: type.mimeType })
@@ -639,8 +734,8 @@ export class MediaManager {
 	 * and path and points at the new file, so links to the item show the latest version and
 	 * links to a version's file id keep showing that version.
 	 *
-	 * Two writers at once both store a version; the later save is the current one. Nothing is
-	 * lost, so no transaction is needed.
+	 * Concurrent writes keep both revisions. If the item is retired during the
+	 * upload, the edit is refused even when another item has taken its path.
 	 *
 	 * @param input - The file item, the new bytes and their details.
 	 * @returns The library, the new version and the item.
@@ -649,10 +744,14 @@ export class MediaManager {
 	 * const { file } = await app.media.storeVersion({ item, stream: Readable.from(markdown) });
 	 */
 	async storeVersion(input: MediaStoreVersionInput): Promise<MediaStoredVisibleFile> {
-		const item = await this.#resolveItem(input.item);
-		if (item.type !== MEDIA_ITEM_TYPE.file || !item.file?.id) throw new Error(`Media item "${item.id}" is not a file.`);
+		const id = typeof input.item === 'string' ? input.item : input.item.id;
+		if (!id) throw new MediaItemUnavailableError('The media item is unavailable.');
+		const query = MediaItem.where({ id, type: MEDIA_ITEM_TYPE.file });
+		if (input.item instanceof MediaItem) query.where('library', input.item.library.stringIdOrFail());
+		const item = await query.first();
+		if (!item?.file?.id) throw new MediaItemUnavailableError('The media item is unavailable.');
 		const library = await this.#resolveLibrary(item.library.stringIdOrFail());
-		const previous = await this.#resolveFile(item.file.stringIdOrFail());
+		const previous = await this.#versionHead(library, item);
 		const file = await this.storeFileStream({
 			library,
 			stream: input.stream,
@@ -661,10 +760,187 @@ export class MediaManager {
 			source: input.source ?? previous.source,
 			meta: input.meta ?? null,
 		});
-		await MediaFile.where('id', file.id).patch({ item: item.id });
-		if (!previous.item) await MediaFile.where('id', previous.id).patch({ item: item.id });
-		await MediaItem.where('id', item.id).patch({ file: file.id, updatedAt: new Date() });
-		return { library, file: (await MediaFile.find(file.id!))!, item: (await MediaItem.find(item.id!))! };
+		const database = MediaLibrary.getDb();
+		const saved = await this.#publishStagedVersion(library, file, async locked => {
+			const current = await MediaItem.where({ library: locked, id, type: MEDIA_ITEM_TYPE.file }).forUpdate().first();
+			if (!current) throw new MediaItemUnavailableError('The media item is unavailable.');
+			await this.#advanceVersionHead(locked, current, file);
+			return this.#associateVersion(locked, current, file);
+		});
+		return { library, item: saved.setDb(database), file: file.setDb(database) };
+	}
+
+	/**
+	 * Publishes an immutable version at an exact browser path.
+	 * Storage completes before the short SQL transaction. A library row lock
+	 * prevents concurrent initial writes from allocating separate item IDs.
+	 * The version receipt, association and current pointer commit together.
+	 */
+	async storeItemVersion(input: MediaStoreItemVersionInput): Promise<MediaStoredItemVersion> {
+		const { receipt, path: browserPath, ...fileInput } = input;
+		const library = await this.#resolveLibrary(fileInput.library);
+		const { path, name, folder } = this.#versionTarget(browserPath);
+		if (receipt) {
+			const existing = await this.recoverItemVersion(library, receipt, path);
+			if (existing) {
+				input.stream.destroy();
+				return existing;
+			}
+		}
+		const file = await this.storeFileStream({ ...fileInput, library, name });
+		const database = MediaLibrary.getDb();
+		const saved = await this.#publishStagedVersion(library, file, async locked => {
+			if (receipt) {
+				const existing = await this.recoverItemVersion(locked, receipt, path);
+				if (existing) return existing;
+			}
+			const current = await MediaItem.where({ library: locked, path }).forUpdate().first();
+			if (current && (current.type !== MEDIA_ITEM_TYPE.file || !current.file?.id)) {
+				throw new MediaPathConflictError('The version path belongs to a folder.');
+			}
+			const created = current === null;
+			let item = current;
+			if (item) {
+				await this.#advanceVersionHead(locked, item, file);
+			} else {
+				const root = await this.rootFor(locked);
+				const parent = await this.ensureFolder({ library: locked, path: folder });
+				if (parent.type !== MEDIA_ITEM_TYPE.directory && parent.type !== MEDIA_ITEM_TYPE.root) {
+					throw new MediaPathConflictError('The version parent is not a folder.');
+				}
+				item = await MediaItem.create({
+					library: locked, type: MEDIA_ITEM_TYPE.file, root, parent, file, name, path, meta: null,
+				}).save();
+			}
+			if (receipt) file.meta = { ...file.meta, versionWrite: { key: receipt, path, created } };
+			const projection = await this.#associateVersion(locked, item, file);
+			return { library, item: projection, file, created, recovered: false };
+		});
+		// The committed receipt belongs to a different object. This staged file
+		// was never attached and can be cleaned safely after releasing SQL locks.
+		if (saved.recovered) await this.deleteFile(file);
+		return { ...saved, library, item: saved.item.setDb(database), file: saved.file.setDb(database) };
+	}
+
+	/** Commits a staged version or cleans up its object after a definite rollback. */
+	async #publishStagedVersion<T>(library: MediaLibrary, file: MediaFile, publish: (locked: MediaLibrary) => Promise<T>): Promise<T> {
+		const database = MediaLibrary.getDb();
+		let commitAttempted = false;
+		try {
+			// Share the lock with retirement and path allocation. History, head and receipt must commit together.
+			return await database.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+				const result = await publish(await this.#lockMediaLibrary(library));
+				commitAttempted = true;
+				return result;
+			}));
+		} catch (error) {
+			// A missing acknowledgement can belong to a committed revision.
+			if (commitAttempted) throw error;
+			try {
+				await this.deleteFile(file);
+			} catch (cleanupError) {
+				throw new AggregateError([error, cleanupError], 'Could not remove a refused media revision.');
+			}
+			throw error;
+		}
+	}
+
+	/** Reads a live head in the authorized library and locks it while advancing a version. */
+	async #versionHead(library: MediaLibrary, item: MediaItem, lock = false): Promise<MediaFile> {
+		const id = item.file?.id;
+		if (!id) throw new MediaItemUnavailableError('The current media version is unavailable.');
+		const query = MediaFile.where({ library, id }).whereNull('retiredAt');
+		const file = await (lock ? query.forUpdate() : query).first();
+		if (!file) throw new MediaItemUnavailableError('The current media version is unavailable.');
+		return file;
+	}
+
+	/** Retains the current file as history and changes the pointer under the caller's library lock. */
+	async #advanceVersionHead(library: MediaLibrary, item: MediaItem, file: MediaFile): Promise<void> {
+		const previous = await this.#versionHead(library, item, true);
+		if (!previous.item) await MediaFile.where({ library, id: previous.id }).patch({ item: item.id });
+		await MediaItem.where({ library, id: item.id }).patch({ file: file.id, updatedAt: new Date() });
+	}
+
+	/** Records the version association and reads the resulting item inside the caller's transaction. */
+	async #associateVersion(library: MediaLibrary, item: MediaItem, file: MediaFile): Promise<MediaItem> {
+		await MediaFile.where({ library, id: file.id }).patch({ item: item.id, meta: file.meta });
+		file.item = item.id;
+		const projection = await MediaItem.where({ library, id: item.id }).first();
+		if (!projection) throw new MediaItemUnavailableError('The published media item is unavailable.');
+		return projection;
+	}
+
+	/** Recovers the exact committed revision for a scoped operation without reopening its input or its disk. */
+	async recoverItemVersion(library: MediaLibrary, receipt: string, expectedPath: string): Promise<MediaStoredItemVersion | null> {
+		if (!/^[a-f0-9]{64}$/.test(receipt)) throw new Error('Invalid version receipt.');
+		const row = await MediaFile.where({ library }).toKnex()
+			.whereJsonSupersetOf('meta_json', { versionWrite: { key: receipt } }).first();
+		if (!row) return null;
+		const file = MediaFile.fromDb(row, MediaFile.getDb());
+		if (file.retiredAt) return null;
+		const recorded = file.meta?.versionWrite as { path?: string; created?: boolean } | undefined;
+		if (recorded?.path !== this.#versionTarget(expectedPath).path || typeof recorded.created !== 'boolean') {
+			throw new Error('The version receipt belongs to another path.');
+		}
+		const item = await MediaItem.where({ library, id: file.item, path: recorded.path, type: MEDIA_ITEM_TYPE.file }).first();
+		return item ? { library, item, file, created: recorded.created, recovered: true } : null;
+	}
+
+	/**
+	 * Retires a private browser item and its versions under the publication lock.
+	 * The path becomes available at commit. If disk cleanup fails, repeat with
+	 * the same item ID to clean up only the retired revisions. Call outside an
+	 * application transaction so the retirement has committed before disk I/O.
+	 *
+	 * @param library - Library already authorized by the application.
+	 * @param id - Stable item ID to retire or resume cleaning up.
+	 * @returns Whether there was an item or outstanding cleanup in this library.
+	 */
+	async deleteVersionedItem(library: MediaLibrary, id: string): Promise<boolean> {
+		const database = MediaLibrary.getDb();
+		if (database.isTransaction) throw new Error('Versioned media retirement requires its own commit before deleting bytes.');
+		const retired = MediaFile.where({ library, item: id }).whereNotNull('retiredAt');
+		// Move every revision into the cleanup ledger before releasing the browser
+		// path. A competing writer must attach to the old item or create a new one.
+		const found = await database.transaction(transaction => ActiveRecord.withDb(transaction, async () => {
+			const locked = await this.#lockMediaLibrary(library);
+			const item = await MediaItem.where({ library: locked, id, type: MEDIA_ITEM_TYPE.file }).forUpdate().first();
+			if (!item?.file?.id) return await MediaFile.where({ library: locked, item: id }).whereNotNull('retiredAt').count() > 0;
+			await MediaFile.where({ library: locked })
+				.whereRaw('(?? = ? or (?? = ? and ?? is null))', ['item_id', id, 'id', item.file.stringIdOrFail(), 'item_id'])
+				.patch({ item: id, retiredAt: new Date() });
+			await item.delete();
+			return true;
+		}));
+		if (!found) return false;
+		for (let file = await retired.first(); file; file = await retired.first()) {
+			await this.#removeFile(file);
+		}
+		return true;
+	}
+
+	/** Locks the authorized library inside the caller's publication or retirement transaction. */
+	async #lockMediaLibrary(library: MediaLibrary): Promise<MediaLibrary> {
+		const { id, scopeType, scopeId, key } = library;
+		const locked = await MediaLibrary.where({ id, scopeType, scopeId, key }).forUpdate().first();
+		if (!locked) throw new Error('The scoped media library is unavailable.');
+		return locked;
+	}
+
+	/** Validates the browser path without using it as an object storage key. */
+	#versionTarget(value: string): { path: string; name: string; folder: string } {
+		if (!value.startsWith('/') || value.endsWith('/') || value.length > 2048 ||
+			value.split('/').some(segment => segment === '..') || /[\\\x00-\x1f]/.test(value)) {
+			throw new Error('Invalid media version path.');
+		}
+		const normalized = posix.normalize(value);
+		const folder = mediaFolderPath(posix.dirname(normalized));
+		const name = normalizeOptionalFileName(posix.basename(normalized));
+		if (!name) throw new MediaPlacementError('Invalid media version name.');
+		const path = joinMediaPath(folder, name);
+		checkMediaPlacement(name, path);
+		return { folder, name, path };
 	}
 
 	/**
@@ -791,12 +1067,9 @@ export class MediaManager {
 	 * @returns Resolved managed file.
 	 */
 	async #resolveFile(fileOrId: MediaFile | string): Promise<MediaFile> {
-		if (fileOrId instanceof MediaFile) return fileOrId;
-
-		const file = await MediaFile.find(fileOrId);
-
-		if (!file) {
-			throw new Error(`Media file "${fileOrId}" was not found.`);
+		const file = fileOrId instanceof MediaFile ? fileOrId : await this.file(fileOrId);
+		if (!file || file.retiredAt) {
+			throw new Error(`Media file "${fileOrId instanceof MediaFile ? fileOrId.id : fileOrId}" was not found.`);
 		}
 
 		return file;
@@ -914,7 +1187,14 @@ function numberedMediaItemName(requestedName: string, sequence: number): string 
 	const suffix = `-${sequence}`;
 	const maximumStemLength = Math.max(1, 255 - extension.length - suffix.length);
 
-	return `${stem.slice(0, maximumStemLength)}${suffix}${extension}`;
+	const prefix = stem.slice(0, maximumStemLength).replace(/[\uD800-\uDBFF]$/, '');
+	return `${prefix}${suffix}${extension}`;
+}
+
+/** Prevents a file placement from being reused as an ancestor directory. */
+function requireDirectory(item: MediaItem): MediaItem {
+	if (item.type !== MEDIA_ITEM_TYPE.directory) throw new MediaPathConflictError('Media folder path is occupied by a file.');
+	return item;
 }
 
 /**

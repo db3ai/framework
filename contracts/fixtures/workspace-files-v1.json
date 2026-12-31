@@ -1,0 +1,22 @@
+{
+	"version": 1,
+	"path": "/reports/launch.md",
+	"initial": {
+		"path": "./reports//launch.md",
+		"content": "# Launch\nDeliver the first draft. 📝\n"
+	},
+	"replacement": {
+		"path": "reports\\launch.md",
+		"content": "# Launch\nThe plan now includes owner review. ✅\n"
+	},
+	"activeText": {
+		"path": "/reports/outline.html",
+		"content": "<!doctype html><title>Draft outline</title><h1>Review</h1>"
+	},
+	"foreign": {
+		"path": "memo.txt",
+		"content": "This draft belongs to the account that owns this workspace."
+	},
+	"rejected": ["draft/../launch.md", "draft.tar", "draft.md/", ".md", "draft\u0000.md"],
+	"empty": { "path": "scratch.txt", "content": "" }
+}

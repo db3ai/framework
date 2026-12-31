@@ -1,0 +1,16 @@
+{
+	"filename": "Meeting notes.bin",
+	"binaryContentBase64": "AAECf4D/Ch0=",
+	"maxBytes": 1048576,
+	"typed": {
+		"filename": "Review.txt",
+		"mimeType": "text/plain",
+		"maxBytes": 12,
+		"content": "Twelve bytes"
+	},
+	"foreignOrigin": "https://unrelated.example.test",
+	"note": {
+		"title": "Private attachment fixture",
+		"body": "Only the owner can access files here."
+	}
+}

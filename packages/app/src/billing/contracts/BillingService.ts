@@ -1,4 +1,4 @@
-import type { BillingCard } from './BillingProvider';
+import type { BillingCard, BillingWebhookVerifier } from './BillingProvider';
 import type { BillingInvoiceLine, BillingPeriod } from './BillingUsage';
 import type { CreditsService } from './CreditsService';
 
@@ -63,6 +63,8 @@ export interface BillingInvoicePreview {
 export interface BillingSpendCheck {
 	readonly allowed: boolean;
 	readonly reason?: 'no_card' | 'suspended' | 'spend_limit';
+	/** Usage charges accrued so far in the current UTC month. */
+	readonly monthToDate: number;
 	/** Projected month total including running resources to month end, plus the new monthly amount. */
 	readonly projected: number;
 	readonly spendLimit: number | null;
@@ -90,18 +92,11 @@ export interface BillingService {
 	 * provider reports it paid, so an abandoned checkout leaves nothing behind.
 	 */
 	packCheckoutUrl(input: { ownerId: string; wallet?: string; bucket: string; pack: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
-	/**
-	 * For a plan with `"upfront": true` in db3/billing.json (others throw): a hosted checkout that
-	 * pays the plan's first month up front and saves the card, with promotion
-	 * codes allowed (a 100% code starts the plan with no card). When the provider reports it paid,
-	 * the plan starts: its credits at once, its monthly price billed from a month later, so the
-	 * month paid up front is never invoiced again. Listeners from `onPlanStarted` then run.
-	 */
+	/** Opens first-month Checkout for an upfront plan. Verified payment grants credits and starts metering the following month. */
 	planCheckoutUrl(input: { ownerId: string; plan: string; name: string; email: string; returnUrl: string; ipAddress?: string }): Promise<string>;
 	/**
-	 * Calls `listener` each time a plan starts from a paid plan checkout, such as to set up what the
-	 * plan includes. A listener that throws fails the webhook, so the provider sends it again; make
-	 * it safe to run twice. Returns a function that removes the listener.
+	 * Runs the listener after an upfront payment commits. Make it safe to retry after a failed delivery.
+	 * Returns a function that removes the listener.
 	 */
 	onPlanStarted(listener: (event: { ownerId: string; plan: string }) => Promise<void> | void): () => void;
 	portalUrl(input: { ownerId: string; returnUrl: string }): Promise<string>;
@@ -115,6 +110,8 @@ export interface BillingService {
 
 	/** Before creating or resizing a resource: card, status and spend limit, counting `monthly` as a full month. */
 	checkSpend(ownerId: string, monthly: number): Promise<BillingSpendCheck>;
+	/** Overrides the owner's spend limit. Null restores the new-account and first-payment policy. */
+	setSpendLimit(input: { ownerId: string; limit: number | null }): Promise<void>;
 	/** A resource starts on a `month` or `day` price. Starting it again on a new price ends the old span (resize). */
 	startUsage(input: { ownerId: string; resourceId: string; price: string; at?: Date }): Promise<void>;
 	/** A resource stops (server destroyed, add-on switched off). Does nothing if it is not running. */
@@ -129,6 +126,8 @@ export interface BillingService {
 	 * allowance at once. A new allowance amount applies from the next month.
 	 */
 	setPlan(input: { ownerId: string; plan: string | null; billFrom?: Date }): Promise<void>;
+	/** Reads the active plan for the authorized owner. */
+	activePlan(ownerId: string): Promise<string | null>;
 
 	/** Prepaid credits: wallets, monthly allowances, packs, holds and spends. */
 	readonly credits: CreditsService;
@@ -140,5 +139,7 @@ export interface BillingService {
 	/** Charges one invoice per owner with usage in the period. Safe to run again. */
 	invoicePeriod(period: BillingPeriod): Promise<{ invoiced: number; failed: number }>;
 	/** Stores and applies one provider webhook. The same provider event applies once. */
-	handleWebhook(rawBody: Buffer, signature: string): Promise<void>;
+	handleWebhook(rawBody: Buffer, signature: string, verify?: BillingWebhookVerifier): Promise<void>;
+	/** Retries a previously verified event by its stored provider ID. */
+	replayWebhook(eventId: string): Promise<void>;
 }

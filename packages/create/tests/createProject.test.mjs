@@ -26,7 +26,11 @@ test('creates an independent client/server app with optional AI and no inherited
 		assert.equal(manifest.scripts.db3, 'db3');
 		assert.ok(!(await readdir(join(target, 'server/database'))).includes('cli.ts'));
 		assert.ok(!(await readdir(join(target, 'server/database'))).includes('migrations.ts'));
-		assert.match(await readFile(join(target, 'server/cli.config.ts'), 'utf8'), /commands: \[\.\.\.databaseCommands, \.\.\.appsCommands\]/);
+		const consoleCommands = (await readFile(join(target, 'server/cli.config.ts'), 'utf8')).match(/commands:\s*\[([^\]]+)\]/)?.[1];
+		assert.ok(consoleCommands, 'The generated app registers console commands.');
+		for (const entry of ['...databaseCommands', '...appsCommands']) {
+			assert.ok(consoleCommands.split(',').map(command => command.trim()).includes(entry));
+		}
 		const env = await readFile(join(target, '.env'), 'utf8');
 		assert.match(env, /^OPENAI_API_KEY=$/m);
 		assert.match(env, /^DB_PORT=3306$/m);

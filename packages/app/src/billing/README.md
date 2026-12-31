@@ -1,10 +1,7 @@
 # Billing
 
-`@db3.ai/app/billing` bills an owner (an app id such as an organization) for
-usage, with one invoice a month to a saved card, prepaid credit buckets and a
-spend limit. Prices live in the checked-in `db3/billing.json`; the environment
-holds only provider secrets. The payment provider sits behind the
-`BillingProvider` port: `@db3.ai/billing-stripe` implements it.
+Configure prices in `db3/billing.json` and provider secrets in the environment.
+`@db3.ai/billing-stripe` implements `BillingProvider`.
 
 ```json
 {
@@ -31,14 +28,17 @@ holds only provider secrets. The payment provider sits behind the
 }
 ```
 
-Amounts are in cents. Optional `platformFee` `{ amount, label }` adds one line to any charged month.
+Amounts use minor units. `platformFee` applies once per billed month.
+`previewInvoice` reads usage and `invoicePeriod` saves the invoice.
+`invoices` lists charges.
 
-`previewInvoice(ownerId)` is this month so far; `invoices(ownerId)` lists charges.
+`checkSpend` takes a signed monthly change. `setSpendLimit` accepts a limit
+or `null` to restore the default.
 
 | Price per | Charged as |
 | --- | --- |
-| `month` | Started hours at `amount / 672`, capped at `amount` per resource per month (a server). |
-| `day` | Each UTC day the resource was on at any time (a switch-on add-on). |
+| `month` | Started hours at `amount / 672`, capped at `amount` per resource per month. |
+| `day` | Each UTC day the resource ran. |
 | `use` | `quantity * amount`, each `key` counted once. |
 
 ```ts
@@ -46,111 +46,91 @@ import { stripeBillingProvider } from '@db3.ai/billing-stripe';
 
 const application = new App({ billing: { provider: stripeBillingProvider() } });
 
-// A new owner pays up front: one checkout buys a credit pack and saves the card. Promotion codes
-// are accepted. Nothing is recorded until it is paid; then the pack's credits and the card arrive.
-if (!await app().billing.hasBilling(org.id)) return { checkoutUrl: await app().billing.packCheckoutUrl({ ownerId: org.id, bucket: 'ai', pack: 'ai-10', name: org.name, email, returnUrl }) };
-
-// Before creating a server: card, standing and spend limit.
 const check = await app().billing.checkSpend(org.id, app().billing.config.prices['server.small'].amount);
-if (!check.allowed) return { setupUrl: await app().billing.cardSetupUrl({ ownerId: org.id, name: org.name, email, returnUrl }) };
+if (!check.allowed) return check;
 
 await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 'server.small' });
-await app().billing.startUsage({ ownerId: org.id, resourceId: server.id, price: 'server.medium' }); // resize
-await app().billing.stopUsage({ ownerId: org.id, resourceId: server.id }); // destroy
+await app().billing.stopUsage({ ownerId: org.id, resourceId: server.id });
 
-// Monthly, from the scheduler: charge last month. Safe to run again.
+// Run monthly and reuse the period for retries.
 await app().billing.invoicePeriod({ start: lastMonthStart, end: thisMonthStart });
 
-// Webhook route: pass the raw body and signature header.
-await app().billing.handleWebhook(rawBody, signature);
 ```
+
+## Receive signed invoice events
+
+Pass the raw body, signature header and `stripeWebhookVerifier({ secret, apiKey })`
+to `handleWebhook` for Stripe invoices, cards, Checkout and reversals.
+`replayWebhook` retries saved receipts.
 
 ## Plans
 
-A plan is one monthly price that brings monthly credits, like Replit or Base44: Pro at $20 with
-2,000 AI credits that refill every month. Its `price` is a `month` price, so it lands on the
-owner's one monthly invoice, and a plan started or changed mid-month is billed for the hours it ran.
+A plan accrues its `month` price hourly and refills credits monthly. Set
+`plan: null` to cancel future charges and refills. Issued credits last
+through their period, including after resubscription.
 
 ```ts
 await app().billing.setPlan({ ownerId: org.id, plan: 'pro' });
-await app().billing.setPlan({ ownerId: org.id, plan: null }); // cancel: price stops, no more monthly credits
-(await app().billing.summary(org.id)).plan; // 'pro'
+await app().billing.activePlan(org.id);
 ```
 
-Whether a plan's first month is paid up front is the plan's own setting. Mark it `"upfront": true`
-in `db3/billing.json` and send the owner to a plan checkout instead of calling `setPlan`; plans
-without it (the default) start with `setPlan` and their first month is on the monthly invoice.
-
-```json
-"plans": { "pro": { "label": "Pro", "price": "plan.pro", "credits": { "ai": 2000 }, "upfront": true } }
-```
-
-The checkout charges the plan's price
-once, saves the card and accepts promotion codes; a 100% code starts the plan with no card. When
-the provider reports it paid, the plan starts with its credits at once and its price billed from a
-month later, so the paid month is never invoiced again. `onPlanStarted` runs your code then, such as
-setting up what the plan includes; a listener that throws fails the webhook so the provider sends it
-again, so make it safe to run twice.
+Set `"upfront": true` on the plan to collect the first month through
+Checkout. Verified payment grants credits, including with a 100% code.
+Metering starts the same UTC day and minute next month, clamped to its
+last day. Keep `onPlanStarted` idempotent for retries after commit.
 
 ```ts
 const url = await app().billing.planCheckoutUrl({ ownerId: org.id, plan: 'pro', name: org.name, email, returnUrl });
 app().billing.onPlanStarted(async ({ ownerId, plan }) => { await setUpWhatThePlanIncludes(ownerId, plan); });
 ```
 
-Changing plan changes the monthly credits from the next month; this month's credits stay as granted,
-and cancelling then choosing a plan again in the same month does not refill it.
-
 ## Credits
 
-`app().billing.credits` holds prepaid credits. Every change has a `key`, so a retry applies once.
+Buy a configured pack with `packCheckoutUrl`. Verified Checkout grants the
+pack to the selected wallet, including with a 100% discount. Refunds revoke
+the pack grant and retain the separate coupon grant.
 
-- **Owner** pays: the card, invoices and standing belong to it.
-- **Wallet** splits an owner's credits when the app needs to, such as `website:42`. Leave it out
-  and the owner has one wallet. Users never see the word; show your own labels.
-- **Bucket** is what credits are for, from `credits` in `db3/billing.json`, such as `ai`.
-- **Grant** is credits arriving (a pack, coupon, monthly allowance, admin). It may expire.
-- **Spend** is credits leaving, named by a `source` (an app id or agent name) for Usage pages.
+Use `canStart` and `spendForAdmission` to check standing before a debit.
+Retries reuse the receipt. `settle` records usage even after suspension.
 
-Spending takes the soonest-expiring credits first, so this month's allowance goes before packs,
-which never expire.
+- The **owner** holds the card, invoices and standing.
+- A **wallet** partitions credits, such as `website:42`. Omit it for the default.
+- A **bucket**, such as `ai`, names a purpose in `db3/billing.json`.
+- A **grant** provides credits and can expire.
+- A **spend** records a debit under its `source` for Usage pages.
+
+Spending uses the soonest-expiring credits first, then permanent credits.
 
 ```ts
 const org = { ownerId: organization.id, bucket: 'ai' };
 
-// Before starting work: credits above 0, or complimentary, and not suspended.
 if (!await app().billing.credits.canStart(org)) throw new AppRouteError(402, 'Out of AI credits.');
 
 // A coupon or sign-up gift. Without expiresAt it lasts until spent.
 await app().billing.credits.grant({ ...org, credits: 500, key: `coupon:${coupon.id}`, source: 'coupon', expiresAt: trialEnds });
 
-// Use-or-lose monthly credits. No scheduler: each month's grant is added the first time anything
-// reads or spends the wallet in that month. Plans set this for you.
+// First access adds the monthly grant.
 await app().billing.credits.setAllowance({ ...org, allowance: { credits: 2000 } });
 
-// Spend once per key; throws BillingCreditsExhaustedError when too few are available.
-// overdraw records work that already ran even past zero; the next grant pays it back.
+// Reuse the key on retries. Use overdraw for completed work.
 await app().billing.credits.spend({ ...org, credits: 12, key: `export:${job.id}`, source: 'exports' });
 
-// Work whose cost grows as it runs: bring the key up to a total; only the difference is spent.
-// AI agents do this themselves with ai.credits.
-const total = app().billing.credits.forCost('ai', run.costCents); // fromCost: minorPerCredit + markup
+const total = app().billing.credits.forCost('ai', run.costCents);
 await app().billing.credits.settle({ ...org, key: `ai-run:${run.id}`, total, source: 'studio' });
 
-// Failed work: give the credits back to the grants that paid them.
 await app().billing.credits.refund(`export:${job.id}`);
 
-// Packs bought with the saved card; credits arrive when the charge is paid.
-await app().billing.credits.buy({ ...org, pack: 'ai-10' });
-await app().billing.credits.setAutoTopUp({ ...org, pack: 'ai-10' }); // buy when below autoTopUp.below
+// Reuse the purchase key after an interrupted saved-card payment.
+await app().billing.credits.buy({ ...org, pack: 'ai-10', key: purchaseId });
+await app().billing.credits.setAutoTopUp({ ...org, pack: 'ai-10' }); // refill below autoTopUp.below after opt-in
 
 await app().billing.credits.balance(org);
-// { available: 2380, monthly: { credits: 2000, left: 1380, endsAt }, extra: 1000, held: 0, owed: 0 }
 await app().billing.credits.usage(organization.id); // this month, per wallet, bucket and source
 ```
 
 ### Wallets
 
-An app that sells a plan per website gives each website its own credits on the organization's one bill:
+Give each site its own credits on the organization's bill.
 
 ```ts
 const site = { ownerId: organization.id, wallet: `website:${website.id}`, bucket: 'articles' };
@@ -159,18 +139,15 @@ await app().billing.credits.spend({ ...site, credits: 1, key: `article:${article
 await app().billing.credits.refund(`article:${article.id}`); // the article failed
 ```
 
-An allowance counts its months from `anchor` when given (such as the app's own subscription date),
-otherwise in calendar months, which is the owner's invoice month. A wallet that starts mid-period
-gets the full allowance for that first part, or a share with `firstPeriod: 'prorated'`.
+An allowance renews in calendar months or from its `anchor`. Set
+`firstPeriod: 'prorated'` for a partial starting period.
 
-`pauseAllowance(ref)` stops monthly credits, for a paused plan; credits already granted keep their
-expiry. `resumeAllowance(ref)` starts them again with a share for the rest of the period.
+`pauseAllowance(ref)` stops refills and keeps existing grants.
+`resumeAllowance(ref)` prorates the current period.
 
 ### Holds
 
-A hold sets credits aside for running work, so ten parallel runs cannot all start on the same last
-50 credits. It is never a charge: it lowers `available` until the same key is spent or settled,
-`release(key)` is called, or `until` passes.
+A hold lowers `available` until the key is spent, settled, released or expires.
 
 ```ts
 await app().billing.credits.hold({ ...org, credits: 40, key: `render:${job.id}`, until: inOneHour });
@@ -182,18 +159,12 @@ AI agents hold before every provider call when `ai.credits` is on; see the AI RE
 
 ## Rules
 
-- Usage is worked out at invoice time from spans and uses; nothing meters on a timer.
-- A failed invoice makes the account `past_due`; paid work keeps running for
-  `graceDays`, then `hasBilling()` is false. A dispute or fraud warning
-  suspends at once and takes back what is left of a credit pack it paid for; what was already
-  spent from that pack becomes owed.
-- `newAccountSpendLimit` applies until the first invoice is paid; set
-  `BillingAccount.spendLimit` to override one account.
-- `setComplimentary({ ownerId, complimentary: true })`: no card or limit; charges are recorded
-  as usual and paid at $0 without the provider, like a 100% coupon.
-- Provider calls never run inside a database transaction. Every write carries
-  an idempotency key; webhooks are stored in `billing_events` before they are
-  applied, and each provider event applies once.
+- A failed invoice starts `graceDays` of paid access. Disputes and fraud
+  warnings suspend access and reverse pack credits. Spent credits become debt.
+- `setSpendLimit` overrides `newAccountSpendLimit`, which ends at first payment.
+- `setComplimentary` settles locally at $0.
+- Provider calls use idempotency keys outside transactions. Verified events
+  are saved before application.
 
 ## Tables
 

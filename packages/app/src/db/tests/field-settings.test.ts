@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { ActiveRecord } from '@db3.ai/app/db';
 import { collectFieldSettings, FIELD_SETTINGS_TABLE, writeFieldSettings } from '@db3.ai/app/db/migrations';
@@ -6,13 +7,20 @@ import { createGeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 /** Link target whose name labels its rows. */
 class SettingsOwner extends ActiveRecord.define({
 	table: 'settings_owners',
-	labelFields: ['name', 'email'],
-	fields: field => ({ id: field.ulid({ primary: true }), name: field.string({ label: 'Full name' }), email: field.email(), password: field.password({}) }),
+	labelFields: ['name', 'password', 'missing', 'email'],
+	fields: field => ({
+		id: field.ulid({ primary: true }),
+		name: field.string({ column: 'display_name', label: 'Full name' }),
+		email: field.email(),
+		password: field.password({}),
+		embedding: field.vector({ dimensions: 3 }),
+	}),
 }) {}
 
 /** One field of each kind the Database view understands. */
 class SettingsTask extends ActiveRecord.define({
 	table: 'settings_tasks',
+	labelFields: ['title', 'dueAt', 'missing', 'owner', 'stage', 'site', 'done'],
 	fields: field => ({
 		id: field.ulid({ primary: true }), title: field.string({ label: ' Title ' }), notes: field.text(), site: field.url(),
 		done: field.boolean(), count: field.integer(), price: field.decimal(), dueAt: field.timestamp({ column: 'due_at' }),
@@ -22,14 +30,12 @@ class SettingsTask extends ActiveRecord.define({
 
 /** Describes fields by physical column, leaves secrets out and turns label fields into row label columns. */
 it('collects field settings for the Database view from models', () => {
-	expect(collectFieldSettings(SettingsTask)).toEqual({
-		fields: {
-			id: {}, title: { label: 'Title' }, notes: { type: 'longText' }, site: { type: 'url' }, done: { type: 'boolean' },
-			count: { type: 'number' }, price: { type: 'number' }, due_at: { type: 'datetime' }, stage: { type: 'choice', choices: ['idea', 'done'] },
-			extra: { type: 'json' }, owner_id: { type: 'link', link: { table: 'settings_owners' } },
-		},
-	});
-	expect(collectFieldSettings(SettingsOwner)).toEqual({ display: ['name', 'email'], fields: { id: {}, name: { label: 'Full name' }, email: { type: 'email' } } });
+	const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/field-settings-v1.json', import.meta.url), 'utf8'));
+	expect(fixture.version).toBe(1);
+	expect({
+		settings_owners: collectFieldSettings(SettingsOwner),
+		settings_tasks: collectFieldSettings(SettingsTask),
+	}).toEqual(fixture.models);
 });
 
 /** Writes code-owned rows, takes over a model table set in Cloud, and keeps Cloud's rows for other tables. */

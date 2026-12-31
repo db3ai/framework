@@ -1,0 +1,51 @@
+{
+	"note": { "title": "Restore rehearsal", "body": "Verify the restored workspace opens before launch." },
+	"invalidNote": { "title": "Provider validation", "body": "Exercise invalid model output." },
+	"limitedNote": { "title": "Provider deferral", "body": "Exercise a temporary provider rejection." },
+	"editedBody": "Verify the restored workspace opens in the alternate region.",
+	"imagePrompt": "Create an illustration for this saved note. Use the note as source material. Restore rehearsal Verify the restored workspace opens before launch.",
+	"embeddingModel": "text-embedding-3-small",
+	"imageModel": "gpt-image-2",
+	"textModel": "gpt-6.2-sol",
+	"costUSD": { "embedding": 0.00000024, "image": 0.00078275, "text": 0.0002344 },
+	"vector": [0.25, -1.5, 2, 0.125],
+	"embeddingUsage": { "prompt_tokens": 12, "total_tokens": 12 },
+	"semantic": {
+		"dimensions": 1536,
+		"notes": {
+			"query": { "title": "Restore guide", "body": "Rehearse a backup restore and document the result.", "leading": [1, 0] },
+			"exact": { "title": "Recovery rehearsal", "body": "Rehearse the recovery procedure.", "leading": [1, 0] },
+			"near": { "title": "Recovery walkthrough for São Paulo", "body": "Open the backup, restore data, and verify the résumé folder.", "leading": [0.8, 0.6] },
+			"nearTwin": { "title": "Restore verification checklist", "body": "Verify the project after restoring its database.", "leading": [0.8, 0.6] },
+			"far": { "title": "Meeting agenda", "body": "Book a room and circulate the agenda.", "leading": [0, 1] },
+			"stale": { "title": "Previous restore", "body": "A previous restore was completed.", "leading": [1, 0] },
+			"outsider": { "title": "Private recovery", "body": "Restore another user's backup.", "leading": [1, 0] },
+			"retainedOnly": { "title": "Private draft recovery", "body": "Keep the vector outside the index.", "leading": [1, 0] },
+			"otherModel": { "title": "Alternate embedding model", "body": "Use a separate provider model for this note.", "leading": [1, 0] },
+			"zero": { "title": "Empty embedding", "body": "The provider returned a zero vector for this note.", "leading": [0, 0] }
+		},
+		"edited": "Replace the restore instructions with new content.",
+		"nearDistance": 0.2,
+		"farDistance": 1,
+		"maxDistance": 0.25
+	},
+	"imageUsage": {
+		"input_tokens": 19, "output_tokens": 23, "total_tokens": 42,
+		"input_tokens_details": { "text_tokens": 12, "image_tokens": 7, "cached_tokens_details": { "text_tokens": 3, "image_tokens": 2 } }
+	},
+	"direct": {
+		"note": { "title": "Handover", "body": "The restore rehearsal is complete." },
+		"edited": "The restore rehearsal is complete. Ask the owner to sign off.",
+		"invalid": "Inspect the invalid structured-output case.",
+		"failed": "Inspect the failed provider request case.",
+		"private": "Inspect the unsaved summary case.",
+		"text": "The restore rehearsal is complete.",
+		"data": { "summary": "Restore rehearsal completed.", "nextSteps": ["Ask the owner to sign off."] },
+		"wrongData": { "summary": "Invalid shape.", "nextSteps": [null] },
+		"usage": {
+			"input_tokens": 31, "output_tokens": 17, "total_tokens": 48,
+			"input_tokens_details": { "cached_tokens": 4, "cache_write_tokens": 5, "cache_write_12h_tokens": 3 }
+		}
+	},
+	"png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQiVj1HwAD0AIeHL5oNgAAAABJRU5ErkJggg=="
+}

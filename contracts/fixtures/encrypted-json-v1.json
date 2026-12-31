@@ -1,0 +1,12 @@
+{
+	"version": 1,
+	"keyHex": "0707070707070707070707070707070707070707070707070707070707070707",
+	"initial": {"token": "fixture-before-rotation", "scopes": ["read"], "active": true},
+	"rotated": {"token": "fixture-after-rotation", "scopes": ["read", "write"], "active": true},
+	"ids": {
+		"typescript": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"go": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		"rust": "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	},
+	"wrongTableId": "01ARZ3NDEKTSV4RRFFQ69G5FAY"
+}

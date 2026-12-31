@@ -1,0 +1,30 @@
+{
+	"version": 1,
+	"table": "notes_auth_model_providers",
+	"identity": {
+		"name": "Notes provider model",
+		"email": "provider-model@notes.example.test",
+		"password": "Notes provider model fixture password"
+	},
+	"replacementPassword": "Notes provider model replacement password",
+	"otherIdentity": "00000000000000000000000001",
+	"labels": {
+		"linked": "  notes credential saved  ",
+		"used": "  notes sign-in recorded  "
+	},
+	"provider": {
+		"name": "notes-provider-model",
+		"subject": "notes:provider/ModelSubject",
+		"linkProof": "fixture-link",
+		"refreshProof": "fixture-refresh",
+		"rejectedProof": "fixture-refuse",
+		"rejectedEnrollmentProof": "fixture-refuse-enrollment",
+		"rejectedEmail": "refused-provider@notes.example.test",
+		"linkLabel": "Notes provider link",
+		"refreshLabel": "Notes provider refresh",
+		"rejectedLabel": "Notes provider refusal",
+		"raceProof": "fixture-race",
+		"raceSubject": "notes:provider/RacingSubject",
+		"raceEmail": "racing-provider@notes.example.test"
+	}
+}

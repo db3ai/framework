@@ -1,16 +1,36 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@redis/client';
 import { App } from '../../server/App';
 import { createGeneratedTestDatabase } from '../../db/test/db';
-import { FailedJob, JobRunAttempt, JobRunEvent, QueueRetryLaterError, QueueTerminalError, QueuedJob, RunnableJob, QueueableJob, type QueueableJobContext } from '../index';
+import { FailedJob, JobRunAttempt, JobRunEvent, QueueRetryLaterError, QueueTerminalError, QueuedJob, RedisQueueDriver, RunnableJob, QueueableJob, type QueueableJobContext, type QueueJobId } from '../index';
+
+interface LifecycleCase {
+	mode: string;
+	maxTries: number;
+	statuses: string[];
+	attempts: string[];
+	completed: number;
+	events: number;
+}
+
+const lifecycle = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/job-run-lifecycle-v1.json', import.meta.url), 'utf8')) as {
+	version: number;
+	checkpointsPerAttempt: number;
+	cases: LifecycleCase[];
+};
+if (lifecycle.version !== 1) throw new Error('Unsupported recorded job lifecycle fixture.');
 
 /** Exercises persisted state without external effects; each mode tests a worker transition. */
 class ProgressJob extends RunnableJob {
 	/** Saves concurrent progress then applies the requested deterministic failure policy. */
 	override async handle(): Promise<void> {
-		await Promise.all(Array.from({ length: 4 }, () => this.checkpoint(run => { run.completed = (run.completed ?? 0) + 1; run.state = { saved: run.completed }; })));
+		await Promise.all(Array.from({ length: lifecycle.checkpointsPerAttempt }, () => this.checkpoint(run => { run.completed = (run.completed ?? 0) + 1; run.state = { saved: run.completed }; })));
 		if (this.input?.mode === 'terminal') throw new QueueTerminalError('Provider balance exhausted.');
 		if (this.input?.mode === 'retry' && this.attemptCount === 1) throw new Error('Temporary failure.');
 		if (this.input?.mode === 'defer' && this.attemptCount === 1) throw new QueueRetryLaterError(0, 'Provider unavailable.');
+		if (this.input?.mode === 'blocked') this.block('Operator review required.');
 		if (this.input?.mode === 'cancel') {
 			await RunnableJob.where('id', this.id).patch({ cancelRequestedAt: new Date() });
 			await this.assertActive();
@@ -38,6 +58,25 @@ class DispatchChildJob extends RunnableJob {
 	}
 }
 
+/** Verifies the portable lifecycle regardless of the queue transport holding its references. */
+async function assertLifecycle(application: App, example: LifecycleCase, queuedData: (id: QueueJobId) => Promise<unknown>): Promise<QueueJobId> {
+	const run = ProgressJob.create({ tenantId: 'tenant-one', input: { mode: example.mode } });
+	const id = await application.queue.dispatch(run, { maxTries: example.maxTries, backoff: { initialSeconds: 0, maxSeconds: 0, jitter: false } });
+	expect(await queuedData(id)).toEqual({ runId: run.id, deliveryKey: run.deliveryKey });
+	expect((await RunnableJob.findOrFail(run.id!)).status).toBe('waiting');
+	for (const status of example.statuses) {
+		expect(await application.queue.workNextJob('runs')).not.toBeNull();
+		expect((await RunnableJob.findOrFail(run.id!)).status).toBe(status);
+	}
+	expect(await RunnableJob.findOrFail(run.id!)).toMatchObject({
+		input: { mode: example.mode }, completed: example.completed, state: { saved: example.completed }, attemptCount: example.attempts.length,
+	});
+	const attempts = await JobRunAttempt.where('runId', run.id).orderBy('attempt').all();
+	expect(attempts.map(attempt => attempt.status)).toEqual(example.attempts);
+	expect(await JobRunEvent.where('runId', run.id).count()).toBe(example.events);
+	return id;
+}
+
 describe('RunnableJob database lifecycle', () => {
 	let database: Awaited<ReturnType<typeof createGeneratedTestDatabase>>;
 	let application: App;
@@ -47,6 +86,10 @@ describe('RunnableJob database lifecycle', () => {
 		await application.db.install(RunnableJob, JobRunAttempt, JobRunEvent, QueuedJob, FailedJob);
 	});
 	afterAll(async () => { try { await application?.close(); } finally { await database?.destroy(); } });
+
+	it.each(lifecycle.cases)('retains the shared lifecycle for $mode', async example => {
+		await assertLifecycle(application, example, async id => (await QueuedJob.findOrFail(id)).payload?.data);
+	});
 
 	it('saves before delivery, serializes only its identity and retains completed history', async () => {
 		const run = ProgressJob.create({ tenantId: 'tenant-one', input: {}, total: 4 });
@@ -141,4 +184,42 @@ describe('RunnableJob database lifecycle', () => {
 		expect((await JobRunAttempt.where('runId', child.id).firstOrFail()).status).toBe('cancelled');
 	});
 
+});
+
+const redisTestEndpoint = process.env.DB3_TEST_REDIS_URL;
+describe.skipIf(!redisTestEndpoint)('RunnableJob Redis lifecycle', () => {
+	const prefix = 'db3:recorded-job-fixture:' + randomUUID();
+	let database: Awaited<ReturnType<typeof createGeneratedTestDatabase>>;
+	let application: App;
+	let driver: RedisQueueDriver;
+	beforeAll(async () => {
+		const endpoint = new URL(redisTestEndpoint!);
+		expect(endpoint.protocol).toBe('redis:');
+		expect(['127.0.0.1', '[::1]', 'localhost']).toContain(endpoint.hostname);
+		database = await createGeneratedTestDatabase('runnable_redis');
+		driver = new RedisQueueDriver({ url: redisTestEndpoint!, keyPrefix: prefix });
+		application = new App({ db: database.db, dbOptions: { reportSchemaDiff: false }, queue: { driver, ownsDriver: true, queue: 'runs', queueMonitor: false } });
+		await application.db.install(RunnableJob, JobRunAttempt, JobRunEvent);
+	});
+	afterAll(async () => {
+		try { await application?.close(); }
+		finally {
+			try { await database?.destroy(); }
+			finally {
+				if (driver) {
+					const client = createClient({ url: redisTestEndpoint, socket: { reconnectStrategy: false } });
+					await client.connect();
+					try {
+						for await (const keys of client.scanIterator({ MATCH: prefix + ':*' })) if (keys.length) await client.del(keys);
+					} finally { await client.quit(); }
+				}
+			}
+		}
+	});
+
+	it.each(lifecycle.cases)('retains the shared lifecycle for $mode without a Redis failure receipt', async example => {
+		const id = await assertLifecycle(application, example, async id => (await driver.inspect(id))?.payload.data);
+		expect(await driver.inspect(id)).toBeNull();
+		expect(await driver.failedJob(id)).toBeNull();
+	});
 });

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { App } from '@db3.ai/app/server';
+import type { SubAppDescription } from '@db3.ai/app/apps';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
 import { createApplication } from '../server/app';
 import { createServer } from '../server/http/createServer';
@@ -56,7 +57,7 @@ it('installs a local app, authorizes its data and preserves it through disable, 
 		server.inject({ url: '/api/app-navigation?actor=someone-else', headers: owner }),
 		server.inject({ url: '/api/app-navigation?actor=owner', headers: stranger }),
 	]);
-	expect(ownerNavigation.headers['cache-control']).toBe('no-store');
+	expect(ownerNavigation.headers['cache-control']).toBe('private, no-store');
 	expect(ownerNavigation.json()).toMatchObject({ apps: [{ appId: 'social', badge: { count: 1, label: '1 saved opportunity' }, description: 'Ready to review', items: [{ id: 'opportunities', badge: { count: 1 } }, { id: 'about', path: 'about' }] }], unavailable: [] });
 	expect(strangerNavigation.json()).toMatchObject({ apps: [{ badge: { count: 0 }, description: 'All caught up' }], unavailable: [] });
 	expect((await server.inject({ url: '/api/apps/social/opportunities', headers: stranger })).json().opportunities).toEqual([]);
@@ -93,7 +94,7 @@ it('keeps registered but uninstalled apps visible in the explorer and unavailabl
 	server = await createServer(application, config);
 	const headers = await register('explorer@example.test');
 	const catalog = (await server.inject({ url: '/api/apps', headers })).json().apps;
-	expect(catalog[0]).toMatchObject({ state: 'available', ready: false, models: [] });
+	expect(catalog.find((app: SubAppDescription) => app.manifest.id === 'social')).toMatchObject({ state: 'available', ready: false, models: [] });
 	expect((await server.inject({ url: '/api/app-navigation', headers })).json()).toEqual({ apps: [], unavailable: [] });
 	expect((await server.inject({ url: '/api/apps/social/opportunities', headers })).statusCode).toBe(404);
 });
@@ -104,7 +105,7 @@ it('loads schedule.ts, queues an hourly review and deduplicates app-owned inbox 
 	const headers = await register('review@example.test');
 	const id = (await server.inject({ url: '/api/me', headers })).json().user.id;
 	await application.social!.save(id, { title: 'A discussion to review', url: 'https://example.test/question', notes: 'Prepare a useful answer.' });
-	expect((await application.apps.describe())[0].schedules[0]).toMatchObject({ name: 'social.review-saved-opportunities', frequency: { type: 'hourly' } });
+	expect((await application.apps.describe()).find(app => app.manifest.id === 'social')?.schedules[0]).toMatchObject({ name: 'social.review-saved-opportunities', frequency: { type: 'hourly' } });
 	for (let run = 0; run < 2; run++) {
 		await application.scheduler.runNow('social.review-saved-opportunities');
 		expect((await application.queue.workNextJob())?.status).toBe('succeeded');
@@ -144,7 +145,7 @@ it('permits only a provisioned verified administrator with a recent session to m
 		const result = await server.inject({ method: 'POST', url: `/api/app-management/social/${action}`, headers: admin });
 		expect(result.statusCode).toBe(200);
 		const available = ['install', 'enable'].includes(action);
-		expect(result.json().apps[0].ready).toBe(available);
+		expect(result.json().apps.find((app: SubAppDescription) => app.manifest.id === 'social').ready).toBe(available);
 		expect((await server.inject({ url: '/api/apps/social/opportunities', headers: admin })).statusCode).toBe(available ? 200 : 404);
 		expect(Boolean(application.social)).toBe(available);
 	}

@@ -1,0 +1,13 @@
+{
+	"version": 1,
+	"payload": "retained export bytes",
+	"cases": [
+		{"path":"retire/present.txt","attempts":[{"present":true,"result":true},{"present":false,"result":false}]},
+		{"path":"retire/missing.txt","attempts":[{"present":false,"result":false}]},
+		{"path":"retire/head-denied.txt","attempts":[{"present":true,"fail":"HEAD","status":403,"result":null},{"present":true,"result":true}]},
+		{"path":"retire/delete-denied.txt","attempts":[{"present":true,"fail":"DELETE","status":403,"result":null},{"present":true,"result":true}]},
+		{"path":"retire/missing-denied.txt","attempts":[{"present":false,"fail":"DELETE","status":403,"result":null},{"present":false,"result":false}]},
+		{"path":"retire/delete-404.txt","attempts":[{"present":true,"fail":"DELETE","status":404,"result":null},{"present":true,"result":true}]}
+	],
+	"goCleanup": {"path":"retire/go-idempotent.txt","status":404}
+}

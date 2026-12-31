@@ -1,0 +1,9 @@
+{
+	"version": 1,
+	"title": "Notes browser capture",
+	"content": "A rendered note from the local fixture.",
+	"cookies": [
+		{ "name": "notes_capture", "value": "ready" },
+		{ "name": "notes_view", "value": "reader" }
+	]
+}

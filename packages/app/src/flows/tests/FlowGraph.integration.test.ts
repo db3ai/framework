@@ -2,14 +2,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Knex } from 'knex';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { Database } from '../../db';
 import { ulid } from '@db3.ai/pure/ulid';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '../../db/test/db';
 import { FailedJob, QueuedJob } from '../../queue';
 import { App } from '../../server';
-import { FLOW_MODELS, FLOW_REPLAY_DEFINITION, FLOW_RUN_EVENT_TYPE, FLOW_RUN_STATUS, FLOW_STEP_STATUS, FileFlowDefinitionStore, FlowDefinitionError, FlowRun, FlowRunEvent, Flows, FlowStepJob, FlowStepRun, type FlowGraphDefinition } from '../index';
+import { FLOW_MODELS, FLOW_REPLAY_DEFINITION, FLOW_RUN_EVENT_TYPE, FLOW_RUN_STATUS, FLOW_STEP_STATUS, FileFlowDefinitionStore, FlowDefinitionError, FlowRun, FlowRunEvent, Flows, FlowStepJob, FlowStepRun, type FlowBlockDefinition, type FlowGraphDefinition, type FlowValues } from '../index';
 import { graphTestBlocks, leadIntakeFlow } from './flowGraphFixtures';
 import { ConsoleFlowRuns, knexExecutor } from '../../console';
 
@@ -18,11 +18,25 @@ class FlowGraphTestApp extends App {
 	flows!: Flows;
 }
 
+/** Shared Notes child-call expectations, including both forms of run lineage. */
+interface ChildFlowCase {
+	flow: string;
+	input: FlowValues;
+	status: string;
+	output: FlowValues | null;
+	steps: Record<string, {
+		status: string;
+		exit?: string;
+		detached?: boolean;
+		child?: { status: string; output: FlowValues | null };
+	}>;
+}
+
 describe('Flows file shape 2', () => {
 	let database: GeneratedTestDatabase | null = null;
 	let db: Knex;
 	let app: FlowGraphTestApp | null = null;
-	let root: string;
+	let root: string | undefined;
 	let flows: Flows;
 	let flow: FlowGraphDefinition;
 
@@ -61,14 +75,18 @@ describe('Flows file shape 2', () => {
 		await flows.saveDefinition(flow);
 	});
 
+	afterEach(async () => {
+		if (root) await rm(root, { recursive: true, force: true });
+		root = undefined;
+	});
+
 	afterAll(async () => {
-		await rm(root, { recursive: true, force: true });
 		await app?.close();
 		await database?.destroy();
 	});
 
 	it('writes a readable file and lists it by name', async () => {
-		const file = await readFile(join(root, 'lead-intake.flow.json'), 'utf8');
+		const file = await readFile(join(root!, 'lead-intake.flow.json'), 'utf8');
 		const parsed = JSON.parse(file);
 
 		expect(Object.keys(parsed)).toEqual(['schemaVersion', 'id', 'name', 'title', 'inputs', 'outputs', 'triggers', 'steps', 'edges', 'layout']);
@@ -149,6 +167,79 @@ describe('Flows file shape 2', () => {
 			page: FLOW_STEP_STATUS.skipped,
 			alert: FLOW_STEP_STATUS.skipped,
 		});
+	});
+
+	it('executes the shared note intake cases through durable queue and flow storage', async () => {
+		const fixture = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/flow-graph-v2.json', import.meta.url), 'utf8')) as {
+			blocks: FlowBlockDefinition[];
+			runs: { name: string; input: FlowValues; output: FlowValues; skipped: string[] }[];
+			replay: { input: FlowValues; replacement: FlowValues; label: string; original: string; latest: string; replaced: string };
+		};
+		const definition = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/note-intake.flow.json', import.meta.url), 'utf8')) as FlowGraphDefinition;
+		const notesFlows = useNotesFlows(app!, root!, fixture.blocks);
+		await notesFlows.saveDefinition(definition);
+		for (const expected of fixture.runs) {
+			const started = await notesFlows.start(definition.name, expected.input);
+			await workUntilIdle(app!);
+			const run = await FlowRun.findOrFail(started.id!);
+			expect(run.status, expected.name).toBe(FLOW_RUN_STATUS.completed);
+			expect(run.output, expected.name).toEqual(expected.output);
+			const steps = await FlowStepRun.where('run', run).all();
+			expect(steps.filter(step => step.status === FLOW_STEP_STATUS.skipped).map(step => step.blockId!).sort()).toEqual(expected.skipped);
+			if (expected.output.review) {
+				expect(steps.find(step => step.blockId === 'summarise')).toMatchObject({ attempt: 2, status: FLOW_STEP_STATUS.failed, exit: 'error' });
+			}
+		}
+		const first = await notesFlows.start(definition.name, fixture.replay.input);
+		await workUntilIdle(app!);
+		const changed = structuredClone(definition);
+		changed.steps.archive.config = { label: fixture.replay.label };
+		await notesFlows.saveDefinition(changed);
+		const original = await notesFlows.replay(first.id!);
+		const latest = await notesFlows.replay(first.id!, { definition: FLOW_REPLAY_DEFINITION.latest });
+		const replaced = await notesFlows.replay(first.id!, { definition: FLOW_REPLAY_DEFINITION.latest, input: fixture.replay.replacement });
+		await workUntilIdle(app!);
+		expect(original.definitionRevision).toBe(first.definitionRevision);
+		expect(latest.definitionRevision).not.toBe(first.definitionRevision);
+		expect(replaced.replayDefinition).toBe(FLOW_REPLAY_DEFINITION.latest);
+		expect((await FlowRun.findOrFail(original.id!)).output?.saved).toBe(fixture.replay.original);
+		expect((await FlowRun.findOrFail(latest.id!)).output?.saved).toBe(fixture.replay.latest);
+		expect((await FlowRun.findOrFail(replaced.id!)).output?.saved).toBe(fixture.replay.replaced);
+	});
+
+	it('honours the shared Notes child-flow and detached-run contracts', async () => {
+		const { blocks } = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/flow-graph-v2.json', import.meta.url), 'utf8')) as {
+			blocks: FlowBlockDefinition[];
+		};
+		const fixture = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/notes-child-flows.json', import.meta.url), 'utf8')) as {
+			definitions: FlowGraphDefinition[];
+			invalid: { definition: FlowGraphDefinition; issues: string[] };
+			runs: ChildFlowCase[];
+		};
+		const notesFlows = useNotesFlows(app!, root!, blocks);
+		for (const definition of fixture.definitions) await notesFlows.saveDefinition(definition);
+		const error = await notesFlows.saveDefinition(fixture.invalid.definition).catch(error => error);
+		expect(error).toBeInstanceOf(FlowDefinitionError);
+		expect((error as FlowDefinitionError).issues.map(issue => issue.path).sort()).toEqual(fixture.invalid.issues);
+		for (const expected of fixture.runs) {
+			const started = await notesFlows.start(expected.flow, expected.input);
+			const id = started.id!;
+			await observeChildAdmission(app!, started, expected);
+			await workUntilIdle(app!);
+			const run = await FlowRun.findOrFail(id);
+			expect(run).toMatchObject({ status: expected.status, output: expected.output });
+			for (const [name, step] of Object.entries(expected.steps)) {
+				const actual = await FlowStepRun.where({ run, blockId: name }).firstOrFail();
+				expect(actual).toMatchObject({ status: step.status, exit: step.exit ?? null });
+				if (!step.child) continue;
+				const childId = step.detached ? actual.output?.runId : actual.nestedRun?.id;
+				expect(typeof childId).toBe('string');
+				const child = await FlowRun.findOrFail(String(childId));
+				expect(child).toMatchObject(step.child);
+				expect(child.parentRun?.id ?? null).toBe(step.detached ? null : id);
+				expect(child.parentBlockId).toBe(step.detached ? null : name);
+			}
+		}
 	});
 
 	it('fails the run when a step fails with no error exit', async () => {
@@ -254,6 +345,47 @@ describe('Flows file shape 2', () => {
 		expect((await FlowRun.findOrFail(latest.id!)).output).toMatchObject({ reply: 'thanks ana@example.com' });
 	});
 });
+
+/** Binds the shared Notes blocks to the test queue and simulates the summary provider. */
+function useNotesFlows(app: FlowGraphTestApp, root: string, blocks: FlowBlockDefinition[]): Flows {
+	const handlers: Record<string, NonNullable<FlowBlockDefinition['run']>> = {
+		'notes.normalise': input => ({ body: String(input.body).trim() }),
+		'notes.summary': input => {
+			if (input.body === 'provider unavailable') throw new Error('Provider unavailable.');
+			return { summary: `Summary of ${input.body}` };
+		},
+		'notes.record': input => ({ saved: input.label }),
+	};
+	app.flows = new Flows({
+		queue: app.queue,
+		definitions: new FileFlowDefinitionStore({ root }),
+		blocks: blocks.map(block => ({ ...block, run: handlers[block.type] })),
+		queueName: 'flows',
+		maxTries: 2,
+	});
+	return app.flows;
+}
+
+/** Observes the awaited link and the detached result before a child delivery runs. */
+async function observeChildAdmission(app: App, run: FlowRun, expected: ChildFlowCase): Promise<void> {
+	const detached = Object.keys(expected.steps).find(name => expected.steps[name].detached);
+	let waited = false;
+	let detachedStarted = detached === undefined;
+	for (let attempt = 0; attempt < 8 && !(waited && detachedStarted); attempt++) {
+		expect(await app.queue.processNextJob('flows')).toBeTruthy();
+		const steps = await FlowStepRun.where('run', run).all();
+		waited ||= steps.some(step => step.status === FLOW_STEP_STATUS.waiting && Boolean(step.nestedRun?.id));
+		if (!detachedStarted) {
+			const step = steps.find(row => row.blockId === detached);
+			if (step?.status === FLOW_STEP_STATUS.completed) {
+				const child = await FlowRun.findOrFail(String(step.output?.runId));
+				expect(child.status).toBe(FLOW_RUN_STATUS.queued);
+				detachedStarted = true;
+			}
+		}
+	}
+	expect(waited && detachedStarted).toBe(true);
+}
 
 /**
  * Processes queued jobs until none are left.

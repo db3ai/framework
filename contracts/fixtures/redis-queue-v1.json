@@ -1,0 +1,21 @@
+{
+	"version": 1,
+	"queue": "notes",
+	"legacyAttempts": 2,
+	"notesPreviewStateLevels": 1050,
+	"payload": {
+		"uuid": "4f006c33-2768-4e2c-8800-6d6a09fe875c",
+		"displayName": "Prepare a Notes preview",
+		"job": "notes.preview",
+		"maxTries": 4,
+		"backoff": { "strategy": "linear", "initialSeconds": 3, "maxSeconds": 45, "jitter": false },
+		"retryUntil": 1,
+		"data": { "title": "Review Notes", "tags": [], "optional": null, "version": 9007199254740991, "attempts": 7, "comment": "Review the \"draft\" at notes\\previews [today]." },
+		"origin": { "type": "notes", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" },
+		"chained": [{ "job": "notes.audit", "data": { "labels": [] } }]
+	},
+	"result": { "title": "Review Notes", "excerpt": "Résumé 🧪", "tags": [] },
+	"nativeFailure": "Notes preview failed in the native consumer",
+	"typescriptFailure": "Notes preview failed in the TypeScript consumer",
+	"replay": { "queue": "notes-repair", "maxTries": 6, "delaySeconds": 600, "retryWindowSeconds": 900, "firstAttempt": 1 }
+}

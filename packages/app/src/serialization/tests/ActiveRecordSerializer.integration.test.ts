@@ -1,4 +1,6 @@
 import type { Knex } from 'knex';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ActiveRecord, type FieldBuilder } from '../../db';
@@ -138,6 +140,17 @@ class RecordContainer implements Serializable<RecordContainerState> {
 	}
 }
 
+/** A root containing the fixture's repeated references to one saved row. */
+class PortableRecords implements Serializable<SerializerRecord[]> {
+	/** Captures the records supplied directly or rebuilt by the serializer. */
+	constructor(readonly records: SerializerRecord[]) {}
+
+	/** Exports references to the current model instances. */
+	toJSON(): SerializerRecord[] { return this.records; }
+}
+
+const contractsDirectory = process.env.DB3_CONTRACTS_DIR;
+
 describe('ActiveRecord Serializer integration', () => {
 	let database: GeneratedTestDatabase | null = null;
 	let db: Knex;
@@ -173,6 +186,19 @@ describe('ActiveRecord Serializer integration', () => {
 	afterAll(async () => {
 		await application?.close();
 		await database?.destroy();
+	});
+
+	it.skipIf(!contractsDirectory)('writes the shared record envelope and restores current state', async () => {
+		const { version, registration, records } = JSON.parse(readFileSync(join(contractsDirectory!, 'fixtures/serialization-v1.json'), 'utf8'));
+		expect(version).toBe(1);
+		const serializer = new Serializer({ classes: { [registration.root]: PortableRecords }, models: { [registration.model]: SerializerRecord } });
+		const record = new SerializerRecord({ key: records.id, name: records.before });
+		await record.save();
+		expect(serializer.serialize(new PortableRecords([record, record]))).toEqual(records.wire);
+		await db(SerializerRecord.table).where({ key: records.id }).update({ name: records.after });
+		const restored = await serializer.deserialize<PortableRecords>(records.wire);
+		expect(restored.records[0].name).toBe(records.after);
+		expect(restored.records[0]).toBe(restored.records[1]);
 	});
 
 	it('restores registered records through the root constructor using current database values', async () => {

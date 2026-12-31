@@ -1,0 +1,39 @@
+{
+	"version": 1,
+	"folder": " portable/2026",
+	"directoryAlias": " portable\\drafts\\..\\2026//",
+	"file": " portable/2026/Budget 🧪.json",
+	"aliases": [
+		" portable\\drafts\\..\\2026//Budget 🧪.json/",
+		" portable/./2026/Budget 🧪.json",
+		" portable/2026//Budget 🧪.json",
+		" portable/\u200b/../2026/Budget 🧪.json"
+	],
+	"copy": " portable/2026/copy.json",
+	"copyAlias": " portable\\2026\\./copy.json",
+	"moved": " portable/2026/current.json",
+	"moveAlias": " portable/2026/preview/../current.json",
+	"payload": "portable storage bytes",
+	"legacy": " portable/2026/report?.json",
+	"legacyPayload": "previously stored bytes",
+	"invalid": [
+		"",
+		".",
+		"../outside.json",
+		"portable/../../outside.json",
+		"/outside.json",
+		"C:\\outside.json",
+		"portable/NUL.txt",
+		"portable/lpt².json",
+		"CONIN$/../draft.json",
+		"portable/copy.json:old",
+		"portable/file.",
+		"portable/folder /file.json",
+		"portable/file?.json",
+		"portable/a\u0000b.json",
+		"portable/a\u007fb.json",
+		"portable/a\u200bb.json",
+		"portable/a\ue001b.json",
+		"portable/a\u0378b.json"
+	]
+}

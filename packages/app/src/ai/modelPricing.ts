@@ -17,6 +17,19 @@ export const AI_MODEL_PRICING: Record<string, AIModelPricing> = {
 		cachedInputUSDPer1M: 0.10,
 		outputUSDPer1M: 1.60,
 	},
+	// GPT-6.3 Astra Standard, cache-write, long-context and Fast rates verified on 2026-12-25.
+	// OpenAI offers no Flex or Ultrafast processing for it.
+	'gpt-6.3-astra': {
+		serviceTierMultipliers: { fast: 2, priority: 2 },
+		inputUSDPer1M: 8.00,
+		cachedInputUSDPer1M: 0.40,
+		outputUSDPer1M: 40.00,
+		cacheWriteInputMultiplier: 1.25,
+		cacheWrite12hInputMultiplier: 2.5,
+		longContextInputTokenThreshold: 272_000,
+		longContextInputMultiplier: 2,
+		longContextOutputMultiplier: 1.5,
+	},
 	// GPT-6.2 Standard, cache-write, long-context and speed rates verified on 2026-11-21.
 	'gpt-6.2-astra': {
 		serviceTierMultipliers: { fast: 2, priority: 2, ultrafast: 3 },
@@ -206,6 +219,7 @@ export const AI_IMAGE_MODEL_PRICING: Record<string, AIImageModelPricing> = {
  */
 export const AI_HOSTED_TOOL_PRICING_USD: Record<string, number> = {
 	web_search_call: 0.01,
+	file_search_call: 0.0025,
 };
 
 const TOKENS_PER_PRICING_UNIT = 1_000_000;

@@ -1,0 +1,11 @@
+{
+	"key": "notes:v1:test-owner:count",
+	"value": { "count": 7 },
+	"connectionTimeoutMs": 150,
+	"policies": [
+		{ "name": "bypass", "connect": false, "commands": false, "connectionRejects": false, "commandRejects": false },
+		{ "name": "connection-errors", "connect": true, "commands": false, "connectionRejects": true, "commandRejects": false },
+		{ "name": "command-errors", "connect": false, "commands": true, "connectionRejects": true, "commandRejects": true },
+		{ "name": "strict", "connect": true, "commands": true, "connectionRejects": true, "commandRejects": true }
+	]
+}
