@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
 import { BillingWebhookSignatureError } from '@db3.ai/app/billing';
@@ -16,7 +17,7 @@ function fakeStripe(overrides: { pay?: () => Promise<any>; metadata?: Record<str
 		checkout: { sessions: {
 			create: record('checkout.sessions.create', () => ({ url: 'https://checkout.stripe.test/s' })),
 			retrieve: record('checkout.sessions.retrieve', () => ({
-				id: 'cs_1', customer: 'cus_1', payment_status: 'paid', invoice: 'in_7', amount_total: 500,
+				id: 'cs_1', customer: 'cus_1', mode: 'payment', status: 'complete', payment_status: 'paid', invoice: 'in_7', amount_total: 500,
 				metadata: overrides.metadata ?? { db3_bucket: 'ai', db3_credits: '1000' },
 				payment_intent: { id: 'pi_7', payment_method: 'pm_1' },
 				discounts: [{ coupon: null, promotion_code: { id: 'promo_1', promotion: { type: 'coupon', coupon: 'launch' } } }],
@@ -25,7 +26,7 @@ function fakeStripe(overrides: { pay?: () => Promise<any>; metadata?: Record<str
 		coupons: { retrieve: record('coupons.retrieve', () => ({ id: 'launch', metadata: { db3_credits: '250' } })) },
 		billingPortal: { sessions: { create: record('billingPortal.sessions.create', () => ({ url: 'https://billing.stripe.test/p' })) } },
 		invoices: {
-			create: record('invoices.create', () => ({ id: 'in_1' })),
+			create: record('invoices.create', () => ({ id: 'in_1', status: 'draft', customer: 'cus_1', currency: 'usd' })),
 			finalizeInvoice: record('invoices.finalizeInvoice', () => ({ id: 'in_1', status: 'open', hosted_invoice_url: 'https://invoice.stripe.test/in_1' })),
 			pay: overrides.pay ?? record('invoices.pay', () => ({ id: 'in_1', status: 'paid' })),
 		},
@@ -39,6 +40,7 @@ function fakeStripe(overrides: { pay?: () => Promise<any>; metadata?: Record<str
 	return { client, calls };
 }
 
+/** Creates an SDK-signed synthetic event for the provider's raw request entry point. */
 function signed(event: object) {
 	const payload = JSON.stringify(event);
 	return [Buffer.from(payload), real.webhooks.generateTestHeaderString({ payload, secret })] as const;
@@ -73,7 +75,9 @@ describe('stripeBillingProvider', () => {
 		const provider = stripeBillingProvider({ client, webhookSecret: secret });
 		const event = await provider.parseWebhook(...signed({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { mode: 'setup', setup_intent: 'seti_1', customer: 'cus_1' } } }));
 		expect(event).toEqual({ eventId: 'evt_1', customerId: 'cus_1', type: 'card.saved', card: { brand: 'visa', last4: '4242', fingerprint: 'fp', country: 'GB', expMonth: 1, expYear: 2031 } });
-		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }]);
+		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }, {
+			idempotencyKey: 'db3:setup:' + createHash('sha256').update('seti_1').digest('hex'),
+		}]);
 	});
 
 	it('sells a pack in Checkout that saves the card and takes promotion codes', async () => {
@@ -103,7 +107,9 @@ describe('stripeBillingProvider', () => {
 			card: { brand: 'visa', last4: '4242', fingerprint: 'fp', country: 'GB', expMonth: 1, expYear: 2031 },
 			purchase: { bucket: 'ai', wallet: null, credits: 1000 }, bonusCredits: 250,
 		});
-		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }]);
+		expect(calls.find(([name]) => name === 'customers.update')).toEqual(['customers.update', 'cus_1', { invoice_settings: { default_payment_method: 'pm_1' } }, {
+			idempotencyKey: 'db3:checkout:' + createHash('sha256').update('cs_1').digest('hex'),
+		}]);
 	});
 
 	it('sells a plan\'s first month in the same Checkout, and maps it paid to checkout.paid naming the plan', async () => {

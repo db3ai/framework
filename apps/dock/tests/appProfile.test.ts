@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -44,6 +44,27 @@ describe('parseAppProfile', () => {
 		const profile = parseAppProfile({ version: 1, name: 'demo', build: { script: 'build' }, processes: [{ name: 'web', script: 'start', dev: 'dev' }] });
 		expect(missingProfileScripts(profile, ['dev'])).toEqual(['"build.script" runs script "build"', 'process "web" runs script "start"']);
 	});
+
+	it('selects only host-side argv from a native Cloud profile', () => {
+		const profile = parseAppProfile({ version: 1, name: 'notes', build: { dockerfile: 'Dockerfile' },
+			processes: [{ name: 'web', kind: 'web', command: ['/app/notes'], port: 3000 }, { name: 'worker', kind: 'worker', command: ['/app/notes', '--worker'] }],
+			database: { engine: 'mariadb', migrate: ['/app/notes', '--migrate'] }, agents: ['/app/notes', '--agents-list'],
+			local: { processes: { web: ['./bin/notes'], worker: ['./bin/notes', '--worker'] }, agents: { list: ['./bin/notes', '--agents-list'], run: ['./bin/notes', 'agents:run'] } },
+		});
+		expect(profile.processes.map(process => [process.kind, process.command])).toEqual([
+			['web', ['./bin/notes']], ['queue', ['./bin/notes', '--worker']],
+		]);
+		expect(profile.agentCommands?.run).toEqual(['./bin/notes', 'agents:run']);
+		expect(missingProfileScripts(profile, [])).toEqual([]);
+	});
+
+	it('rejects absent or malformed local launchers with the profile field', () => {
+		const cloud = { version: 1, name: 'notes', processes: [{ name: 'web', kind: 'web', command: ['/app/notes'], port: 3000 }] };
+		expect(() => parseAppProfile(cloud)).toThrow(/local\.processes\.web/);
+		expect(() => parseAppProfile({ ...cloud, local: { processes: { web: ['./bin/notes', 123] } } })).toThrow(/local\.processes\.web/);
+		expect(() => parseAppProfile({ ...cloud, local: { processes: { web: ['./bin/notes'], worker: ['./bin/notes'] } } })).toThrow(/unknown process/);
+		expect(() => parseAppProfile({ ...cloud, local: { processes: { web: ['./bin/notes'] }, agents: { list: [] } } })).toThrow(/local\.agents\.list/);
+	});
 });
 
 describe('ProjectStore with db3.app.json', () => {
@@ -82,6 +103,19 @@ describe('ProjectStore with db3.app.json', () => {
 	it('rejects a profile that names a missing script', async () => {
 		await writeFile(join(fixture.path, 'db3.app.json'), JSON.stringify({ version: 1, name: 'demo-app', processes: [{ name: 'web', script: 'start' }] }));
 		await expect(new ProjectStore(fixture.configFile).addProject(fixture.path)).rejects.toThrow('db3.app.json: process "web" runs script "start", which package.json does not define.');
+	});
+
+	it('registers a native folder without package.json and reloads the saved argv', async () => {
+		await rm(join(fixture.path, 'package.json'));
+		await writeFile(join(fixture.path, 'db3.app.json'), JSON.stringify({
+			version: 1, name: 'native-notes', processes: [{ name: 'web', command: ['/app/notes'] }],
+			local: { processes: { web: ['./bin/notes', '--web'] } },
+		}));
+		const store = new ProjectStore(fixture.configFile);
+		const added = await store.addProject(fixture.path);
+		const reloaded = new ProjectStore(fixture.configFile);
+		await reloaded.load();
+		expect(reloaded.get(added.id).processes).toMatchObject([{ command: ['./bin/notes', '--web'], script: '', saved: true, projectEnvironment: true }]);
 	});
 
 	it('rejects a profile that is not JSON', async () => {

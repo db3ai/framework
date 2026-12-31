@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+import { generateEditionGuides } from './generate-edition-guides';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { docArticles } from '../client/docs';
 import { isPublicDocumentationSource } from '../client/articleContent';
@@ -99,12 +101,14 @@ const serviceExamplePaths = {
 	runPasswordAuth: 'packages/app/src/auth/examples/runPasswordAuth.ts',
 	runStorage: 'packages/app/src/storage/examples/runStorage.ts',
 	runProjectMedia: 'packages/app/src/media/examples/runProjectMedia.ts',
+	importWordPictures: 'packages/app/src/media/examples/importWordPictures.ts',
 	writeDailySummaryJob: 'packages/app/src/scheduler/examples/WriteDailySummaryJob.ts',
 	registerDailySummary: 'packages/app/src/scheduler/examples/registerDailySummary.ts',
 	runDailySummary: 'packages/app/src/scheduler/examples/runDailySummary.ts',
 	consoleFilePage: 'packages/console/src/examples/FilePage.vue',
 	consoleStoragePage: 'packages/console/src/examples/StoragePage.vue',
 	consoleChatViews: 'packages/console/src/examples/ChatViews.vue',
+	consolePromptBox: 'packages/console/src/examples/PromptBox.vue',
 	consoleRegisterViewers: 'packages/console/src/examples/registerAppViewers.ts',
 	consoleAppConfigViewer: 'packages/console/src/examples/AppConfigViewer.vue',
 } as const;
@@ -227,5 +231,7 @@ await writeFile(generatedPath, generatedSource, 'utf8');
 await writeFile(generatedMetadataPath, generatedMetadataSource, 'utf8');
 await writeFile(generatedDocumentationSourcesPath, generatedDocumentationSources, 'utf8');
 await writeFile(generatedFrameworkAuthorityPath, generatedFrameworkAuthority, 'utf8');
+
+await generateEditionGuides(fileURLToPath(repoRoot), fileURLToPath(generatedDirectory));
 
 console.log(`Verified ${docArticles.length} documentation source records for ${PUBLIC_APP_PACKAGE} ${frameworkPackage.version} and generated ${documentationSourceEntries.length} source documents, ${frameworkAuthority.publicExports.length} public declaration entries, ${Object.keys(frameworkAuthority.behaviourTestSources).length} behavioural test sources, ${Object.keys(serviceExamples).length} service examples, and ${Object.keys(serviceExampleOutputs).length} outputs.`);

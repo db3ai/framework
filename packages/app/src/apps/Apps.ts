@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { ActiveRecord } from '../db';
 import { isQueueableJobClass, queueableJobName } from '../queue';
 import type { ScheduledTaskDefinition, ScheduledJobSource } from '../scheduler';
@@ -15,6 +16,8 @@ import { SubApp } from './SubApp';
 import { AppRouteError } from './AppRouteError';
 import { SubAppInstallation } from './SubAppInstallation';
 import { PluginActivation } from './PluginActivation';
+import { AppRouteApproval } from './AppRouteApproval';
+import { RouteApprovals } from './RouteApprovals';
 import { Plugins } from './Plugins';
 import { validateAppDefinitions } from './validateAppDefinitions';
 import { normalizeAppNavigation } from './normalizeAppNavigation';
@@ -37,6 +40,9 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	readonly #services = new Map<string, unknown>();
 	readonly #schedules = new Map<string, ScheduledTaskDefinition[]>();
 	readonly #cleanup: Array<() => void | Promise<void>> = [];
+	readonly #guards = new Set<apps.AppRouteGuard>();
+	/** Route calls a guard sent to a person; see RouteApprovals. */
+	readonly approvals = new RouteApprovals(this);
 	#records = new Map<string, SubAppInstallation>();
 	#booted = false;
 	#booting?: Promise<void>;
@@ -210,6 +216,20 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 	}
 
 	/** Returns explicit route contributions for transport adapters, including currently disabled apps. */
+	/**
+	 * Adds a rule every app route call passes before it runs, from HTTP, resumable uploads and AI
+	 * tools alike, so people and agents meet one set of rules. Returns a function that removes it.
+	 */
+	guard(rule: apps.AppRouteGuard): () => void {
+		this.#guards.add(rule);
+		return () => { this.#guards.delete(rule); };
+	}
+
+	/** Runs every guard for one call; a guard refuses by throwing `AppRouteError`. */
+	async checkRoute(call: apps.AppRouteCall): Promise<void> {
+		for (const rule of this.#guards) await rule(call);
+	}
+
 	routes(): { appId: string; route: apps.AppRoute<any> }[] {
 		return this.#order.flatMap(appId => (this.#definitions[appId].routes ?? []).map(route => ({ appId, route })));
 	}
@@ -377,6 +397,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 				this.#registerBackgroundWork(id, definition, service);
 				await definition.start?.({ app: this.#host, service, defer: cleanup => { this.#cleanup.push(cleanup); } });
 			}
+			for (const [id, schedules] of this.#schedules) await this.#rememberSchedules(id, schedules);
 			this.#booted = true;
 		} catch (error) {
 			try { await this.#dispose(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], 'App startup and cleanup failed.'); }
@@ -389,7 +410,10 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		const jobs = definition.jobs ?? [];
 		const names = new Set(jobs.map(queueableJobName));
 		if (jobs.length) this.#cleanup.push(this.#host.queue.registerJobs(id, jobs, operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation))));
-		if (!definition.schedule) return;
+		if (!definition.schedule) {
+			this.#schedules.set(id, []);
+			return;
+		}
 		const registration = this.#host.scheduler.register(id, scope => definition.schedule!({
 			/** Ensures declared classes and factory results can be reconstructed by independently booted workers. */
 			job: source => {
@@ -406,6 +430,22 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 		}, service), operation => this.run(() => ActiveRecord.withDb(this.#host.db.knex, operation)));
 		this.#cleanup.push(registration.close);
 		this.#schedules.set(id, registration.definitions);
+	}
+
+	/** Retains observed schedule metadata for this installed release without changing lifecycle state. */
+	async #rememberSchedules(id: string, schedules: ScheduledTaskDefinition[]): Promise<void> {
+		const record = this.#records.get(id);
+		if (record?.state !== 'enabled' || record.version !== this.#definitions[id]?.manifest.version
+			|| isDeepStrictEqual(record.description.schedules ?? [], schedules)) return;
+		const description = { ...record.description, schedules };
+		try {
+			// An older compatible process cannot overwrite a newer receipt or re-enable a withdrawn app.
+			await this.#host.db.knex(SubAppInstallation.table)
+				.where({ id: record.id, version: record.version, state: 'enabled' })
+				.update({ description: JSON.stringify(description) });
+		} catch (error) {
+			this.#host.log.warn({ appId: id, err: error }, 'Could not retain app schedule metadata.');
+		}
 	}
 
 	/**
@@ -450,7 +490,7 @@ export class Apps<TDefinitions extends apps.SubAppDefinitions = {}> {
 			const [acquired] = await db.raw('SELECT GET_LOCK(?, 10) AS acquired', [lock]).connection(connection);
 			if (Number(acquired[0].acquired) !== 1) throw new Error('Another app installation operation holds the maintenance lock.');
 			return await ActiveRecord.withDb(db, async () => {
-				await this.#host.db.install(SubAppInstallation, PluginActivation);
+				await this.#host.db.install(SubAppInstallation, PluginActivation, AppRouteApproval);
 				await this.#readRecords();
 				return operation();
 			});

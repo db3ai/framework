@@ -14,6 +14,28 @@ Pure, App and Create use one lockstep version and one release entry.
 	provider (`BillingCurrencyLockedError`). `usageInvoiceLines(config, currency, period, spans, uses)`
 	takes the currency (breaking). `checkSpend(ownerId, { price, replaces })` counts a price key in the
 	owner's currency; a number is still a main-currency amount. New `billing_accounts` columns `currency` and `currency_locked_at`.
+
+## [0.2.0] - 2026-12-26
+
+- Create generates a Notes starter with passkeys, recovery, file workspaces,
+  background jobs and AI examples. Apply migrations to a fresh database.
+- Cross-edition acceptance covers requests, data, realtime, workflows,
+  Cloud, AI and authentication with checks for source and packaged applications.
+- Retrying a managed upload after a lost response recovers the saved file.
+  Rejected uploads return the HTTP error even if the body is still arriving.
+- For long-running coding tasks, scope each tool set to one turn. Limit captured
+  output locally while preserving the provider's requested output limit.
+- Keep the 0.1.2 Redis job format. Drain older queues before switching prefixes.
+
+
+- App AI: `app().ai.conversations.interrupt({ conversationId })` has a running turn read its
+	waiting steering now instead of at its next model call. The turn stops its model call and
+	tools, keeps saved work, settles usage and ends with `run.error` code `agent_interrupted`;
+	the unread messages start the next turn at once. `onSteered(messages, how)` now also reports
+	messages that became the next turn (`how` is `read` or `followup`).
+- Console: `AiPrompt` formats Markdown as people type, using getdom's Markdown composer:
+	bullets, numbered lists, `[ ] ` tick boxes, `> ` quotes, bold and code. Its `v-model` is
+	Markdown. Show sent messages with `MarkdownView` so they read as typed.
 - App billing: a plan marked `"upfront": true` in `db3/billing.json` (off by default) has its
 	first month paid up front: `billing.planCheckoutUrl({ ownerId, plan, ... })` takes it in one hosted checkout that saves the card and accepts promotion codes (a 100% code
 	takes no card). When paid, the plan starts with its credits at once and its price billed from
@@ -184,6 +206,28 @@ Pure, App and Create use one lockstep version and one release entry.
 	default) resets when the response starts and on every chunk, replacing the fixed
 	60 second and Flex limits and the agent `requestTimeoutMs` setting. Reaching it
 	reports `ai_provider_inactivity_timeout` and logs `ai-provider:timeout`.
+
+## [0.1.2] - 2026-12-24
+
+- App Redis queues accept ordinary jobs from Go and Rust v0.1.0. Claims preserve
+	the submitted JSON and use Redis time and a unique token to protect each attempt.
+- Workers can retain a result and advance a same-queue chain when the current
+	lease completes. A stale worker cannot settle a later attempt.
+- Upgrade producers and workers together. Prefer a new Redis prefix while
+	older pools drain. App 0.1.1 cannot read the new records. The new reader
+	accepts older jobs and respects active reservations.
+
+## [0.1.1] - 2026-11-07
+
+- Require a provisioned, verified administrator and a recent sign-in for Starter
+	app management; restrict trusted proxy addresses and bound password suspensions.
+- Limit public WebSocket admission and send presence changes rather than full
+	presence lists.
+- Bound serializer state and model lookups, reject unsafe storage paths, document
+	head attributes, redirects and cross-library media attachments.
+- Verify the Codacy uploader and executable before CI makes credentials available.
+- Raise minimum versions for patched HTTP, schema and development-server dependencies
+	and refresh the release lockfile.
 
 ## [0.1.0] - 2026-10-11
 

@@ -11,6 +11,9 @@ export interface GuardedFetchOptions extends PublicUrlOptions {
 	/** Standard fetch options such as method, headers, body and abort signal. */
 	init?: RequestInit;
 
+	/** Trusted exact HTTP(S) origin to which all hops are confined. */
+	allowedOrigin?: string;
+
 	/**
 	 * Maximum redirects followed before the request fails with `BlockedUrlError`.
 	 *

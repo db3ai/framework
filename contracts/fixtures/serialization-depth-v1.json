@@ -1,0 +1,11 @@
+{
+	"version": 1,
+	"limit": 64,
+	"notesLevels": 150,
+	"leaf": "brackets [ } and quote \" and slash \\",
+	"cases": [
+		{ "id": "at-limit", "levels": 64, "open": "[", "close": "]", "pathPart": "[0]" },
+		{ "id": "past-decoder-limit", "levels": 150, "open": "[", "close": "]", "pathPart": "[0]" },
+		{ "id": "deep-object", "levels": 2048, "open": "{\"n\":", "close": "}", "pathPart": ".n" }
+	]
+}

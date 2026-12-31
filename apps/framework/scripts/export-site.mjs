@@ -43,6 +43,12 @@ try {
 			queue.push(linked);
 		}
 	}
+	// Keep the first public preview bookmarks and Markdown feeds usable on db3.ai.
+	// Copy the canonical pages with their hydration state and canonical links intact.
+	for (const [language, alias] of Object.entries({ go: 'preview-7228f55f247d', rust: 'preview-3857a2a5a027' })) {
+		const directory = join(output, 'files/docs', language);
+		await cp(join(directory, '0.1.0'), join(directory, alias), { recursive: true });
+	}
 	routes['404'] = await save(missing, await server.inject(missing));
 	// One header set for every file (the docs server's security policy), and its caching per kind of file.
 	const page = routes['/framework'].headers;

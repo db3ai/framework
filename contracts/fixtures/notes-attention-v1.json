@@ -1,0 +1,27 @@
+{
+	"version": 1,
+	"tool": "notify_user",
+	"notification": {
+		"kind": "ai.conversation",
+		"titlePrefix": "Notes assistant: ",
+		"ordinaryMailHoldSeconds": 600,
+		"urgentMailHoldSeconds": 60
+	},
+	"complete": {
+		"prompt": "Summarize the implementation handoff.",
+		"answer": "The implementation is ready for review.",
+		"kind": "completed",
+		"defaultNotice": "Finished. Open the chat to review what it did."
+	},
+	"input": {
+		"prompt": "Ask me to choose a time for the handoff.",
+		"answer": "Which time should we use?",
+		"kind": "input",
+		"toolArguments": {
+			"note": "Please choose a handoff time.",
+			"needs_input": true,
+			"urgency": "urgent"
+		},
+		"toolResult": { "saved": true }
+	}
+}

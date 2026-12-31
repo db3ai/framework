@@ -22,3 +22,21 @@ export class FlowDefinitionError extends Error {
 		this.name = 'FlowDefinitionError';
 	}
 }
+
+/** The configured source provider no longer contains the requested workflow. */
+export class FlowDefinitionNotFoundError extends Error {
+	/** Retains the lookup key for callers that need to report diagnostics privately. */
+	constructor(readonly key: string) {
+		super(`Flow definition "${key}" was not found.`);
+		this.name = 'FlowDefinitionNotFoundError';
+	}
+}
+
+/** Input rejected before a graph or its queue deliveries can be admitted. */
+export class FlowRunInputError extends Error {
+	/** Retains the original validation cause and its message for existing callers. */
+	constructor(cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = 'FlowRunInputError';
+	}
+}

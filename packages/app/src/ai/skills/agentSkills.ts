@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { createHash, randomBytes } from 'node:crypto';
 import { tool } from '@openai/agents';
 import { z } from 'zod';
 import type { AgentTool } from '../contracts/Agent';
 import type { CodingWorkspace } from '../coding/CodingWorkspace';
+import { WORKSPACE_SKILL_COMMAND } from './workspaceSkillCommand.generated.js';
 
 /**
  * A skill in the open Agent Skills format (https://agentskills.io): a folder with a
@@ -41,9 +41,9 @@ function validName(name: string): boolean {
 	return name.length > 0 && name.length <= 64 && /^[a-z0-9-]+$/.test(name) && !name.startsWith('-') && !name.endsWith('-') && !name.includes('--');
 }
 
-/** True for a relative path whose every segment is letters, digits, dots, hyphens or underscores, never `..`. */
+/** Checks portable relative paths for commands run inside the app-owned workspace. */
 function safeRelativePath(path: string): boolean {
-	return path.split('/').every(segment => segment !== '' && segment !== '..' && /^[\w.-]+$/.test(segment));
+	return path.split('/').every(segment => segment !== '.' && segment !== '..' && /^[\w.-]+$/.test(segment));
 }
 
 /**
@@ -154,8 +154,56 @@ export function skillTools(skills: AgentSkill[]): AgentTool[] {
 	}), { title: 'Open skill', description: 'Read one of the AI\'s skills.' })];
 }
 
-/** Characters of one skill's install command; well inside a single shell argument. */
-const MAX_COMMAND = 100_000;
+/** The existing coding workspace supplies the process boundary for skill commands. */
+/** Runs the framework's fixed skill commands in an application-selected POSIX workspace. */
+export type SkillWorkspace = Pick<CodingWorkspace, 'run'>;
+
+const FILE_CHUNK_BYTES = 32_768;
+const MANIFEST_END = 'db3-skill-manifests-end';
+
+/** Creates the same deterministic revision as the native SDKs before opening the workspace. */
+function planSkills(skills: AgentSkill[]) {
+	const selected = [...new Map(skills.map(skill => [skill.name, skill])).values()];
+	const snapshots = new Map<string, Readonly<Record<string, string>>>();
+	for (const skill of selected) {
+		if (!validName(skill.name)) throw new SkillFormatError('Skill names use 1–64 lowercase letters, digits and single hyphens.');
+		if (!skill.files) continue;
+		if (!Object.hasOwn(skill.files, 'SKILL.md')) throw new SkillFormatError(`The skill "${skill.name}" requires SKILL.md.`);
+		for (const path of Object.keys(skill.files)) {
+			if (!safeRelativePath(path)) throw new SkillFormatError(`The skill "${skill.name}" has an unsafe file path.`);
+		}
+		snapshots.set(skill.name, skill.files);
+	}
+	const hash = createHash('sha256').update('db3-workspace-skills-v1\0');
+	const writes = [];
+	for (const name of [...snapshots.keys()].sort()) {
+		hash.update(name + '\0');
+		const files = snapshots.get(name)!;
+		for (const path of Object.keys(files).sort()) {
+			const bytes = Buffer.from(files[path]!);
+			hash.update(path + '\0' + bytes.length + '\0').update(bytes);
+			writes.push({ name, path, bytes });
+		}
+		hash.update('\0');
+	}
+	return { selected, writes, revision: hash.digest('hex').slice(0, 16) };
+}
+
+/** Ensures the installer receives a dedicated absolute cache path from the application. */
+function validateSkillCache(directory: string): void {
+	if (!directory.startsWith('/') || !safeRelativePath(directory.slice(1))) {
+		throw new Error('The skill cache requires an absolute path with ordinary directory names.');
+	}
+}
+
+/** Passes filenames and encoded data as arguments to the packaged workspace operations. */
+async function runSkillCommand(workspace: SkillWorkspace, operation: string, directory: string, ...args: string[]): Promise<string> {
+	const quoted = [operation, directory, ...args].map(value => "'" + value.replaceAll("'", "'\\''") + "'");
+	const command = `sh -s -- ${quoted.join(' ')} <<'DB3_WORKSPACE_SKILLS'\n${WORKSPACE_SKILL_COMMAND}\nDB3_WORKSPACE_SKILLS`;
+	const result = await workspace.run(command, { timeoutMs: 30_000 });
+	if (result.exitCode !== 0 || result.timedOut) throw new Error(result.stderr.trim() || `Workspace skill ${operation} failed.`);
+	return result.stdout;
+}
 
 /**
  * Copies skills into a coding workspace as read-only folders under `directory`, skipping the
@@ -166,31 +214,32 @@ const MAX_COMMAND = 100_000;
  * @param skills - Skills with their files.
  * @param directory - An absolute folder outside the app's source, such as `/workspace/.skills`.
  */
-export async function installSkills(workspace: CodingWorkspace, skills: AgentSkill[], directory: string): Promise<AgentSkill[]> {
-	if (!directory.startsWith('/') || !safeRelativePath(directory.slice(1))) throw new Error('The skills folder must be an absolute path without "..".');
-	const invalid = skills.find(skill => !validName(skill.name));
-	if (invalid) throw new SkillFormatError(`The skill name "${invalid.name}" must be 1-64 lowercase letters, digits and single hyphens.`);
-	const withFiles = skills.flatMap(skill => (skill.files ? [{ name: skill.name, files: Object.entries(skill.files) }] : []));
-	const version = createHash('sha256').update(JSON.stringify(withFiles)).digest('hex').slice(0, 16);
-	const marker = `${directory}/.version`;
-	const current = await workspace.run(`cat ${marker} 2>/dev/null`, { timeoutMs: 10_000 });
-	if (current.stdout.trim() !== version) {
-		const reset = await workspace.run(`mkdir -p ${directory} && chmod -R u+w ${directory} && find ${directory} -mindepth 1 -delete`, { timeoutMs: 30_000 });
-		if (reset.exitCode !== 0) throw new Error(`Could not prepare ${directory}: ${reset.stderr.trim()}`);
-		for (const skill of withFiles) {
-			const lines = skill.files.map(([path, text]) => {
-				if (!safeRelativePath(path)) throw new SkillFormatError(`The skill "${skill.name}" has an unsafe file path "${path}".`);
-				const target = `${directory}/${skill.name}/${path}`;
-				return `mkdir -p ${target.slice(0, target.lastIndexOf('/'))} && printf %s ${gzipSync(text).toString('base64')} | base64 -d | gunzip > ${target}${path.startsWith('scripts/') ? ` && chmod +x ${target}` : ''}`;
-			});
-			const command = `set -e\n${lines.join('\n')}\nchmod -R a-w ${directory}/${skill.name}`;
-			if (command.length > MAX_COMMAND) throw new SkillFormatError(`The skill "${skill.name}" is too large to copy into the workspace.`);
-			const result = await workspace.run(command, { timeoutMs: 30_000 });
-			if (result.exitCode !== 0) throw new Error(`Could not copy the skill "${skill.name}": ${result.stderr.trim()}`);
+export async function installSkills(workspace: SkillWorkspace, skills: AgentSkill[], directory: string): Promise<AgentSkill[]> {
+	validateSkillCache(directory);
+	const { selected, writes, revision } = planSkills(skills);
+	if ((await runSkillCommand(workspace, 'probe', directory)).trim() !== revision) {
+		const generation = randomBytes(16).toString('hex');
+		try {
+			await runSkillCommand(workspace, 'prepare', directory, generation);
+			for (const { name, path, bytes } of writes) {
+				for (let offset = 0; offset < Math.max(bytes.length, 1); offset += FILE_CHUNK_BYTES) {
+					await runSkillCommand(workspace, 'write', directory, generation, name, path, bytes.subarray(offset, offset + FILE_CHUNK_BYTES).toString('base64'));
+				}
+			}
+			await runSkillCommand(workspace, 'publish', directory, generation, revision);
+		} catch (error) {
+			try { await runSkillCommand(workspace, 'discard', directory, generation); }
+			catch (cleanup) { throw new AggregateError([error, cleanup], 'Could not install or discard the staged skill catalogue.'); }
+			throw error;
 		}
-		await workspace.run(`printf %s ${version} > ${marker}`, { timeoutMs: 10_000 });
 	}
-	return skills.map(skill => (skill.files ? { name: skill.name, description: skill.description, path: `${directory}/${skill.name}/SKILL.md` } : skill));
+	return selected.map(skill => (skill.files ? { name: skill.name, description: skill.description, path: `${directory}/${skill.name}/SKILL.md` } : skill));
+}
+
+/** Restores an interrupted cache publication after the app stops all other installers for that directory. */
+export async function recoverSkillsInstallation(workspace: SkillWorkspace, directory: string): Promise<void> {
+	validateSkillCache(directory);
+	await runSkillCommand(workspace, 'recover', directory);
 }
 
 /**
@@ -201,19 +250,30 @@ export async function installSkills(workspace: CodingWorkspace, skills: AgentSki
  * @param workspace - The workspace, read with its own `run`.
  * @param directory - Relative folder holding one folder per skill.
  */
-export async function workspaceSkills(workspace: CodingWorkspace, directory = '.agents/skills'): Promise<{ skills: AgentSkill[]; problems: string[] }> {
-	if (!safeRelativePath(directory)) throw new Error('The skills folder must be a relative path without "..".');
-	const result = await workspace.run(`for file in ${directory}/*/SKILL.md; do [ -f "$file" ] && printf '\\n@@db3-skill@@ %s\\n' "$file" && head -c 4000 "$file"; done; true`, { timeoutMs: 15_000 });
+export async function workspaceSkills(workspace: SkillWorkspace, directory = '.agents/skills'): Promise<{ skills: AgentSkill[]; problems: string[] }> {
+	if (!safeRelativePath(directory)) throw new Error('Skill discovery requires a relative directory inside the workspace.');
+	const records = (await runSkillCommand(workspace, 'discover', directory)).trimEnd().split('\n');
+	if (records.pop() !== MANIFEST_END) throw new Error('Incomplete workspace skill discovery.');
 	const skills: AgentSkill[] = [];
 	const problems: string[] = [];
-	for (const part of result.stdout.split('\n@@db3-skill@@ ').slice(1)) {
-		const newline = part.indexOf('\n');
-		const path = part.slice(0, newline);
-		const folder = path.split('/').at(-2) ?? '';
+	for (const record of records) {
+		const [encodedPath, encodedMarkdown, ...extra] = record.split('\t');
+		if (!encodedPath || encodedMarkdown === undefined || extra.length) throw new Error('Invalid workspace skill record.');
+		const path = decodeSkillText(encodedPath);
+		const markdown = decodeSkillText(encodedMarkdown);
+		const [folder, filename, ...remainder] = path.slice(directory.length + 1).split('/');
+		if (!path.startsWith(directory + '/') || !folder || filename !== 'SKILL.md' || remainder.length) throw new Error('Invalid workspace skill path.');
 		try {
-			const { name, description } = parseSkill(part.slice(newline + 1), folder);
+			const { name, description } = parseSkill(markdown, folder);
 			skills.push({ name, description, path });
 		} catch (error) { problems.push(`${path}: ${(error as Error).message}`); }
 	}
 	return { skills, problems };
+}
+
+/** Decodes a canonical Base64 field without treating its original content as a separator. */
+function decodeSkillText(encoded: string): string {
+	const bytes = Buffer.from(encoded, 'base64');
+	if (bytes.toString('base64') !== encoded) throw new Error('Invalid workspace skill encoding.');
+	return bytes.toString('utf8');
 }

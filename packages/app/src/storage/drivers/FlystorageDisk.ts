@@ -1,11 +1,11 @@
 import type { FileStorage } from '@flystorage/file-storage';
-import type { Readable } from 'node:stream';
+import { Transform, type Readable } from 'node:stream';
 
 import { storageContentsToBuffer } from '../storageContentsToBuffer';
 import { mimeTypeFromPath } from '../mimeTypeFromPath';
 import { normalizeStorageDirectoryPath, normalizeStoragePath } from '../path';
 import type { StorageListing, StorageListOptions } from '../contracts';
-import type { StorageContents, StorageDisk, StoragePutOptions } from '../types';
+import type { StorageByteRange, StorageContents, StorageDisk, StoragePutOptions } from '../types';
 import { FlystorageListing } from './FlystorageListing';
 
 /**
@@ -146,17 +146,25 @@ export class FlystorageDisk implements StorageDisk {
 	 * @returns Readable stream for the stored file.
 	 */
 	async read(path: string): Promise<Readable> {
-		return this.storage.read(normalizeStoragePath(path));
+		const controller = new AbortController();
+		const stream = await this.storage.read(normalizeStoragePath(path), { abortSignal: controller.signal });
+		stream.once('close', () => {
+			if (!stream.readableEnded) controller.abort();
+		});
+		return stream;
 	}
 
 	/**
-	 * Reads a file from this disk as a stream.
+	 * Reads a file from this disk as a stream, or only `range` of it. Drivers that can ask for some
+	 * bytes (local files, S3) do; others skip to the range as the file streams.
 	 *
 	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte, both included.
 	 * @returns Readable stream for the stored file.
 	 */
-	async readStream(path: string): Promise<Readable> {
-		return this.read(path);
+	async readStream(path: string, range?: StorageByteRange): Promise<Readable> {
+		const stream = await this.read(path);
+		return range ? stream.pipe(sliceBytes(range)) : stream;
 	}
 
 	/**
@@ -194,7 +202,7 @@ export class FlystorageDisk implements StorageDisk {
 	 * Deletes a file from this disk.
 	 *
 	 * @param path - Relative storage path to delete.
-	 * @returns True when a file was removed.
+	 * @returns Whether the disk observed the file before the provider confirmed deletion.
 	 */
 	async delete(path: string): Promise<boolean> {
 		const normalized = normalizeStoragePath(path);
@@ -292,4 +300,24 @@ export class FlystorageDisk implements StorageDisk {
 
 		throw new Error(`Storage disk "${this.name}" does not expose local filesystem paths.`);
 	}
+}
+
+/**
+ * Passes on only `range` of the bytes streamed through it and ends once it has them.
+ *
+ * @param range - First and last byte, both included.
+ * @returns Transform stream.
+ */
+export function sliceBytes(range: StorageByteRange): Transform {
+	let position = 0;
+	return new Transform({
+		transform(chunk: Buffer, _encoding, done) {
+			const from = Math.max(range.start - position, 0);
+			const to = Math.min(range.end + 1 - position, chunk.length);
+			position += chunk.length;
+			if (to > from) this.push(chunk.subarray(from, to));
+			if (position > range.end) { this.push(null); done(); return; }
+			done();
+		},
+	});
 }

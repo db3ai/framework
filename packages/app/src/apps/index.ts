@@ -1,7 +1,9 @@
 export * from './contracts';
 export { defineSubApp } from './defineSubApp';
 export { Apps } from './Apps';
-export { AppRouteError } from './AppRouteError';
+export { AppRouteError, AppRouteNeedsApproval, type AppRouteApprovalChoice } from './AppRouteError';
+export { AppRouteApproval } from './AppRouteApproval';
+export { RouteApprovals, type AppRouteApprovalData } from './RouteApprovals';
 export { AppRouteFile } from './AppRouteFile';
 export { SubApp } from './SubApp';
 export { Plugins, PluginChanged, type PluginActivationRequest, type PluginScopeParent } from './Plugins';
@@ -9,6 +11,7 @@ export { discoverApps } from './discoverApps';
 export { writeAppTypes } from './writeAppTypes';
 export { checkAppBoundaries, formatAppBoundaries, type AppBoundaryProblem, type AppBoundaryReport } from './checkAppBoundaries';
 export { callAppRoute } from './callAppRoute';
+export { appRouteLink, APP_ROUTE_LINK_LIFETIME_MS, MAX_APP_ROUTE_LINK_LIFETIME_MS } from './appRouteLink';
 export { callAppTool, type AppToolCaller, type AppToolAnswer } from './callAppTool';
 export { appTools, appToolName, type AppTool, type AppToolOptions, type AppRouteEntry } from './appTools';
 export { appOpenApi, appRoutePath, type AppOpenApiOptions } from './appOpenApi';

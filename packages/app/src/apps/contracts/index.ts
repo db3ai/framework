@@ -3,6 +3,7 @@ export type { SubAppPlugin, PluginScope, PluginState } from './SubAppPlugin';
 export type { SubAppDefinition, SubAppDefinitions, SubAppServices, SubAppStartContext } from './SubAppDefinition';
 export type { AppRoute, AppRouteContext, AppRouteInput, AppRouteUpload, AppRouteDownload } from './AppRoute';
 export { APP_ROUTE_RISKS, type AppRouteRisk } from './AppRouteRisk';
+export type { AppRouteCall, AppRouteGuard } from './AppRouteGuard';
 export type { SubAppDescription, SubAppInstallationState, SubAppClientDefinition } from './SubAppDescription';
 export type { DiscoveredSubApp } from './DiscoveredSubApp';
 export type { InstalledApps } from './InstalledApps';

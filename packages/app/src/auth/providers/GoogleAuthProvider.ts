@@ -9,6 +9,7 @@ import type { UserIdentity } from '../UserIdentity';
 export const GOOGLE_AUTH_PROVIDER = 'google';
 
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_KEY_BYTES = 1024 * 1024;
 const GOOGLE_ISSUERS = new Set([
 	'accounts.google.com',
 	'https://accounts.google.com',
@@ -32,8 +33,10 @@ interface GoogleJwtHeader {
 interface GoogleIdTokenPayload {
 	iss?: unknown;
 	aud?: unknown;
+	azp?: unknown;
 	exp?: unknown;
 	iat?: unknown;
+	nonce?: unknown;
 	sub?: unknown;
 	email?: unknown;
 	email_verified?: unknown;
@@ -73,6 +76,9 @@ export interface GoogleAuthProviderInput {
 	 * CSRF token read from the request cookie by the route.
 	 */
 	csrfCookie?: string;
+
+	/** Expected nonce supplied by the host after checking the current sign-in continuation. */
+	expectedNonce?: string;
 }
 
 /**
@@ -140,6 +146,7 @@ export class GoogleAuthProvider<TIdentity extends UserIdentity = UserIdentity> i
 		expiresAt: number;
 		keys: GoogleJsonWebKey[];
 	} | null = null;
+	private jwksRequest: Promise<GoogleJsonWebKey[]> | null = null;
 
 	/**
 	 * Creates a Google auth provider.
@@ -171,11 +178,11 @@ export class GoogleAuthProvider<TIdentity extends UserIdentity = UserIdentity> i
 
 		const idToken = input.credential ?? input.idToken;
 
-		if (!idToken) return null;
+		if (typeof idToken !== 'string' || !idToken || idToken.length > 16_384) return null;
 
 		const verified = await this.verifyIdToken(idToken);
 
-		if (!verified) return null;
+		if (!verified || (input.expectedNonce !== undefined && (!input.expectedNonce || verified.payload.nonce !== input.expectedNonce))) return null;
 
 		const email = normalizeOptionalString(verified.payload.email);
 		const emailVerified = verified.payload.email_verified === true || verified.payload.email_verified === 'true';
@@ -243,13 +250,13 @@ export class GoogleAuthProvider<TIdentity extends UserIdentity = UserIdentity> i
 		const header = decodeJwtPart<GoogleJwtHeader>(encodedHeader);
 		const payload = decodeJwtPart<GoogleIdTokenPayload>(encodedPayload);
 
-		if (!header || !payload) return null;
+		if (!header || !payload || 'crit' in header) return null;
 		if (header.alg !== 'RS256') return null;
 		if (typeof header.kid !== 'string' || !header.kid) return null;
 		if (!this.claimsAreValid(payload)) return null;
 
 		const keys = await this.jwks();
-		const key = keys.find(candidate => candidate.kid === header.kid);
+		const key = keys.find(candidate => candidate?.kid === header.kid);
 
 		if (!key) return null;
 
@@ -276,10 +283,11 @@ export class GoogleAuthProvider<TIdentity extends UserIdentity = UserIdentity> i
 	 * @returns True when required claims are acceptable.
 	 */
 	private claimsAreValid(payload: GoogleIdTokenPayload): boolean {
-		if (typeof payload.sub !== 'string' || !payload.sub) return false;
+		if (typeof payload.sub !== 'string' || !payload.sub || Buffer.byteLength(payload.sub) > 255) return false;
 		if (typeof payload.iss !== 'string' || !GOOGLE_ISSUERS.has(payload.iss)) return false;
 		if (!audienceMatches(payload.aud, this.clientIds)) return false;
-		if (typeof payload.exp !== 'number') return false;
+		if ('azp' in payload && (typeof payload.azp !== 'string' || !this.clientIds.includes(payload.azp))) return false;
+		if (typeof payload.exp !== 'number' || !Number.isSafeInteger(payload.exp) || payload.exp <= 0) return false;
 		if (payload.exp + this.clockSkewSeconds < Math.floor(this.nowMs() / 1000)) return false;
 
 		const hostedDomain = normalizeOptionalString(payload.hd);
@@ -299,24 +307,41 @@ export class GoogleAuthProvider<TIdentity extends UserIdentity = UserIdentity> i
 	private async jwks(): Promise<GoogleJsonWebKey[]> {
 		if (this.staticJwks) return this.staticJwks;
 
-		const now = this.nowMs();
+		if (this.jwksCache && this.jwksCache.expiresAt > this.nowMs()) return this.jwksCache.keys;
+		if (this.jwksRequest) return this.jwksRequest;
+		this.jwksRequest = this.fetchJwks();
+		try { return await this.jwksRequest; }
+		finally { this.jwksRequest = null; }
+	}
 
-		if (this.jwksCache && this.jwksCache.expiresAt > now) {
-			return this.jwksCache.keys;
+	/** Fetches one bounded key set from the configured issuer and records its remaining freshness. */
+	private async fetchJwks(): Promise<GoogleJsonWebKey[]> {
+		const response = await this.fetcher(this.jwksUrl, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+		if (!response.ok || !response.body || Number(response.headers.get('content-length')) > GOOGLE_KEY_BYTES) {
+			await response.body?.cancel();
+			throw new Error('Google signing keys are unavailable.');
 		}
-
-		const response = await this.fetcher(this.jwksUrl);
-
-		if (!response.ok) {
-			throw new Error(`Unable to fetch Google JWKs: ${response.status} ${response.statusText}`);
-		}
-
-		const body = await response.json() as GoogleJwks;
-		const keys = Array.isArray(body.keys) ? body.keys : [];
-		const maxAgeSeconds = cacheControlMaxAge(response.headers.get('cache-control')) ?? 3600;
-
+		const reader = response.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		try {
+			for (;;) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				size += chunk.value.byteLength;
+				if (size > GOOGLE_KEY_BYTES) {
+					await reader.cancel();
+					throw new Error('Google signing keys exceed the response size limit.');
+				}
+				chunks.push(chunk.value);
+			}
+		} finally { reader.releaseLock(); }
+		const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as GoogleJwks | null;
+		if (!Array.isArray(body?.keys) || body.keys.length > 100) throw new Error('Google signing keys are unavailable.');
+		const keys = body.keys;
+		const maxAgeSeconds = cacheControlMaxAge(response.headers);
 		this.jwksCache = {
-			expiresAt: now + maxAgeSeconds * 1000,
+			expiresAt: this.nowMs() + maxAgeSeconds * 1000,
 			keys,
 		};
 
@@ -378,16 +403,18 @@ function verifyJwtSignature(
 	key: GoogleJsonWebKey,
 ): boolean {
 	try {
+		if (key.kty !== 'RSA' || key.use && key.use !== 'sig' || key.alg && key.alg !== 'RS256' ||
+			key.key_ops && (key.key_ops.length !== 1 || key.key_ops[0] !== 'verify')) return false;
+		const publicKey = createPublicKey({ key, format: 'jwk' });
+		const bits = publicKey.asymmetricKeyDetails?.modulusLength ?? 0;
+		if (bits < 2048 || bits > 8192) return false;
 		const verifier = createVerify('RSA-SHA256');
 
 		verifier.update(signingInput);
 		verifier.end();
 
 		return verifier.verify(
-			createPublicKey({
-				key,
-				format: 'jwk',
-			}),
+			publicKey,
 			Buffer.from(encodedSignature, 'base64url'),
 		);
 	} catch {
@@ -400,11 +427,11 @@ function verifyJwtSignature(
  *
  * @param audience - JWT audience claim.
  * @param clientIds - Accepted client ids.
- * @returns True when one audience is accepted.
+ * @returns True when every declared audience is trusted.
  */
 function audienceMatches(audience: unknown, clientIds: string[]): boolean {
 	if (typeof audience === 'string') return clientIds.includes(audience);
-	if (Array.isArray(audience)) return audience.some(value => {
+	if (Array.isArray(audience)) return audience.length > 0 && audience.every(value => {
 		return typeof value === 'string' && clientIds.includes(value);
 	});
 
@@ -412,17 +439,16 @@ function audienceMatches(audience: unknown, clientIds: string[]): boolean {
 }
 
 /**
- * Parses a cache-control max-age value.
- *
- * @param header - Cache-Control header value.
- * @returns Max age in seconds, or null when absent.
+ * Reads remaining cache age and honors explicit no-cache policies.
+ * @param headers - Key endpoint response headers.
+ * @returns Remaining cache life in seconds.
  */
-function cacheControlMaxAge(header: string | null): number | null {
-	if (!header) return null;
-
-	const match = header.match(/(?:^|,)\s*max-age=(\d+)\s*(?:,|$)/i);
-
-	return match ? Number(match[1]) : null;
+function cacheControlMaxAge(headers: Headers): number {
+	const control = headers.get('cache-control') ?? '';
+	if (/(?:^|,)\s*no-(?:cache|store)(?:=|\s*(?:,|$))/i.test(control)) return 0;
+	const match = control.match(/(?:^|,)\s*max-age="?(\d+)"?\s*(?:,|$)/i);
+	const age = headers.get('age') ?? '0';
+	return Math.max(0, Math.min(match ? Number(match[1]) : 3600, 86_400) - (/^\d+$/.test(age) ? Number(age) : 0));
 }
 
 /**

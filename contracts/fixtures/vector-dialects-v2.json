@@ -1,0 +1,32 @@
+{
+	"version": 2,
+	"dialects": [
+		{"name": "mariadb", "aliases": [" MARIADB "], "maximum": 16383, "indexes": true, "similarity": true, "wire": "text"},
+		{"name": "mysql", "aliases": ["MySQL", " MYSQL2 "], "maximum": 16383, "indexes": false, "similarity": false, "wire": "bytes"},
+		{"name": "postgres", "aliases": [" pg ", "pgsql", "POSTGRES"], "maximum": 16000, "indexes": false, "similarity": true, "wire": "text"}
+	],
+	"initial": [0.25, -1, 2.5],
+	"saved": [-0.5, 0.125, 7],
+	"initialHex": "0000803e000080bf00002040",
+	"savedHex": "000000bf0000003e0000e040",
+	"indexName": "notes_embedding_cosine",
+	"disabledIndexName": "notes_private_embedding_unused",
+	"clearInputs": [null, "", " \t ", "null"],
+	"rejected": [
+		{"input": [], "code": "dimensions"},
+		{"input": [1, 2], "code": "dimensions"},
+		{"input": [1e100, 0, 1], "code": "numberArray"}
+	],
+	"requests": [
+		{"input": {"embedding": [1, 2, 3]}, "valid": true},
+		{"input": {"embedding": [1, 2, 3], "backupEmbedding": null}, "valid": true},
+		{"input": {"embedding": "[1,2,3]"}, "valid": false},
+		{"input": {"embedding": [1, 2, 3], "backupEmbedding": "[1,2,3]"}, "valid": false},
+		{"input": {"embedding": null}, "valid": false}
+	],
+	"ids": {
+		"typescript": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"go": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		"rust": "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	}
+}

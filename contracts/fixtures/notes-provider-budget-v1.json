@@ -1,0 +1,20 @@
+{
+	"version": 1,
+	"allowance": 96,
+	"note": { "title": "Budget fixture note", "body": "The research belongs to the owner of this note." },
+	"question": "What does the saved note say?",
+	"summary": "This is the saved note summary.",
+	"answer": "The research is private to the note owner.",
+	"summaryTokens": 24,
+	"toolTokens": 8,
+	"answerTokens": 20,
+	"refusedTokens": 7,
+	"reconciledTokens": 11,
+	"afterReconcileTokens": 3,
+	"abandoned": { "allowance": 100000, "windowSeconds": 6, "legacyWindowSeconds": 30, "outputTokens": 17, "laterOutputTokens": 5 },
+	"caps": { "first": 96, "tool": 72, "answer": 64, "refused": 44, "unknown": 37, "afterReconcile": 26, "fresh": 96 },
+	"budgetDenial": {
+		"code": "provider_budget_denied",
+		"message": "The AI provider budget does not allow this request."
+	}
+}

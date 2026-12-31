@@ -1,9 +1,7 @@
 # ActiveRecord + FieldType
 
-This DB layer is a FieldType-centred ActiveRecord system. A model field is not
-only a database-column description; it owns the lifecycle of one logical value
-as it moves between request/input data, app memory, storage, and display/API
-data.
+Each ActiveRecord field owns one logical value from input and validation
+through storage and public output.
 
 ## Define an inferred model
 
@@ -44,28 +42,20 @@ Fields cannot replace existing non-field public instance members. Other settings
 inherit unless supplied, including table, primary key, request guards and soft
 deletes. Define a new root model if a field needs a different value type.
 
-Factories use the existing builder and accept field instances, field classes,
-and `{ type, config }` definitions. Field metadata is resolved per model; each
-record clones and binds its own live fields. Cloneable literal defaults, such
-as JSON objects and arrays, are copied for each record. Use default factories
-for custom objects that cannot be copied safely. Values explicitly assigned by
-reference retain the existing field's parsing and reference semantics.
+Factories accept field instances, classes and `{ type, config }` definitions.
+Models resolve metadata once. Each record binds separate field state and
+copies cloneable literal defaults. Use factories for other defaults.
 
-Properties describe application values. `required: true` is a runtime validation
-rule and does not remove `null` from a field's TypeScript value. Inputs use the
-field's existing `TInput`: many built-in fields intentionally accept `unknown`.
-For example, password properties read as `null`; provide plaintext through
-`create({ password })`, the constructor, or `assign({ password })`. Property
-writes use the same field setter at runtime, but TypeScript checks them against
-the application value type. `assign()` and request filling retain their existing
-dynamic input behavior. JSON generics do not validate nested input shapes.
+Properties use application value types. Inputs use the field's `TInput`.
+`required: true` validates at runtime and keeps `null` in the property type.
+Supply plaintext through the constructor, `create()` or `assign()`.
+Password properties return `null` and stay out of public output. Verify using
+the bound `PasswordField`. JSON generics describe nested types.
 
 `ActiveRecord.InferInput<typeof User>`, `InferValue`, `InferDbRow` and
-`InferDisplay` work with the complete composed field map. Constructor and
-`create()` input fields are optional because records may be filled before
-validation or saving. Unknown keys in object literals are rejected by these
-typed constructors; runtime request filling still follows the existing policy.
-The concrete field map remains available through `typeof User.fields`.
+`InferDisplay` use the composed field map, also available as `typeof User.fields`.
+Typed constructors and `create()` accept optional known fields. Request filling
+applies the model's runtime allowlist.
 
 Existing `class User extends ActiveRecord` declarations remain supported, and
 can be extended with `define()`. Their static `fields()` overrides keep their
@@ -106,11 +96,18 @@ npx tsx examples/runFieldNotes.ts
 npx tsx examples/runNoteMigrations.ts
 ```
 
-Use Node.js 24, MariaDB and credentials allowed to create/drop generated `db3_app_test_*` databases. `DATABASE_URL` takes precedence over individual `DB_*` values; unset it when targeting a different test server. Each lab owns and cleans up a new database. The migration lab also owns a temporary source directory. Neither modifies your existing app schema or key.
+Use Node.js 24 and a MariaDB account that can create and drop disposable
+`db3_app_test_*` databases. `DATABASE_URL` takes precedence over `DB_*` values.
+Both labs clean up their database. The migration lab uses a temporary directory.
 
-The [Fields walkthrough](https://db3.ai/docs/fields) demonstrates a reusable uppercase code field, normalized tags, nested JSON, ownership protection and hidden encrypted storage. Expect `BRIEF-1`, `["SEO", "Agency"]` and true protection flags. JSON generics describe types but do not validate nested shapes.
+The field lab checks uppercase codes, normalized tags, nested JSON, owner
+scoping and encrypted storage. Expect `BRIEF-1`, `["SEO", "Agency"]` and true
+protection flags. Use a runtime validator for nested JSON.
+[Fields walkthrough](https://db3.ai/docs/fields)
 
-The [Migrations walkthrough](https://db3.ai/docs/migrations) creates a note, refuses an unsafe required column without changing source, then applies a nullable replacement and checks the original data remains. This is the tested foundation for a real app's make/review/migrate/check workflow, not boot-time schema synchronization.
+The migration lab rejects an unsafe required column before source generation
+and proves a nullable replacement preserves the existing note.
+[Migrations walkthrough](https://db3.ai/docs/migrations)
 
 `databaseCommands` from `@db3.ai/app/db/commands` registers `db:migrate`,
 `db:check` and `db:make-migration` through the shared [framework CLI](../cli/README.md).
@@ -146,9 +143,13 @@ Full references: [Fields](https://db3.ai/docs/fields-api), [record/query APIs](h
 
 ## Database Connections
 
-The database environment helper reads the driver from loaded process settings; the Config service does not automatically reconfigure a connection. Use `DB_CONNECTION` with `mysql`, `mysql2`, or
-`mariadb`. Both MySQL and MariaDB currently use Knex's `mysql2` client; the
-dialect decides driver-specific schema and value conversion.
+The database environment helper reads `DB_CONNECTION` and `DATABASE_URL` at
+initialization. Use `mysql`, `mysql2` or `mariadb` with Knex's `mysql2` client.
+The selected dialect handles schema and values. Set `DB_POOL_MIN` and
+`DB_POOL_MAX` to set whole-number pool limits, which default to zero and ten.
+The maximum must be at least one and the minimum must lie between zero and the maximum.
+Use individual variables when you supply credentials as separate values.
+Generated migrations and live model-schema inspection require MariaDB.
 
 ```env
 DB_CONNECTION=mariadb
@@ -165,13 +166,11 @@ used in production.
 
 ## Generated Database Migrations
 
-`DatabaseMigrationManager` turns an application's complete ActiveRecord model
-registry into permanent Knex migrations. The application supplies absolute
-paths for its migration directory and committed schema snapshot, plus its own
-migration-ledger table name. CLI commands, development HTTP actions, and deploy
-automation should be thin adapters around that one configured manager.
+`DatabaseMigrationManager` turns the app's ActiveRecord models into Knex
+migrations. Configure absolute migration and snapshot paths and the app's
+ledger table. The CLI, development HTTP actions and releases share this manager.
 
-The intended command contract is:
+### Plan and apply migrations
 
 - `db:make-migration` compares current models with the committed snapshot,
 	writes one reviewable Knex migration for supported changes, and advances the
@@ -179,80 +178,50 @@ The intended command contract is:
 	non-unique indexes, and static default changes are generated automatically.
 	Required columns without defaults and constraints that depend on existing
 	data remain blocked for an explicit data-aware migration.
-- `db:migrate` applies pending committed migration files through Knex's ledger
-	and migration lock. It does not generate source files. Afterwards it saves the
-	models' field settings (labels, a type per column, choices, link targets and
-	`labelFields` as row label columns) as `code` rows in a `db3_tables` table, which
-	db3 Cloud's Database view reads to show forms and linked rows for the app's
-	tables. Password, encrypted and vector fields are left out. Rows that people
-	saved in Cloud for tables the models don't own are kept.
-- `db:check` requires models to match the committed snapshot, no migration
-	files to be pending or missing, and the live model-owned database subset to
-	satisfy current models. Extra tables and columns and database comments are
-	ignored so additive blue/green deployments and comment-only legacy differences
-	remain compatible. Physical index names and definitions must still match the
-	canonical snapshot so future migrations can address them safely.
-- `db:sync` is a development convenience that runs make, migrate, and check
-	through the same service.
+- `db:migrate` applies committed files under Knex's ledger lock. It publishes
+	labels, types, choices, link targets and `labelFields` as `code` rows in
+	`db3_tables` for Cloud's Database view. It preserves unrelated Cloud rows
+	and omits password, encrypted and vector fields.
+- `db:check` compares models, the committed snapshot, migration history,
+	and live model-owned columns and keys. Extra tables, extra columns and
+	comments are tolerated. Index names and definitions must match.
+- `db:sync` runs make, migrate and check in development.
+
+### Generate migrations from models
+
+Run `db:make-migration` to review the diff. Commit the migration and snapshot together.
 
 ### Expand and contract
 
-Each release's migrations should leave the database usable by the previous
-release's code, so a failed deploy can switch back without a restore. Generated
-migrations declare `export const phase = "expand"` (adds tables, columns,
-indexes, foreign keys or comments, or makes a column optional) or `"contract"`
-(anything else, including files without a declaration).
+Keep migrations compatible with the previous release so code can roll back
+without restoring data. Generated migrations declare `phase = "expand"` for
+additions or newly optional columns. Other changes and undeclared files are
+`"contract"`. `db:migrate` records phases in `<ledger>_phases`. Installation
+requires an exact `check().matches` result. App boot uses `check().compatible`,
+which permits recorded expansions from a newer release.
 
-`db:migrate` records each applied file's phase in `<ledger>_phases`. `check()`
-then answers `matches` (exact, required to install) and `compatible` (this code
-can run here, even if newer releases applied expand migrations it has no files
-for). App boot uses `compatible`.
+Use two releases to remove columns, tables or indexes.
 
-Removing a field takes two releases:
+1. Run `db:make-migration --retire` or `apps:make-migration <id> --retire`.
+	Retired columns become optional so new writes can omit them.
+2. Generate a later `db:make-migration --drop-retired` release. On existing
+	databases, the runner requires the retirement to have been applied earlier.
 
-1. `db:make-migration --retire` (or `apps:make-migration <id> --retire`) records
-	removed columns, tables and indexes as retired instead of dropping them. A
-	required retired column becomes optional so the new code's inserts work.
-2. In a later release, `db:make-migration --drop-retired` drops them. `migrate`
-	refuses to run that drop in the same run as its retire migration on a
-	database already in use, so the release that retired it deploys first.
+`allowDestructive` drops immediately as a contract migration.
+`db:make-migration --unique-indexes` adds the expand index in one ALTER.
+Duplicates stop the migration. Resolve them before retrying.
 
-`allowDestructive` still drops at once and is marked contract.
+Generate and review migrations in development under the cross-process lock.
+Commit the migration and its snapshot together. The Knex ledger tracks
+filenames. Restore any edited, already applied file and add a forward migration.
 
-A unique index on columns that already hold rows is refused by default, because
-existing duplicates would stop the deploy. After checking the data, run
-`db:make-migration --unique-indexes`. The migration is expand: the index is added
-in one ALTER that either succeeds or changes nothing, so duplicates stop the
-deploy at its migrate step and the running release stays up. Remove them, then
-deploy again.
+`db:migrate --baseline-if-matching` adopts an untracked schema that matches
+model-owned tables, columns, indexes and foreign keys. It tolerates comment
+drift and records a rollback fence. Fresh databases apply the files.
+Development sync follows the same policy.
 
-Generation is protected by a cross-process source lock and is refused in
-production. A blocked or unsupported model difference is reported for explicit
-review rather than being silently emitted. Generated migrations and the schema
-snapshot are source-controlled deployment inputs; production applies them but
-never creates or rewrites them.
-
-Never edit a migration after it may have been applied. The Knex ledger records
-filenames, so changing an applied file cannot run the new DDL; restore the frozen
-file and add a new forward migration instead.
-
-When a baseline-enabled migrate or development sync adopts the sole initial
-migration, it may baseline an existing untracked database only when its
-model-owned schema is runtime-compatible with the initial snapshot. Comments do
-not block adoption, but missing, renamed, or incompatible tables, columns,
-indexes, and foreign keys do. A partial or incompatible database fails instead
-of recording a migration that did not actually run.
-
-Committed snapshots and generated migrations still retain canonical comments.
-The comment tolerance applies only when projecting a live database for
-compatibility checks and initial baselining; it does not remove metadata from
-migration generation or source-controlled schema history.
-
-Normal API, worker, and scheduler startup must not perform schema work. This
-keeps startup deterministic and prevents application replicas from racing to
-modify the database. `Database.install(...)` remains a low-level, non-versioned
-bootstrap utility for framework tests and disposable databases; it is not an
-application deployment strategy or a substitute for committed migrations.
+Apply committed migrations before API, worker and scheduler startup.
+`Database.install(...)` bootstraps framework tests and disposable databases.
 
 ## Tables as files
 
@@ -295,9 +264,7 @@ JSON with a stable key order, so diffs stay small.
 
 ## Application Backups
 
-Applications can attach their own dump and storage policy to the database
-service, then invoke it through the same active app shape used by other database
-work:
+Register and invoke the app's dump policy on the active database.
 
 ```ts
 app().db.setBackupHandler(request => databaseBackup.create(request));
@@ -309,10 +276,9 @@ const manifest = await app().db.backup<DatabaseBackupManifest>({
 });
 ```
 
-The framework deliberately owns only the `backup()` invocation seam. The
-application remains responsible for selecting a logical or physical dump,
-storage destinations, retention, locking, and restore verification. Calling
-`backup()` without an application-provided handler fails explicitly.
+The database forwards the request and returns the handler's result or error.
+Calling before registration reports a configuration error. The application
+owns dump selection, storage, retention, locking and restore verification.
 
 ## Field Lifecycle Types
 
@@ -374,42 +340,23 @@ such as ownership links should stay guarded and be set from trusted app code.
 
 ## Validation
 
-Validation is available outside models through `@db3.ai/app/validation`.
-The full guide lives in
-[`packages/app/src/validation/README.md`](../validation/README.md).
+Use the [request validator](../validation/README.md) before assigning an
+untrusted payload.
 
 ```ts
 import { validate } from '@db3.ai/app/validation';
 
-const result = validate(request.body, {
-	email: ['required', 'email'],
-	age: ['nullable', 'integer', 'min:18'],
-});
-
-if (!result.valid) {
-	return reply.status(422).send({ errors: result.errors.map(({ field, rule, message }) => ({ field, rule, message })) });
-}
+const result = validate(request.body, Website.validationRules());
 ```
 
-Supported first-party rules include `required`, `nullable`, `string`, `number`,
-`integer`, `boolean`, `email`, `url`, `array`, `object`, `min`, `max`,
-`minLength`, `maxLength`, `in`, `regex`, `ulid`, and `uuid`.
-
-Models can generate request-level validation rules from their fields:
-
-```ts
-const rules = Website.validationRules();
-const result = validate(request.body, rules);
-```
-
-Field validation still exists for record persistence (`record.validate()` and
-`record.save()`), but request-level validation can now happen before a live
-model is populated.
+`validate()` on a record checks assigned and loaded fields. `getErrors()`
+reflects the latest validation scope. Select the primary key when you plan
+to save a projected record. A selected SQL NULL still participates in
+validation. `patch()` checks only the supplied fields before writing.
 
 ## Projections
 
-Use `ActiveProjection` for joined or read-model shapes that are not one
-persisted model row.
+Use `ActiveProjection` for joined or computed SQL rows.
 
 ```ts
 class ContentPlanItemProjection extends ActiveProjection {
@@ -426,18 +373,9 @@ class ContentPlanItemProjection extends ActiveProjection {
 }
 ```
 
-`field.from(Model, key)` reuses the source model field conversion. `alias` is
-only needed when the query renames the source column; otherwise the source field
-already knows its storage column.
-
-Projection rows hydrate through fields and expose:
-
-- `toAppData()` for hydrated backend values.
-- `toDisplayData()` for frontend/API-safe values.
-- `toJSON()` as a transport alias for `toDisplayData()`.
-
-Keep the join query on the projection class when the projection represents a
-specific app read shape.
+`field.from(Model, key)` reuses a field's codec. Set `alias` for a renamed
+SQL column. `toAppData()` returns hydrated values. `toDisplayData()` and
+`toJSON()` apply display formatting. Keep the join query with its projection.
 
 ## App Data
 
@@ -452,17 +390,10 @@ const keywords = await Keywords
 return keywords.map(keyword => keyword.toDisplayData());
 ```
 
-Use logical field names in these queries. The model field owns the mapping from
-`website` to `website_id`, `searchVolume` to `search_volume`, and so on.
-
-Avoid repeated route/model cleanup such as `stringValue()`, date conversion,
-JSON parsing, array filtering, lowercasing, and URL normalisation when a field
-already represents that lifecycle.
-
-For bounded read models and frequently refreshed endpoints, use `select()` with
-logical field names so the database returns only the columns the caller needs.
-Use `count()` when only the number of matching records is required; it executes
-the aggregate in the database without hydrating model rows.
+Fields map logical names to storage and validate `patch()` assignments.
+`select()` bounds each row. Use a stable order for paging. `count()`
+aggregates the filtered rows before paging. `count(field)` counts
+non-null values.
 
 ```ts
 const progress = await WebsitePage
@@ -504,17 +435,12 @@ blogIntegration: field.encryptedJson<BlogIntegration>({
 See [../security/README.md](../security/README.md) for key configuration,
 payload behavior, and operational requirements.
 
-Specialised JSON fields should build on that lifecycle instead of reimplementing
-schema and JSON conversion. `field.stringList()` stores a normalised string
-array. `field.vector({ dimensions })` stores an embedding/vector as native
-database vector storage while keeping a finite `number[]` in app memory. MySQL
-writes native vector bytes, while MariaDB writes through `VEC_FromText(...)`.
-On dialects with native vector-index support, required vector fields create a
-vector index by default. Nullable vector fields are storage-only by default
-because MariaDB vector indexes cannot include nullable columns. Vector fields
-are omitted from normal ActiveRecord fetches; use
-`Model.query().withField('embedding')` for specialist queries that need the raw
-embedding value.
+`field.stringList()` stores a normalized string array. `field.vector({ dimensions })`
+stores a finite numeric array as a native vector. MySQL binds float32 bytes.
+MariaDB uses `VEC_FromText(...)` and indexes required vectors by default. Use
+`indexName` to name an index and `index: false` to skip it. Select vectors with
+`Model.query().withField('embedding')` or configure `selectedByDefault: true`.
+Assign `null` to clear an optional vector.
 
 Use `whereVectorSimilarTo()` for dialect-aware nearest-neighbour style queries.
 The query builder owns the SQL differences between MariaDB and PostgreSQL, while
@@ -535,32 +461,54 @@ const rows = await WebsiteEmbedding
 JSON columns. Prefer `field.json<T>()` for new arbitrary JSON fields when no
 more specific field exists.
 
-## Soft Deletes
+## Link related records
 
-Models can opt into Laravel-style soft deletes with `static softDeletes = true`.
-The conventional logical field is `deletedAt`; declare it as a timestamp field
-so schema sync and model hydration stay field-aware.
+Use `field.link(() => Author)` with an ID, `EntityRef`, target record or object
+with the target's logical key. Display returns the ID. Use `post.author?.load()`
+to fetch the target or `with('author')` to batch loads and expand output.
 
 ```ts
-class Post extends ActiveRecord {
-	static override softDeletes = true;
+const posts = await Post.query()
+	.where('author', authorizedAuthorId)
+	.select('title')
+	.with('author')
+	.all();
+```
 
-	static override fields(field: FieldBuilder) {
+An expanded link to a missing or trashed record produces null. Authorize
+access to the relation before including its fields in a response.
+
+## Trash and restore records
+
+Set `softDeletes` to the logical marker field, or use `true` for the
+conventional `deletedAt` field. Add the nullable timestamp through a
+migration and allowlist the request-writable fields.
+
+```ts
+class Post extends ActiveRecord.define({
+	table: 'posts',
+	softDeletes: 'deletedAt',
+	requestFillable: ['title'],
+	/** Defines the archive marker and the authorized link to an author. */
+	fields(field) {
 		return {
 			id: field.ulid(),
 			title: field.string({ required: true }),
+			author: field.link(() => Author),
 			deletedAt: field.timestamp({
 				column: 'deleted_at',
 				index: true,
 			}),
 		};
-	}
-}
+	},
+}) {}
 ```
 
 Default model queries exclude trashed rows. Use `withTrashed()` to include them,
 `onlyTrashed()` to inspect deleted rows, `restore()` to clear `deletedAt`, and
-`forceDelete()` when the row should be physically removed.
+`forceDelete()` for authorized permanent removal. Apply the same application
+predicate to reads and bulk writes. Trashing or restoring a record saves its
+lifecycle timestamps and leaves the other edits pending.
 
 ## Custom Fields
 
@@ -578,14 +526,12 @@ class:
 - `getQueryValue()` when query values need conversion.
 - UI helpers such as `defaultFormComponent()`.
 
-Prefer normalising invalid input into a stable internal value and reporting
-problems through validation errors. Throw from parsing only for programmer
-errors or truly unrecoverable input.
+Normalize invalid input for field validation. Throw for programming errors or
+unrecoverable input.
 
 ## Lock a row during a transaction
 
-Use `forUpdate()` when a read and subsequent update must exclude competing
-writers. It delegates to Knex's `forUpdate()` while keeping typed model results:
+Use `forUpdate()` inside a transaction to exclude competing writers.
 
 ```ts
 await app().db.transaction(async () => {
@@ -595,33 +541,22 @@ await app().db.transaction(async () => {
 });
 ```
 
-Create the query inside the transaction. `forUpdate()` adds the SQL lock clause;
-it does not open a transaction itself. The database releases locks on commit or
-rollback, including rollback when the callback throws. A terminated database
-connection also rolls back its transaction. Without an explicit transaction,
-autocommitted queries do not keep a useful lock across separate operations.
-Keep transactions short and avoid email, network requests or user input while
-holding locks. Ordinary consistent reads can still read committed state; locks
-coordinate competing writes and locking reads, not every reader. Actual lock
-scope and supported options depend on the database engine and indexes.
+Build the query inside the transaction. Locks release on commit or rollback,
+including rollback after an exception or lost connection. Auto-commit locks
+last one statement. Keep email, network requests and user input outside the
+transaction. Ordinary reads can still see committed state. Lock scope and
+options depend on the database engine and indexes.
 
-`ActiveRecord.getScopedDb()` exposes only the explicit `withDb` connection, or
-`undefined`. It is an infrastructure-adapter seam for transaction participation;
-normal model/application code should continue using model APIs and `getDb()`.
+Infrastructure adapters use `ActiveRecord.getScopedDb()` for the explicit
+`withDb` connection or `undefined`. Model code uses `getDb()`.
 
 ## UTC timestamp contract
 
-`TimestampField` uses Date values in memory and ISO UTC strings in JSON. ISO/SQL
-datetimes without an offset are interpreted as UTC, independent of the Node
-process timezone. Invalid/locale date strings normalize to null and required
-field validation still applies. Explicit offsets are honored. This does not
-interpret a user's local scheduling form; resolve its timezone before assigning.
+`TimestampField` stores Date values in memory and projects ISO UTC strings.
+Offset-free ISO and SQL inputs mean UTC. Explicit offsets resolve to UTC
+and invalid inputs become null. Resolve named time zones before assignment.
 
-The default `db()` connection forces MySQL/MariaDB driver conversion to UTC and
-initializes every SQL session to UTC, including DATABASE_URL connections.
-PostgreSQL sessions use UTC and their per-client timestamp-without-timezone
-parser follows the same UTC convention. Timestamp fields write UTC calendar
-components to PostgreSQL timestamp columns, avoiding local Date serialization. Custom/injected Knex connections remain
-caller-owned: configure both driver conversion and the SQL session for UTC.
-Changing that contract does not repair historical incorrectly encoded values;
-inspect and migrate those separately before adopting it in an existing app.
+`db()` configures driver conversion and SQL sessions for UTC on all supported
+engines. PostgreSQL receives UTC calendar components for timestamp columns.
+Configure both conversion and session time zone for custom Knex connections.
+Inspect and migrate previously misencoded values during adoption.

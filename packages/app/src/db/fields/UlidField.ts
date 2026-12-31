@@ -45,6 +45,7 @@ export interface UlidFieldConfig extends StringFieldConfig {
 export class UlidField extends StringField {
 	declare public readonly config: UlidFieldConfig;
 
+	/** Configures storage and generation, defaulting to a required application-generated key. */
 	constructor(config: UlidFieldConfig = {}) {
 		super({
 			primary: true,
@@ -104,8 +105,8 @@ export class UlidField extends StringField {
 	/**
 	 * Converts this field to database write data.
 	 *
-	 * If `generated: 'db'` and the value is empty, the column is omitted so the
-	 * database can provide the value.
+	 * An empty database-generated value is omitted on insert so the database
+	 * can provide it.
 	 */
 	override getDataForDb(
 		state: BasicFieldState<string | null>,
@@ -124,8 +125,11 @@ export class UlidField extends StringField {
 		const args = this.resolveDbWriteArgs(ctxOrOptions, options);
 
 		return this.withContext(args.ctx, async () => {
-			if (this.config.generated === 'db' && !state.value) {
-				return {};
+			if (this.config.generated === 'db' && this.isEmpty(state.value)) {
+				if (args.options.isInsert || (args.options.onlyDirty && !this.isDirty(state))) {
+					return {};
+				}
+				return { [this.column]: null };
 			}
 
 			if (this.shouldGenerateInApp() && !state.value) {
@@ -142,8 +146,12 @@ export class UlidField extends StringField {
 	protected override async collectErrors(
 		state: BasicFieldState<string | null>,
 	): Promise<FieldError[]> {
-		const errors = await super.collectErrors(state);
 		const value = state.value;
+		if (this.config.generated === 'db' && this.isEmpty(value)) {
+			const record = this.context.record as { isPersisted?(): boolean } | undefined;
+			if (!record?.isPersisted?.()) return [];
+		}
+		const errors = await super.collectErrors(state);
 
 		if (value && !isUlid(value)) {
 			errors.push({

@@ -1,0 +1,20 @@
+{
+	"version": 1,
+	"table": "notes_auth_model_sessions",
+	"identity": {
+		"name": "Notes model fixture",
+		"email": "session-model@notes.example.test",
+		"password": "Notes session model fixture password"
+	},
+	"label": {
+		"onIssue": "  notes sign-in  ",
+		"onUsage": "  notes activity  "
+	},
+	"device": {
+		"name": "Notes session model",
+		"rejectedName": "Notes rejected session",
+		"acceptedIp": "192.0.2.20",
+		"rejectedIp": "192.0.2.21"
+	},
+	"otherIdentity": "00000000000000000000000001"
+}

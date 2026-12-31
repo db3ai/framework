@@ -1,20 +1,12 @@
 import { applyDiff, applyPatchTool, shellTool, tool, type ApplyPatchOperation, type Editor, type Shell, type ShellAction, type ShellResult } from '@openai/agents';
 import sharp, { type OutputInfo } from 'sharp';
 import { z } from 'zod';
-import type { AgentTool } from '../contracts/Agent';
+import type { AgentRunContext, AgentTool } from '../contracts/Agent';
+import { boundOutput, CodingCommands, type CodingCommandOptions } from './codingCommands';
 import type { CodingWorkspace } from './CodingWorkspace';
 
-/** Options shared by the coding tools of one agent. */
-export interface CodingToolOptions {
-	/** Time limit for a command when the model does not ask for one. Defaults to two minutes. */
-	defaultTimeoutMs?: number;
-	/** Upper bound for any command's time limit. Defaults to ten minutes. */
-	maxTimeoutMs?: number;
-	/** Characters kept from each command's stdout and stderr. Defaults to 20,000. */
-	maxOutputLength?: number;
-	/** Returns the active run's signal so Stop also ends a running command. */
-	signal?: () => AbortSignal | undefined;
-}
+/** Options shared by the coding tools of one agent: the limits of its commands. */
+export type CodingToolOptions = CodingCommandOptions;
 
 /** One step of the agent's visible plan. */
 const planStep = z.object({
@@ -30,29 +22,76 @@ const VIEW_IMAGE_SIDE = 2048;
 
 /**
  * The tools coding models are trained on: the Responses API's native `shell` and
- * `apply_patch`, Codex's `update_plan` and `view_image`, all working through `workspace`.
+ * `apply_patch`, Codex's `update_plan` and `view_image`, all working through `workspace`,
+ * plus `running_command` to wait for or stop a long command `shell` handed back
+ * (see {@link CodingCommands}). Make a new set for each run: commands still running
+ * when the run ends are stopped.
  */
 export function codingTools(workspace: CodingWorkspace, options: CodingToolOptions = {}): AgentTool[] {
 	return [
-		Object.assign(shellTool({ shell: codingShell(workspace, options) }), { title: 'Run command', description: 'Run shell commands in the workspace.' }),
-		Object.assign(applyPatchTool({ editor: codingEditor(workspace) }), { title: 'Edit files', description: 'Create, change, move or delete files in the workspace.' }),
-		Object.assign(tool({
-			name: 'update_plan',
-			description: 'Updates the task plan.\nProvide an optional explanation and a list of plan items, each with a step and status.\nAt most one step can be in_progress at a time.',
-			parameters: z.object({
-				explanation: z.string().max(2_000).nullable().describe('Optional explanation for this plan update.'),
-				plan: z.array(planStep).max(50).describe('The list of steps.'),
-			}),
-			/** The plan is shown from the call itself; the model only needs an acknowledgement. */
-			execute: async () => 'Plan updated',
-		}), { title: 'Update plan', description: 'Show the steps of the current task.' }),
-		Object.assign(tool({
-			name: 'view_image',
-			description: 'Shows you an image file from the workspace, such as a screenshot of the app you are building, so you can check how it looks. Give a path relative to the workspace root or an absolute path. PNG, JPEG, WebP and GIF work. Images larger than 2048 pixels on a side are scaled down, so take viewport-sized screenshots rather than very tall full-page ones.',
-			parameters: z.object({ path: z.string().min(1).max(1_000).describe('Image file path.') }),
-			execute: async ({ path }) => viewImage(workspace, path),
-		}), { title: 'View image', description: 'Look at an image, such as a screenshot.' }),
+		...codingCommandTools(workspace, options),
+		codingFileEditor(workspace),
+		codingPlanTool(),
+		codingImageViewer(workspace),
 	];
+}
+
+/**
+ * Creates the paired shell and command controls for a single agent turn.
+ * Supply only the authorized command runner when the editor and viewer use
+ * independent permissions. Closing the shell stops any unfinished command.
+ */
+export function codingCommandTools(workspace: Pick<CodingWorkspace, 'run'>, options: CodingToolOptions = {}): AgentTool[] {
+	const commands = new CodingCommands(workspace, options);
+	return [
+		Object.assign(shellTool({
+			shell: commands.shell(),
+			// Never asks for approval; it only learns which call runs next, so its live output reaches that call in the chat.
+			needsApproval: async (context, _action, callId) => { if (callId) commands.watch(context.context as AgentRunContext | undefined, callId); return false; },
+		}), { title: 'Run command', description: 'Run shell commands in the workspace.', close: () => commands.close() }),
+		commands.tool(),
+	];
+}
+
+/** Exposes the current task plan as a regular, replayable tool call. */
+export function codingPlanTool(): AgentTool {
+	return Object.assign(tool({
+		name: 'update_plan',
+		description: 'Updates the task plan.\nProvide an optional explanation and a list of plan items, each with a step and status.\nAt most one step can be in_progress at a time.',
+		parameters: z.object({
+			explanation: z.string().max(2_000).nullable().describe('Optional explanation for this plan update.'),
+			plan: z.array(planStep).max(50).describe('The list of steps.'),
+		}),
+		/** The call carries the displayed plan and the result acknowledges it. */
+		execute: async () => 'Plan updated',
+	}), { title: 'Update plan', description: 'Show the steps of the current task.' });
+}
+
+/** Registers native Responses commands through an application-owned workspace runner. */
+export function codingShellTool(workspace: Pick<CodingWorkspace, 'run'>, options: CodingToolOptions = {}): AgentTool {
+	return Object.assign(shellTool({ shell: codingShell(workspace, options) }), {
+		title: 'Run command',
+		description: 'Run shell commands in the workspace.',
+	});
+}
+
+/** Registers native Responses file edits with an application-owned workspace. */
+export function codingFileEditor(workspace: Pick<CodingWorkspace, 'readFile' | 'writeFile' | 'deleteFile'>): AgentTool {
+	return Object.assign(applyPatchTool({ editor: codingEditor(workspace) }), {
+		title: 'Edit files',
+		description: 'Create, change, move or delete files in the workspace.',
+	});
+}
+
+/** Exposes authorized workspace pictures to the current agent turn. */
+export function codingImageViewer(workspace: Pick<CodingWorkspace, 'readImage'>): AgentTool {
+	return Object.assign(tool({
+		name: 'view_image',
+		description: 'Shows you an image file from the workspace, such as a screenshot of the app you are building, so you can check how it looks. Give a path relative to the workspace root or an absolute path. PNG, JPEG, WebP and GIF work. Images larger than 2048 pixels on a side are scaled down, so take viewport-sized screenshots rather than very tall full-page ones.',
+		parameters: z.object({ path: z.string().min(1).max(1_000).describe('Image file path.') }),
+		/** Reads an image through the adapter and makes it available to the model. */
+		execute: async ({ path }) => viewImage(workspace, path),
+	}), { title: 'View image', description: 'Look at an image, such as a screenshot.' });
 }
 
 /**
@@ -64,9 +103,15 @@ export function codingTools(workspace: CodingWorkspace, options: CodingToolOptio
  * @param path - Image path from the model.
  * @returns The image's description and picture, or an error the model can act on.
  */
-async function viewImage(workspace: CodingWorkspace, path: string) {
-	const bytes = await workspace.readImage(path.trim(), MAX_IMAGE_BYTES);
+async function viewImage(workspace: Pick<CodingWorkspace, 'readImage'>, path: string) {
+	let bytes: Uint8Array | null;
+	try {
+		bytes = await workspace.readImage(path.trim(), MAX_IMAGE_BYTES);
+	} catch (error) {
+		return { status: 'error', message: error instanceof Error ? error.message : `${path} could not be read.` };
+	}
 	if (!bytes) return { status: 'error', message: `${path} does not exist.` };
+	if (bytes.byteLength > MAX_IMAGE_BYTES) return { status: 'error', message: `${path} is larger than ${MAX_IMAGE_BYTES} bytes.` };
 	let picture: { data: Buffer; info: OutputInfo };
 	try {
 		picture = await sharp(bytes, { limitInputPixels: 40_000_000, animated: false })
@@ -90,12 +135,12 @@ async function viewImage(workspace: CodingWorkspace, path: string) {
  * @param options - Time and output limits.
  * @returns SDK shell implementation.
  */
-function codingShell(workspace: CodingWorkspace, options: CodingToolOptions): Shell {
+function codingShell(workspace: Pick<CodingWorkspace, 'run'>, options: CodingToolOptions): Shell {
 	const defaultTimeoutMs = options.defaultTimeoutMs ?? 120_000;
 	const maxTimeoutMs = options.maxTimeoutMs ?? 600_000;
 	const maxOutputLength = options.maxOutputLength ?? 20_000;
 	return {
-		/** Stops at the first command that cannot finish, as a terminal would for `&&`. */
+		/** Runs commands in order and stops after a timeout. */
 		async run(action: ShellAction): Promise<ShellResult> {
 			const timeoutMs = Math.min(Math.max(action.timeoutMs ?? defaultTimeoutMs, 1_000), maxTimeoutMs);
 			const limit = Math.min(action.maxOutputLength ?? maxOutputLength, maxOutputLength);
@@ -111,7 +156,7 @@ function codingShell(workspace: CodingWorkspace, options: CodingToolOptions): Sh
 				});
 				if (result.timedOut) break;
 			}
-			return { output, maxOutputLength: limit };
+			return { output, maxOutputLength: action.maxOutputLength };
 		},
 	};
 }
@@ -122,7 +167,7 @@ function codingShell(workspace: CodingWorkspace, options: CodingToolOptions): Sh
  * @param workspace - Where files change.
  * @returns SDK editor implementation.
  */
-function codingEditor(workspace: CodingWorkspace): Editor {
+function codingEditor(workspace: Pick<CodingWorkspace, 'readFile' | 'writeFile' | 'deleteFile'>): Editor {
 	return {
 		/** Creates a file whose diff contains only added lines. */
 		async createFile(operation) {
@@ -165,17 +210,4 @@ export function workspacePath(value: string): string {
 		throw new Error(`Use a relative path inside the workspace: ${value}`);
 	}
 	return path;
-}
-
-/**
- * Keeps the start and end of long output, which is where errors usually are.
- *
- * @param text - Command output.
- * @param limit - Characters to keep.
- * @returns Bounded output.
- */
-function boundOutput(text: string, limit: number): string {
-	if (text.length <= limit) return text;
-	const half = Math.floor(limit / 2);
-	return `${text.slice(0, half)}\n… ${text.length - limit} characters omitted …\n${text.slice(-half)}`;
 }

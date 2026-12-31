@@ -1,0 +1,9 @@
+{
+	"maxAttempts": 1,
+	"attemptsBeforeExpiry": 1,
+	"cases": [
+		{ "handler": "success", "replacementAttempts": [2], "finalStatus": "succeeded" },
+		{ "handler": "failure", "replacementAttempts": [2], "finalStatus": "failed" },
+		{ "handler": "defer", "replacementAttempts": [2, 2], "finalStatus": "succeeded" }
+	]
+}

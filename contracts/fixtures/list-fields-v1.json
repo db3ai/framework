@@ -1,0 +1,80 @@
+{
+	"version": 1,
+	"limit": 2,
+	"defaults": {
+		"seeded": [" Draft\t labels ", "draft labels"],
+		"suggested": [" Follow\u00a0Up ", "follow up"]
+	},
+	"savedDefaults": {
+		"tags": [], "shortlist": [], "requiredTags": [], "disabled": [],
+		"seeded": ["Draft labels"], "suggested": ["Follow Up"]
+	},
+	"cases": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA0",
+			"input": {
+				"tags": [" SEO ", 3, true, null, ["nested"], {}, "seo", " Editorial\ufeffReview "],
+				"shortlist": [" First ", "first", "Next", "Omitted"],
+				"requiredTags": " High,\n Expected ",
+				"disabled": "[{\"toString\":0}]"
+			},
+			"output": { "tags": ["SEO", "Editorial Review"], "shortlist": ["First", "Next"], "requiredTags": ["High", "Expected"] }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA1",
+			"input": {
+				"tags": "\ufeff Marketing \t Team , Team\n marketing team,ΟΣ,ος,Οσ,\u0085,<tag>",
+				"shortlist": "\n Agency, agency, Internal, Omitted"
+			},
+			"output": { "tags": ["Marketing Team", "Team", "ΟΣ", "Οσ", "\u0085", "<tag>"], "shortlist": ["Agency", "Internal"] }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA2",
+			"input": {
+				"tags": "[\" SEO \",3,true,null,[\"a\",null,\"b\"],{},\"seo\",1e-7,1e400,1281249456116698.25, -0]",
+				"shortlist": "[\" One \", \"Two\", {\"toString\":0}]"
+			},
+			"output": {
+				"tags": ["SEO", "3", "true", "null", "a,,b", "[object Object]", "1e-7", "Infinity", "1281249456116698.2", "0"],
+				"shortlist": ["One", "Two"]
+			}
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA3",
+			"input": { "tags": null, "shortlist": {}, "requiredTags": null, "seeded": [" Applied   tag "] },
+			"output": { "seeded": ["Applied tag"] }
+		}
+	],
+	"legacy": [
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA4",
+			"raw": { "tags": "[\" Old  Tag \",3,null,\"old tag\",\"Raw\"]", "requiredTags": "[\"one\",\"two\",\"three\"]" },
+			"output": { "tags": ["Old Tag", "Raw"], "requiredTags": ["one", "two", "three"] }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA5",
+			"raw": { "tags": "\" Old Text, Team\\nteam \"" },
+			"output": { "tags": ["Old Text", "Team"] }
+		},
+		{
+			"id": "01ARZ3NDEKTSV4RRFFQ69G5FA6",
+			"raw": { "tags": null, "seeded": null, "suggested": null },
+			"output": { "seeded": [" Draft\t labels ", "draft labels"], "suggested": [" Follow\u00a0Up ", "follow up"] }
+		}
+	],
+	"rejected": [
+		{ "field": "tags", "input": "[broken", "code": "json" },
+		{ "field": "disabled", "input": "[broken", "code": "json" },
+		{ "field": "tags", "input": "[{\"toString\":0}]", "code": "coercion" },
+		{ "field": "requiredTags", "input": "one,two,three", "code": "maxItems" }
+	],
+	"requests": [
+		{ "field": "tags", "input": "one,two", "rules": ["array"] },
+		{ "field": "tags", "input": ["one", 3], "rules": [] },
+		{ "field": "tags", "input": null, "rules": [] },
+		{ "field": "requiredTags", "input": [], "rules": ["required"] },
+		{ "field": "requiredTags", "input": null, "rules": ["required"] },
+		{ "field": "requiredTags", "input": "one,two", "rules": ["array", "max"] },
+		{ "field": "shortlist", "input": ["one", "ONE", "two"], "rules": ["max"] }
+	]
+}

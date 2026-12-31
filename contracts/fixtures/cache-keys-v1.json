@@ -1,0 +1,16 @@
+{
+	"version": 1,
+	"space": "\t\n\u000b\u000c\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
+	"preserved": ["\u0085", "\u180e", "\u200b", "\u200e", "\u2060"],
+	"key": "notes:v1:sample-owner:count",
+	"longKeys": [{"unit":"x","count":5000},{"unit":"🧪","count":1300}],
+	"legacy": {
+		"key": "notes:v1:archive-owner:count",
+		"alias": "\ufeffnotes:v1:archive-owner:count\ufeff",
+		"separate": "\u0085notes:v1:archive-owner:count\u0085",
+		"blank": "\ufeff",
+		"value": {"count":7},
+		"aliasValue": {"count":23},
+		"blankValue": null
+	}
+}

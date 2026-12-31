@@ -1,0 +1,17 @@
+{
+	"maxEntries": 2,
+	"key": "notes:owner:count",
+	"factoryKey": "notes:other:count",
+	"thirdKey": "notes:third:count",
+	"initial": { "statistics": { "count": 1 } },
+	"writerEdit": 2,
+	"readerEdit": 3,
+	"loaded": { "statistics": { "count": 4 } },
+	"loaderEdit": 5,
+	"replacement": { "statistics": { "count": 6 } },
+	"third": { "statistics": { "count": 7 } },
+	"modes": [
+		{ "shared": false, "afterWrite": 1, "afterRead": 1, "afterLoad": 4 },
+		{ "shared": true, "afterWrite": 2, "afterRead": 3, "afterLoad": 5 }
+	]
+}

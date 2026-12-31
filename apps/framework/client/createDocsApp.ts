@@ -1,5 +1,7 @@
 import { createSSRApp, type App as VueApplication } from 'vue';
+import { versions } from './generated/guide-index';
 import App from './App.vue';
+import { parseDocumentationRoute, parseEditionPath } from './siteRoutes';
 
 /**
  * Creates an isolated hydratable documentation application for one URL.
@@ -10,6 +12,27 @@ import App from './App.vue';
  * @param initialLocation - Root-relative request URL rendered by this app.
  * @returns Vue SSR application ready for rendering or hydration.
  */
-export function createDocsApp(initialLocation: string): VueApplication {
-	return createSSRApp(App, { initialLocation });
+export async function createDocsApp(initialLocation: string): Promise<VueApplication> {
+	const edition = parseEditionPath(initialLocation);
+	if (edition?.language === 'typescript' && versions.some(tag => tag.version === edition.version && tag.ids.includes(edition.section))) {
+		const [{ default: TaggedApp }, { default: archive }] = await Promise.all([
+			import('./components/TaggedApp.vue'),
+			import(`../content/editions/typescript-${edition.version.slice(1)}.json`, { with: { type: 'json' } }),
+		]);
+		return createSSRApp(TaggedApp, { id: edition.section, version: edition.version, articles: archive.articles });
+	}
+	if (edition) {
+		const { findEditionPage } = await import('./editionGuides');
+		const page = findEditionPage(edition.language, edition.version, edition.section);
+		if (page) {
+			const { default: EditionApp } = await import('./components/EditionApp.vue');
+			return createSSRApp(EditionApp, { page });
+		}
+	}
+
+	const initialReader = parseDocumentationRoute(initialLocation).kind === 'article'
+		? await import('./articleReader')
+		: undefined;
+
+	return createSSRApp(App, { initialLocation, initialReader });
 }

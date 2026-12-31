@@ -34,6 +34,7 @@ export class ScheduledOccurrenceRecorder {
 			}
 
 			if (occurrence.status && TERMINAL_STATUSES.has(occurrence.status)) return;
+			if (occurrence.queueJobId && occurrence.queueJobId !== String(event.jobId)) return;
 
 			this.applyEvent(occurrence, event);
 			await occurrence.save();

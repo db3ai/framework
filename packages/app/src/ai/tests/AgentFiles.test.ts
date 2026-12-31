@@ -1,11 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '@db3.ai/app/server';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
-import { MediaFile, MediaItem, MediaLibrary } from '@db3.ai/app/media';
+import { MediaFile, MediaItem, MediaLibrary, MEDIA_UPLOAD_TYPES } from '@db3.ai/app/media';
 import { Agent, AiConversation, AiMessage, AiRequest, AiRateLimitBucket, AiRateLimitReservation, agentConversationTimeline, type AgentTool } from '@db3.ai/app/ai';
 
 /** Plain agent; the provider is the mocked fetch below. */
@@ -149,5 +149,26 @@ describe('agent files', () => {
 		const outputs = JSON.parse(String(fetch.mock.calls[before + 1]![1]!.body)).input.filter((item: { type?: string }) => item.type === 'function_call_output');
 		expect(JSON.parse(outputs[0].output.text ?? outputs[0].output)).toEqual({ file: 'long.csv', rows: [[400, 'Row 399', '398'], [401, 'Row 400', '399']], more: true });
 		expect(JSON.parse(outputs[1].output.text ?? outputs[1].output)).toEqual({ error: 'No file with that id is attached to this conversation.' });
+	});
+
+	it('shows the pictures inside an attached Word document after it, saying where each sat', async () => {
+		const library = await application.media.libraryFor({ scopeType: 'test.agent', scopeId: 'team' });
+		const contents = await readFile(new URL('../../media/tests/fixtures/pictures.docx', import.meta.url));
+		const document = await application.media.storeFile({ library, contents, name: 'Quote.docx', mimeType: MEDIA_UPLOAD_TYPES.docx.mimeType, meta: { aiFiles: { [application.ai.fileAccount()]: 'file-word' } } });
+		const before = fetch.mock.calls.length;
+		fetch.mockResolvedValueOnce(reply('A red kitchen and a blue plan.'));
+		await new LookingAgent({ user: 'viewer', scope: 'team' }).input('What is in this quote?', [document.id]).run();
+		const [message] = userMessages(before);
+		const [first, second] = (await application.media.documentImages(document)).images;
+		expect(message.content).toEqual([
+			{ type: 'input_text', text: 'What is in this quote?' },
+			{ type: 'input_text', text: `Attached file Quote.docx (id ${document.id}).` },
+			{ type: 'input_file', file_id: 'file-word' },
+			{ type: 'input_text', text: `Picture 1 of 2 in Quote.docx (id ${first!.file.id}), described as "Old kitchen", after "…Kitchen refit quote The current kitchen & dining room:" and before "Proposed layout below. A chart: Thanks, Ada…":` },
+			{ type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/), detail: 'auto' },
+			{ type: 'input_text', text: `Picture 2 of 2 in Quote.docx (id ${second!.file.id}), after "…Kitchen refit quote The current kitchen & dining room: Proposed layout below." and before "A chart: Thanks, Ada…":` },
+			{ type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/), detail: 'auto' },
+			{ type: 'input_text', text: 'Quote.docx also has pictures not shown to you: image3.emf (a type the AI cannot read).' },
+		]);
 	});
 });

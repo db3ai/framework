@@ -197,11 +197,14 @@ describe('Auth', () => {
 	it('revokes only active tokens owned by the supplied user', async () => {
 		const tokenRecord = {
 			isActive: vi.fn(() => true),
-			revoke: vi.fn(),
-			save: vi.fn(async () => undefined),
 		};
-		const secondWhere = vi.fn(() => ({
+		const patch = vi.fn(async () => 1);
+		const whereNull = vi.fn(() => ({
 			first: vi.fn(async () => tokenRecord),
+			patch,
+		}));
+		const secondWhere = vi.fn(() => ({
+			whereNull,
 		}));
 		const firstWhere = vi.fn(() => ({
 			where: secondWhere,
@@ -224,8 +227,9 @@ describe('Auth', () => {
 		await expect(auth.revokeToken(user as any, 'token-1')).resolves.toBe(true);
 		expect(firstWhere).toHaveBeenCalledWith('id', 'token-1');
 		expect(secondWhere).toHaveBeenCalledWith('userId', 'user-1');
-		expect(tokenRecord.revoke).toHaveBeenCalledTimes(1);
-		expect(tokenRecord.save).toHaveBeenCalledTimes(1);
+		expect(whereNull).toHaveBeenCalledWith('revokedAt');
+		expect(patch).toHaveBeenCalledOnce();
+		expect(patch).toHaveBeenCalledWith({ revokedAt: expect.any(Date) });
 	});
 
 	it('rejects a revoked bearer token before loading its user', async () => {

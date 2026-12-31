@@ -1,13 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { AGENT_NAME, parseAgentDefinition, serializeAgentDefinition, type AgentDefinition } from './AgentDefinition';
+import { AGENT_FILE, AgentDefinitionConflictError, editAgentFiles, listAgentNames, readAgentSnapshot, readAgentSnapshotSync, recoverAgentEdit } from './fileAgentEdits';
 
-/** The definition file in each agent's folder. */
-export const AGENT_FILE = 'agent.json';
-/** The prompt file beside it, kept as Markdown so changes read well in a diff. */
-export const INSTRUCTIONS_FILE = 'instructions.md';
+export { AGENT_FILE, INSTRUCTIONS_FILE, AgentDefinitionConflictError } from './fileAgentEdits';
 
 /** An agent's files as read, with a revision of their exact content. */
 export interface StoredAgentDefinition {
@@ -19,19 +15,9 @@ export interface StoredAgentDefinition {
 	path: string;
 }
 
-/** Error thrown when a save would overwrite agent files that changed after they were read. */
-export class AgentDefinitionConflictError extends Error {
-	/** @param name - Agent name. */
-	constructor(public readonly name: string) {
-		super(`Agent "${name}" changed after it was loaded.`);
-		this.name = 'AgentDefinitionConflictError';
-	}
-}
-
 /**
  * Keeps agents made in the console as files in the app's repo: `db3/agents/<name>/agent.json`
- * and `instructions.md`. Like the flow and table stores, files are written deterministically and
- * every save carries the revision it was based on.
+ * and `instructions.md`. Saves publish one revision under the shared filesystem guard.
  */
 export class FileAgentDefinitionStore {
 	readonly #root: string;
@@ -48,9 +34,7 @@ export class FileAgentDefinitionStore {
 
 	/** Reads every agent, sorted by name. Folders without an `agent.json` are skipped. */
 	async list(): Promise<StoredAgentDefinition[]> {
-		let names: string[];
-		try { names = (await readdir(this.#root, { withFileTypes: true })).filter(entry => entry.isDirectory() && AGENT_NAME.test(entry.name)).map(entry => entry.name).sort(); }
-		catch (error) { if (missing(error)) return []; throw error; }
+		const names = await listAgentNames(this.#root);
 		const found = await Promise.all(names.map(name => this.read(name)));
 		return found.filter((item): item is StoredAgentDefinition => item !== null);
 	}
@@ -62,12 +46,8 @@ export class FileAgentDefinitionStore {
 	 */
 	async read(name: string): Promise<StoredAgentDefinition | null> {
 		if (!AGENT_NAME.test(name)) return null;
-		const folder = join(this.#root, name);
-		let json: string;
-		try { json = await readFile(join(folder, AGENT_FILE), 'utf8'); }
-		catch (error) { if (missing(error)) return null; throw error; }
-		const instructions = await readFile(join(folder, INSTRUCTIONS_FILE), 'utf8').catch(error => { if (missing(error)) return ''; throw error; });
-		return stored(name, json, instructions);
+		const snapshot = await readAgentSnapshot(this.#root, name);
+		return snapshot.definition === null ? null : stored(name, snapshot.definition, snapshot.instructions ?? '');
 	}
 
 	/**
@@ -78,15 +58,11 @@ export class FileAgentDefinitionStore {
 	 * @param options - The revision the change is based on, or null for a new agent.
 	 */
 	async write(input: { definition: unknown; instructions: string }, options: { expectedRevision: string | null }): Promise<StoredAgentDefinition> {
-		const definition = parseAgentDefinition(input.definition);
-		const existing = await this.read(definition.name);
-		if ((existing?.revision ?? null) !== options.expectedRevision) throw new AgentDefinitionConflictError(definition.name);
-		const { json, instructions } = agentFiles(input);
-		const folder = join(this.#root, definition.name);
-		await mkdir(folder, { recursive: true });
-		await writeAtomically(join(folder, INSTRUCTIONS_FILE), instructions);
-		await writeAtomically(join(folder, AGENT_FILE), json);
-		return { definition, instructions, revision: revisionFor(json, instructions), path: definition.name };
+		const files = agentFiles(input);
+		const { definition, instructions, revision } = files;
+		const name = definition.name;
+		await editAgentFiles(this.#root, name, options.expectedRevision, files, (json, prompt) => stored(name, json, prompt).revision);
+		return { definition, instructions, revision, path: name };
 	}
 
 	/**
@@ -95,9 +71,18 @@ export class FileAgentDefinitionStore {
 	 * @param expectedRevision - Revision read before.
 	 */
 	async remove(name: string, expectedRevision: string): Promise<void> {
-		const existing = await this.read(name);
-		if (!existing || existing.revision !== expectedRevision) throw new AgentDefinitionConflictError(name);
-		await rm(join(this.#root, name), { recursive: true });
+		if (!AGENT_NAME.test(name)) throw new AgentDefinitionConflictError(name);
+		await editAgentFiles(this.#root, name, expectedRevision, null, (json, prompt) => stored(name, json, prompt).revision);
+	}
+
+	/**
+	 * Restores an abandoned edit under exclusive access to this workspace.
+	 * @param name - Name of the interrupted agent edit.
+	 * @returns Whether an abandoned guard was present.
+	 */
+	async recover(name: string): Promise<boolean> {
+		if (!AGENT_NAME.test(name)) throw new AgentDefinitionConflictError(name);
+		return recoverAgentEdit(this.#root, name);
 	}
 }
 
@@ -110,14 +95,8 @@ export class FileAgentDefinitionStore {
  */
 export function readAgentDefinitionSync(root: string, name: string): StoredAgentDefinition | null {
 	if (!AGENT_NAME.test(name)) return null;
-	const folder = join(resolve(root), name);
-	let json: string;
-	try { json = readFileSync(join(folder, AGENT_FILE), 'utf8'); }
-	catch (error) { if (missing(error)) return null; throw error; }
-	let instructions = '';
-	try { instructions = readFileSync(join(folder, INSTRUCTIONS_FILE), 'utf8'); }
-	catch (error) { if (!missing(error)) throw error; }
-	return stored(name, json, instructions);
+	const snapshot = readAgentSnapshotSync(resolve(root), name);
+	return snapshot.definition === null ? null : stored(name, snapshot.definition, snapshot.instructions ?? '');
 }
 
 /**
@@ -162,14 +141,4 @@ function normalizedInstructions(value: string): string {
 
 function revisionFor(json: string, instructions: string): string {
 	return createHash('sha256').update(json).update('\0').update(instructions).digest('hex');
-}
-
-async function writeAtomically(target: string, content: string): Promise<void> {
-	const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
-	await writeFile(temporary, content, 'utf8');
-	await rename(temporary, target);
-}
-
-function missing(error: unknown): boolean {
-	return (error as NodeJS.ErrnoException)?.code === 'ENOENT' || (error as NodeJS.ErrnoException)?.code === 'ENOTDIR';
 }

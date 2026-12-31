@@ -1,10 +1,7 @@
 # @db3.ai/app/media
 
-`@db3.ai/app/media` is the framework-level file and media-browser layer that
-sits above `@db3.ai/app/storage`.
-
-Storage owns disks, paths, streams, and bytes. Media owns durable file ULIDs,
-library scopes, metadata, and optional browser tree rows.
+Storage owns bytes and disk paths. Media owns durable file IDs, library
+scopes and browser placements.
 
 Per process: 2 active/32 waiting renders. Excess misses fail
 `image_render_capacity` (HTTP metadata 503); cache hits work. Apps bound widths/rates.
@@ -12,29 +9,15 @@ Per process: 2 active/32 waiting renders. Excess misses fail
 
 ## Tables
 
-The media package uses three tables:
-
-```text
-media_libraries
-media_files
-media_items
-```
-
 `media_libraries` is the ownership and configuration boundary. It stores an
-app-owned `scope_type`, `scope_id`, and `library_key`, plus optional storage
-defaults such as `default_disk` and `path_prefix`.
-
-`media_files` stores managed file records. A file row can exist without being
-visible in a browser.
-
-`media_items` stores browser-visible rows: root folders, directories, and file
-placements. A `file` item points to a `media_files` row in the same library;
-`attachFile()` rejects a foreign-library file before creating target folders.
+app scope and optional `default_disk` and `path_prefix`. `media_files` holds
+managed files. `media_items` holds roots, directories and file placements.
+`items(library)` lists the authorized tree. `attachFile` checks the file's
+library before creating folders.
 
 ## Scoped Libraries
 
-The framework does not know about application concepts such as websites,
-organizations, teams, or users. Apps map those concepts into a scoped library:
+The application authorizes a scope before resolving its library.
 
 ```ts
 const library = await app.media.libraryFor({
@@ -46,19 +29,8 @@ const library = await app.media.libraryFor({
 });
 ```
 
-The unique library identity is:
-
-```text
-scope_type + scope_id + library_key
-```
-
-This lets one app start with one default library per scope, while still allowing
-future libraries such as `generated-images`, `reference-material`, or
-`brand-assets` when they need separate configuration or workflows.
-
-Concurrent first uploads reuse the same scoped library, root and directory
-rows when another writer wins creation. Existing defaults and folder metadata
-are preserved. Other database errors still propagate to the caller.
+`scope_type`, `scope_id` and `library_key` identify a library. Concurrent
+creators reuse its root and folders with their original metadata.
 
 ## Managed Files Without Browser Items
 
@@ -104,21 +76,13 @@ stored.file.id;
 stored.item.path;
 ```
 
-This creates:
-
-- one `media_files` row for the bytes and metadata
-- one `media_items` file row for browser placement
-- any missing folder rows in the requested folder path
-
-Browser paths are unique within a library. When the requested filename already
-exists in the destination folder, media placement keeps the managed file and
-its ULID unchanged while numbering the browser item: `moon.png`, `moon-2.png`,
-`moon-3.png`, and so on.
+The write creates a managed file, its browser item and any missing folders.
+Within a library, duplicate display names get numbered paths such as
+`moon-2.png` while the original filename and file ID stay fixed.
 
 ## Streaming Completed Uploads
 
-Trusted HTTP adapters can stream an assembled file into managed media without
-buffering the complete payload in application memory:
+Trusted HTTP adapters can stream an assembled file into managed media.
 
 ```ts
 import { createReadStream } from 'node:fs';
@@ -134,9 +98,8 @@ const stored = await app.media.storeVisibleFileStream({
 });
 ```
 
-Use `storeFileStream()` for a managed file that should not appear in the
-browser. Supply a trusted byte size when it is known. When size is omitted,
-storage measures the completed object before the `media_files` row is saved.
+Use `storeFileStream()` to omit browser placement. Supply a trusted size or let
+the disk measure the completed object before saving its row.
 
 ## Uploads
 
@@ -162,7 +125,7 @@ refused with `MediaUploadError`, whose message is written for the sender, when:
 
 - its extension is not one of `types` (`MEDIA_UPLOAD_TYPES` lists every kind:
   PNG, JPEG, WebP, GIF, PDF, Word `.docx`/`.doc`, Excel `.xlsx`/`.xls`, CSV, TSV,
-  Markdown and plain text),
+  Markdown, plain text, and videos: MP4, QuickTime `.mov` and WebM),
 - its first bytes are not that kind's (a renamed file is caught before anything
   is written),
 - it passes `maxBytes`,
@@ -175,6 +138,11 @@ applies orientation, strips metadata and trailing bytes, and writes a new image
 in the same format. A refused or failed upload leaves no row and no partial file.
 `mediaUploadAccept(types)` gives the matching `accept` list for a file picker; it
 is also exported from `@db3.ai/app/media/upload-types`, which browser code can import.
+
+For an already admitted raster stream, `storeReconstructedVisibleImageStream`
+returns the managed file and its numbered browser item. It uses the authorized
+library's folder tree. A refused placement removes the staged managed file and
+its generated object. An explicit object path remains under the caller's control.
 
 ## Spreadsheet rows
 
@@ -189,8 +157,35 @@ Row numbers count from 1, as spreadsheets do. CSV and TSV are read as a stream
 and reading stops once the rows are found. A workbook is copied to a temporary
 file, because a zip is read from its end, then the sheet is streamed only up to
 the rows asked for and the shared strings only to pick out the ones they use.
+The ZIP reader loads on the first workbook read. CSV and TSV use Node streams.
 Excel dates come back as day numbers and formulas as their saved results. Old
 `.xls` workbooks are not read this way.
+
+## Pictures in Word documents
+
+`documentImages()` takes the pictures out of a stored Word `.docx`, in the order
+they appear in its body, each with its alt text and the text just before and
+after it:
+
+```ts
+const { images, skipped } = await app.media.documentImages(wordFile);
+// images: [{ file: MediaFile, alt: 'Old kitchen', before: '…the current kitchen:', after: 'Proposed layout below…' }, …]
+// skipped: ['image3.emf (a type the AI cannot read)']
+```
+
+Each picture becomes a media file of its own in the document's library
+(`source` `document-image`, `meta.document` the document's id), so it can be
+shown, attached to a folder or used anywhere a media id goes. They are taken out
+the first time and remembered in the document's `meta.documentImages`; later
+calls read them back, and deleting the document deletes them. The document is
+copied to a temporary file and each picture streamed from it to storage, so
+nothing is loaded whole.
+
+PNG, JPEG, GIF and WebP are taken, up to 20 per document and 20 MB each. Others,
+such as EMF charts, are named in `skipped`. Pictures in headers and footers,
+such as logos, are left out, and a picture used twice is taken once. Other file
+types have none. [importWordPictures.ts](./examples/importWordPictures.ts) puts a
+document's pictures into a media folder.
 
 ## Loading Files
 
@@ -242,17 +237,20 @@ version and the later one is current. Delete a versioned file with
 `deleteItem()`; `deleteFile()` on its current version would leave the older
 versions behind.
 
+Use `storeItemVersion({ library, path, stream, mimeType })` and
+`deleteVersionedItem(library, itemId)` for exact paths that web and worker
+processes share. Run the generated media schema migration before the new
+application starts. Retirement commits before storage cleanup. If deletion
+fails, retry with the original item ID. A writer can reuse the released path
+and receives its own item ID. Call `deleteVersionedItem` outside an app-owned
+SQL transaction.
+
 ## Visibility And Public Delivery
 
-`media_files.visibility` records the storage visibility used when the file was
-written. It does not make a file public by itself. Apps should expose public
-media through deliberate routes that load the file by ULID, check the source and
-visibility they are willing to publish, and then write the response headers.
-
-Generated article images can therefore be stored as browser-visible public
-files. Media browsers can render those deliberate public routes directly so
-normal browser image caching applies, while private files continue to use an
-authenticated app route and browser object URL.
+Files default to private. Public writes request public-read permissions from
+the disk. For public delivery, resolve the file by ID and check its library,
+source and stored visibility before streaming. Require scoped access for
+private downloads.
 
 ## Responsive Image Variants
 

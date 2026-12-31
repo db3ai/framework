@@ -1,0 +1,17 @@
+{
+	"version": 1,
+	"table": "portable_generated_notes",
+	"initialTitleLength": 80,
+	"expandedTitleLength": 160,
+	"editorNoteLength": 80,
+	"statusLength": 80,
+	"statusDefault": "A reviewer's \\ draft",
+	"existing": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAA",
+		"title": "Saved before generation"
+	},
+	"olderWriter": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAB",
+		"title": "Saved using the previous model"
+	}
+}

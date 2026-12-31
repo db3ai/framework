@@ -1,0 +1,29 @@
+{
+	"version": 1,
+	"wallet": {"ownerId": "notes-owner", "wallet": "note:funded", "bucket": "ai"},
+	"at": "2026-11-01T12:00:00Z",
+	"expiresAt": "2026-11-04T00:00:00Z",
+	"steps": [
+		[{"op":"grant","key":"pack:first","source":"pack","credits":4}, {"ok":true}],
+		[{"op":"grant","key":"trial:first","source":"trial","credits":6,"expiresAt":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"grant","key":"trial:first","source":"trial","credits":60,"expiresAt":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"hold","key":"ai-run:note","credits":8,"until":"2026-11-03T00:00:00Z"}, {"available":2,"extra":10,"held":8,"owed":0}],
+		[{"op":"hold","key":"ai-run:note","credits":7,"until":"2026-11-03T00:00:00Z"}, {"available":3,"extra":10,"held":7,"owed":0}],
+		[{"op":"settle","key":"ai-run:note","source":"notes","costMinor":5}, {"spent":6,"balance":{"available":4,"extra":4,"held":0,"owed":0}}],
+		[{"op":"settle","key":"ai-run:note","source":"notes","costMinor":5}, {"spent":0,"balance":{"available":4,"extra":4,"held":0,"owed":0}}],
+		[{"op":"settle","key":"ai-run:note","source":"notes","total":3}, {"spent":0,"balance":{"available":4,"extra":4,"held":0,"owed":0}}],
+		[{"op":"settle","key":"ai-run:note","source":"notes","total":9}, {"spent":3,"balance":{"available":1,"extra":1,"held":0,"owed":0}}],
+		[{"op":"balance","at":"2026-11-04T00:00:00Z"}, {"available":1,"extra":1,"held":0,"owed":0}],
+		[{"op":"refund","key":"ai-run:note","at":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"refund","key":"ai-run:note","at":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"settle","key":"ai-run:note","source":"notes","total":20,"at":"2026-11-04T00:00:00Z"}, {"spent":0,"balance":{"available":4,"extra":4,"held":0,"owed":0}}],
+		[{"op":"settle","key":"ai-run:finished","source":"notes","total":9,"at":"2026-11-04T00:00:00Z"}, {"spent":9,"balance":{"available":-5,"extra":0,"held":0,"owed":5}}],
+		[{"op":"can-start","at":"2026-11-04T00:00:00Z"}, {"allowed":false}],
+		[{"op":"grant","key":"pack:second","source":"pack","credits":2,"at":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"balance","at":"2026-11-04T00:00:00Z"}, {"available":-3,"extra":0,"held":0,"owed":3}],
+		[{"op":"grant","key":"pack:third","source":"pack","credits":4,"at":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"balance","at":"2026-11-04T00:00:00Z"}, {"available":1,"extra":1,"held":0,"owed":0}],
+		[{"op":"refund","key":"ai-run:finished","at":"2026-11-04T00:00:00Z"}, {"ok":true}],
+		[{"op":"balance","at":"2026-11-04T00:00:00Z"}, {"available":10,"extra":10,"held":0,"owed":0}]
+	]
+}

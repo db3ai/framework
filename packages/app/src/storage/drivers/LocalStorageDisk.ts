@@ -1,9 +1,12 @@
-import { FileStorage } from '@flystorage/file-storage';
+import { FileStorage, FileWasNotFound, UnableToReadFile } from '@flystorage/file-storage';
 import { LocalStorageAdapter } from '@flystorage/local-fs';
+import { createReadStream } from 'node:fs';
+import { access, open, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import type { Readable } from 'node:stream';
 
-import { resolveLocalStoragePath } from '../path';
-import type { LocalStorageDiskConfig } from '../types';
+import { normalizeStoragePath, resolveLocalStoragePath } from '../path';
+import type { LocalStorageDiskConfig, StorageByteRange } from '../types';
 import { FlystorageDisk } from './FlystorageDisk';
 
 /**
@@ -33,6 +36,21 @@ export class LocalStorageDisk extends FlystorageDisk {
 		this.root = root;
 	}
 
+	/** Returns an owned file stream so stopping a read closes the underlying descriptor. */
+	override async read(path: string): Promise<Readable> {
+		const name = normalizeStoragePath(path);
+		let file: FileHandle;
+		try {
+			file = await open(resolve(this.root, name), 'r');
+		} catch (cause) {
+			if (cause instanceof Error && 'code' in cause && cause.code === 'ENOENT') {
+				throw UnableToReadFile.becauseFileWasNotFound(FileWasNotFound.atLocation(name, { context: { path: name }, cause }));
+			}
+			throw cause;
+		}
+		return file.createReadStream();
+	}
+
 	/**
 	 * Returns the absolute local filesystem path for a storage path.
 	 *
@@ -41,5 +59,19 @@ export class LocalStorageDisk extends FlystorageDisk {
 	 */
 	path(path: string): string {
 		return resolveLocalStoragePath(this.root, path);
+	}
+
+	/**
+	 * Reads a file, or only `range` of it straight from that place in the file.
+	 *
+	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte, both included.
+	 * @returns Readable stream for the stored file.
+	 */
+	override async readStream(path: string, range?: StorageByteRange): Promise<Readable> {
+		if (!range) return super.readStream(path);
+		const file = this.path(path);
+		await access(file);
+		return createReadStream(file, range);
 	}
 }

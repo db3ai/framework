@@ -1,12 +1,14 @@
 import { Readable } from 'node:stream';
 import { posix } from 'node:path';
+import { createHash } from 'node:crypto';
 import { tool } from '@openai/agents';
 import { z } from 'zod';
-import { MediaFile, MediaItem, MEDIA_ITEM_TYPE, type MediaLibrary } from '../media';
+import { MediaFile, MediaItem, MEDIA_ITEM_TYPE, type MediaLibrary, type MediaStoredItemVersion } from '../media';
 import { viewLink } from '../views/viewLinks';
 import { app } from '../server/appContext';
 import type { AgentViewKind } from './contracts/AgentViewKind';
 import { aiExecutionContext } from './AiExecutionContext';
+import type { HostedImageExecution, HostedImageReceipt } from './hostedImage';
 
 /** File kinds an agent writes, by extension. Each is text, so the agent can read it back. */
 export const AGENT_WRITABLE_FILE_TYPES: Readonly<Record<string, string>> = {
@@ -34,6 +36,8 @@ export interface FileViewKindOptions {
 	library(): Promise<MediaLibrary>;
 	/** Sees a file the agent wrote or deleted, such as to tell open pages. */
 	changed?(item: { id: string; path: string; deleted: boolean }): Promise<void>;
+	/** Adopts and reopens hosted image output in the same authorized versioned library. */
+	storeHostedImages?: boolean;
 }
 
 /** One file as the agent sees it. */
@@ -45,13 +49,13 @@ interface ListedFile {
 }
 
 /** A clean slash-prefixed path in the library, or null when it leaves the library or has no known kind. */
-function cleanPath(value: string): { path: string; folder: string; name: string; mimeType: string } | null {
+function cleanPath(value: string): { path: string; mimeType: string } | null {
 	const raw = value.trim().replace(/\\/g, '/');
 	if (raw.split('/').includes('..')) return null;
 	const path = posix.normalize(`/${raw}`);
 	if (path.endsWith('/') || /[\x00-\x1f]/.test(path) || path.length > 300) return null;
 	const mimeType = AGENT_WRITABLE_FILE_TYPES[posix.extname(path).slice(1).toLowerCase()];
-	return mimeType ? { path, folder: posix.dirname(path), name: posix.basename(path), mimeType } : null;
+	return mimeType ? { path, mimeType } : null;
 }
 
 /** The file item at a path or with an id, in this library only. */
@@ -64,9 +68,11 @@ async function findItem(library: MediaLibrary, pathOrId: string): Promise<MediaI
 async function listFiles(library: MediaLibrary, limit: number): Promise<ListedFile[]> {
 	const items = await MediaItem.where({ library, type: MEDIA_ITEM_TYPE.file }).orderBy('updatedAt', 'desc').limit(limit).all();
 	const files = new Map((await MediaFile.where({ library }).whereIn('id', items.map(item => item.file!.stringIdOrFail())).all()).map(file => [file.id, file]));
-	return items.map(item => {
+	return items.flatMap(item => {
+		const file = files.get(item.file!.stringIdOrFail());
+		if (!file || file.retiredAt) return [];
 		const updated = item.get('updatedAt') as Date | string | null;
-		return { path: item.path!, link: viewLink({ kind: 'file', id: item.id! }), type: files.get(item.file!.stringIdOrFail())?.mimeType ?? 'application/octet-stream', updatedAt: updated ? new Date(updated).toISOString() : null };
+		return [{ path: item.path!, link: viewLink({ kind: 'file', id: item.id! }), type: file.mimeType ?? 'application/octet-stream', updatedAt: updated ? new Date(updated).toISOString() : null }];
 	});
 }
 
@@ -77,9 +83,37 @@ async function readText(file: MediaFile): Promise<{ text: string; truncated: boo
 	let text = '';
 	for await (const chunk of await app().media.readFileStream(file)) {
 		text += decoder.decode(chunk as Uint8Array, { stream: true });
-		if (text.length > MAX_READ_CHARACTERS) return { text: text.slice(0, MAX_READ_CHARACTERS), truncated: true };
+		if (text.length > MAX_READ_CHARACTERS) return fileTextResult(text);
 	}
-	return { text: text + decoder.decode(), truncated: false };
+	return fileTextResult(text + decoder.decode());
+}
+
+/** Applies the shared UTF-16 bound without splitting a character across the result boundary. */
+function fileTextResult(text: string): { text: string; truncated: boolean } {
+	if (text.length <= MAX_READ_CHARACTERS) return { text, truncated: false };
+	const last = text.charCodeAt(MAX_READ_CHARACTERS - 1);
+	const end = last >= 0xd800 && last <= 0xdbff ? MAX_READ_CHARACTERS - 1 : MAX_READ_CHARACTERS;
+	return { text: text.slice(0, end), truncated: true };
+}
+
+/** Opens the exact private image version committed by this provider call. */
+async function readHostedImage(library: MediaLibrary, image: HostedImageReceipt, execution: HostedImageExecution): Promise<Buffer> {
+	const receipt = versionWriteKey(execution.conversationId, execution.runId, image.id);
+	const { path, version } = (image.stored ?? {}) as { path?: unknown; version?: unknown };
+	if (typeof path !== 'string' || typeof version !== 'string') throw new Error('The hosted image receipt is incomplete.');
+	const stored = await app().media.recoverItemVersion(library, receipt, path);
+	if (!stored || stored.file.id !== version || stored.file.size !== image.byteCount || stored.file.mimeType !== `image/${image.outputFormat}`) {
+		throw new Error('The hosted image version is unavailable.');
+	}
+	const chunks: Buffer[] = [];
+	let size = 0;
+	for await (const chunk of await app().media.readFileStream(stored.file)) {
+		const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+		size += bytes.length;
+		if (size > image.byteCount) throw new Error('The hosted image exceeds its recorded size.');
+		chunks.push(bytes);
+	}
+	return Buffer.concat(chunks, size);
 }
 
 /**
@@ -99,6 +133,31 @@ export function fileViewKind(options: FileViewKindOptions): AgentViewKind {
 	const changed = options.changed ?? (async () => {});
 	return {
 		kind: 'file',
+		storeHostedImage: options.storeHostedImages ? async (image, execution) => {
+			const library = await options.library();
+			const digest = createHash('sha256').update(execution.runId).update('\0').update(image.id).digest('hex');
+			const path = `/generated/${digest.slice(0, 24)}.${image.outputFormat}`;
+			const stored = await app().media.storeItemVersion({
+				library, path, stream: Readable.from([image.bytes]), mimeType: `image/${image.outputFormat}`,
+				visibility: 'private', source: 'agent',
+				meta: { conversation: execution.conversationId, run: execution.runId },
+				receipt: versionWriteKey(execution.conversationId, execution.runId, image.id),
+			});
+			if (!stored.recovered) await changed({ id: stored.item.id!, path: stored.item.path!, deleted: false });
+			return fileWriteResult(stored);
+		} : undefined,
+		loadHostedImage: options.storeHostedImages ? async (image, execution) => readHostedImage(await options.library(), image, execution) : undefined,
+		async recoverToolCall(message, root) {
+			const conversation = message.conversation?.id;
+			if (message.toolName !== 'file_write' || !message.toolCallId || !conversation || !root.id) return undefined;
+			const content = message.contentJson as { arguments?: { path?: unknown } } | null;
+			const path = content?.arguments?.path;
+			const target = typeof path === 'string' ? cleanPath(path) : null;
+			if (!target) return undefined;
+			const receipt = versionWriteKey(String(conversation), root.id, message.toolCallId);
+			const stored = await app().media.recoverItemVersion(await options.library(), receipt, target.path);
+			return stored ? fileWriteResult(stored) : undefined;
+		},
 		async instructions() {
 			const files = await listFiles(await options.library(), INSTRUCTION_FILES + 1);
 			const lines = files.slice(0, INSTRUCTION_FILES).map(file => `- ${file.path} (${file.type}): ${file.link}`);
@@ -113,17 +172,23 @@ ${lines.length ? lines.join('\n') : '- No files yet.'}${files.length > INSTRUCTI
 					path: z.string().max(300).describe('Path such as "plan.md" or "prototypes/booking.html".'),
 					content: z.string().max(MAX_WRITE_CHARACTERS).describe('The whole file.'),
 				}),
-				execute: async ({ path, content }) => {
+				execute: async ({ path, content }, _context, details) => {
 					const target = cleanPath(path);
 					if (!target) return { error: `Use a path inside the files, ending in ${Object.keys(AGENT_WRITABLE_FILE_TYPES).map(extension => `.${extension}`).join(', ')}.` };
+					const origin = writtenBy();
+					const call = details?.toolCall;
+					const execution = aiExecutionContext.getStore();
+					if (execution?.checkpointToolCall) {
+						if (!call?.callId) throw new Error('The file write requires an admitted tool call.');
+						await execution.checkpointToolCall(call);
+					}
+					const receipt = origin && call?.callId ? versionWriteKey(origin.conversation, origin.run, call.callId) : undefined;
 					const library = await options.library();
-					const existing = await findItem(library, target.path);
 					const stream = Readable.from([content]);
-					const stored = existing
-						? await app().media.storeVersion({ item: existing, stream, mimeType: target.mimeType, source: 'agent', meta: writtenBy() })
-						: await app().media.storeVisibleFileStream({ library, stream, name: target.name, mimeType: target.mimeType, folderPath: target.folder, source: 'agent', meta: writtenBy() });
-					await changed({ id: stored.item.id!, path: stored.item.path!, deleted: false });
-					return { path: stored.item.path, link: viewLink({ kind: 'file', id: stored.item.id! }), version: stored.file.id, created: !existing };
+					const stored = await app().media.storeItemVersion({ library, path: target.path, stream, mimeType: target.mimeType,
+						source: 'agent', meta: origin, receipt });
+					if (!stored.recovered) await changed({ id: stored.item.id!, path: stored.item.path!, deleted: false });
+					return fileWriteResult(stored);
 				},
 			}), { title: 'Write file', description: 'Create or update a file.' }),
 			Object.assign(tool({
@@ -138,7 +203,7 @@ ${lines.length ? lines.join('\n') : '- No files yet.'}${files.length > INSTRUCTI
 					const item = await findItem(library, file);
 					if (!item) return { error: 'No file has that path or id. Use file_list.' };
 					const stored = version ? (await app().media.versions(item)).find(entry => entry.id === version) : await MediaFile.find(item.file!.stringIdOrFail());
-					if (!stored) return { error: 'That file has no such version.' };
+					if (!stored || stored.retiredAt) return { error: 'That file has no such version.' };
 					if (!/^text\/|\+xml$|\/json$/.test(stored.mimeType ?? '')) return { path: item.path, type: stored.mimeType, error: 'This file is not text. Attached spreadsheets can be read with read_attached_rows.' };
 					return { path: item.path, type: stored.mimeType, version: stored.id, ...await readText(stored) };
 				},
@@ -154,15 +219,25 @@ ${lines.length ? lines.join('\n') : '- No files yet.'}${files.length > INSTRUCTI
 				description: 'Deletes a file and all its versions. Only when a person asked for it.',
 				parameters: z.object({ file: z.string().max(300).describe('Path or file id.') }),
 				execute: async ({ file }) => {
-					const item = await findItem(await options.library(), file);
-					if (!item) return { error: 'No file has that path or id.' };
-					await app().media.deleteItem(item);
+					const library = await options.library();
+					const item = await findItem(library, file);
+					if (!item || !await app().media.deleteVersionedItem(library, item.id!)) return { error: 'No file has that path or id.' };
 					await changed({ id: item.id!, path: item.path!, deleted: true });
 					return { deleted: item.path };
 				},
 			}), { title: 'Delete file', description: 'Delete a file.' }),
 		],
 	};
+}
+
+/** Names one provider call within the original durable run. */
+function versionWriteKey(conversation: string, run: string, call: string): string {
+	return createHash('sha256').update(JSON.stringify([conversation, run, call])).digest('hex');
+}
+
+/** Uses the originally committed version and creation flag for direct and recovered results. */
+function fileWriteResult(stored: MediaStoredItemVersion) {
+	return { path: stored.item.path, link: viewLink({ kind: 'file', id: stored.item.id! }), version: stored.file.id, created: stored.created };
 }
 
 /**

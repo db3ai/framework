@@ -1,7 +1,7 @@
 import { AIProviderRetryError } from './AIProviderRetryError';
 import { AIProviderStoppedError } from './AIProviderStoppedError';
 import { AIRateLimitDeferredError } from './AIRateLimiter.js';
-import { openAIProviderError, isOpenAIQuotaError } from './OpenAIProviderError.js';
+import { isOpenAIContextLimitError, isOpenAIQuotaError, openAIProviderError } from './OpenAIProviderError.js';
 
 const FAILOVERABLE_STATUS_CODES = new Set([408, 409, 429]);
 
@@ -51,6 +51,7 @@ const NETWORK_ERROR_CODES = new Set([
  * @returns True when the next provider in the chain should be attempted.
  */
 export function isFailoverableResponse(status: number, payload: unknown): boolean {
+	if (isOpenAIContextLimitError(payload)) return false;
 	if (FAILOVERABLE_STATUS_CODES.has(status) || status >= 500) return true;
 	if (isOpenAIQuotaError(payload)) return true;
 
@@ -71,6 +72,7 @@ export function isFailoverableResponse(status: number, payload: unknown): boolea
  * @returns True when the next provider in the chain should be attempted.
  */
 export function isFailoverableFailure(error: unknown): boolean {
+	if (isOpenAIContextLimitError(error)) return false;
 	if (error instanceof AIRateLimitDeferredError || error instanceof AIProviderRetryError || error instanceof AIProviderStoppedError) return true;
 	if (isNetworkFailure(error)) return true;
 

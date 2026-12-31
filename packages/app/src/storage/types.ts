@@ -113,12 +113,14 @@ export interface StorageDisk {
 	read(path: string): Promise<Readable>;
 
 	/**
-	 * Reads file contents as a stream from this disk.
+	 * Reads file contents as a stream from this disk, or only some of its bytes, such as the part
+	 * of a video a browser seeks to.
 	 *
 	 * @param path - Relative storage path to read.
+	 * @param range - First and last byte to read, both included; the whole file when left out.
 	 * @returns Readable stream for the stored file.
 	 */
-	readStream(path: string): Promise<Readable>;
+	readStream(path: string, range?: StorageByteRange): Promise<Readable>;
 
 	/**
 	 * Reads file contents as text from this disk.
@@ -253,4 +255,10 @@ export interface StorageOptions {
 	 * the disks it provisioned, and those win over disks of the same name in `disks`.
 	 */
 	environment?: Record<string, string | undefined>;
+}
+
+/** Some bytes of a file: the first and the last, both included, counted from 0. */
+export interface StorageByteRange {
+	start: number;
+	end: number;
 }

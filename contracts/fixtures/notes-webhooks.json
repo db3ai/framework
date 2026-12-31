@@ -1,0 +1,43 @@
+{
+	"definition": {
+		"schemaVersion": 2,
+		"id": "01JD7V0Q8M4V7K9R2S6T3W5X26",
+		"name": "notes-webhook",
+		"inputs": {
+			"body": { "type": "string", "required": true },
+			"visibility": { "type": "string", "default": "private" },
+			"metadata": { "type": "json" }
+		},
+		"triggers": {
+			"incoming": { "type": "trigger.webhook", "config": { "token": { "secret": "NOTES_HOOK_TOKEN" } } },
+			"alternate": { "type": "trigger.webhook", "config": { "token": { "secret": "NOTES_HOOK_TOKEN" } } },
+			"disabled": { "type": "trigger.webhook", "config": { "token": { "secret": "NOTES_UNSET_TOKEN" } } },
+			"entry": { "type": "trigger.form" }
+		},
+		"steps": {
+			"accept": { "type": "notes.record", "config": { "label": "Accepted {{input.body}} ({{input.visibility}})" } }
+		},
+		"edges": [["input", "accept"]],
+		"outputs": { "saved": { "type": "string", "required": true, "value": "{{accept.saved}}" } }
+	},
+	"settings": { "NOTES_HOOK_TOKEN": "fixture-notes-token" },
+	"deliveries": [
+		{ "name": "missing credential", "body": "{\"body\":\"Memo\"}", "status": 401 },
+		{ "name": "wrong credential", "authorization": "Bearer rejected", "body": "{\"body\":\"Memo\"}", "status": 401 },
+		{ "name": "missing flow", "flow": "unknown", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\"}", "status": 404 },
+		{ "name": "wrong trigger type", "trigger": "entry", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\"}", "status": 404 },
+		{ "name": "missing token setting", "trigger": "disabled", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\"}", "status": 401 },
+		{ "name": "invalid delivery key", "authorization": "Bearer fixture-notes-token", "key": "two words", "body": "{\"body\":\"Memo\"}", "status": 400 },
+		{ "name": "empty delivery key", "authorization": "Bearer fixture-notes-token", "key": "", "body": "{\"body\":\"Memo\"}", "status": 400 },
+		{ "name": "missing required input", "authorization": "Bearer fixture-notes-token", "body": "{}", "status": 400 },
+		{ "name": "unknown input", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\",\"owner\":\"stranger\"}", "status": 400 },
+		{ "name": "nonobject input", "authorization": "Bearer fixture-notes-token", "body": "[]", "status": 400 },
+		{ "name": "unkeyed", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\"}", "status": 202, "output": "Accepted Memo (private)" },
+		{ "name": "another unkeyed delivery", "authorization": "Bearer fixture-notes-token", "body": "{\"body\":\"Memo\"}", "status": 202, "output": "Accepted Memo (private)" },
+		{ "name": "keyed", "authorization": "bearer fixture-notes-token", "key": "delivery-1", "body": "{\"body\":\"Memo\",\"metadata\":{\"flags\":{\"priority\":1,\"balance\":-0},\"tags\":[\"notes\"]}}", "status": 202, "output": "Accepted Memo (private)" },
+		{ "name": "canonical retry by ID", "flow": "01JD7V0Q8M4V7K9R2S6T3W5X26", "authorization": "Bearer fixture-notes-token", "key": "delivery-1", "body": "{\"visibility\":\"private\",\"metadata\":{\"tags\":[\"notes\"],\"flags\":{\"balance\":0,\"priority\":1.0}},\"body\":\"Memo\"}", "status": 202, "repeats": "keyed" },
+		{ "name": "conflict", "authorization": "Bearer fixture-notes-token", "key": "delivery-1", "body": "{\"body\":\"Changed\"}", "status": 409 },
+		{ "name": "same key on a different trigger", "trigger": "alternate", "authorization": "Bearer fixture-notes-token", "key": "delivery-1", "body": "{\"body\":\"Other memo\",\"visibility\":\"team\"}", "status": 202, "output": "Accepted Other memo (team)" }
+	],
+	"race": { "name": "concurrent retry", "authorization": "Bearer fixture-notes-token", "key": "concurrent", "body": "{\"body\":\"Concurrent\"}", "status": 202, "output": "Accepted Concurrent (private)" }
+}

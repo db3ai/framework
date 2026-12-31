@@ -5,6 +5,7 @@ export * from './MediaFile';
 export * from './MediaItem';
 export * from './MediaLibrary';
 export * from './MediaManager';
+export { MediaItemUnavailableError, MediaPathConflictError, MediaPlacementError } from './placement';
 export * from './types';
 export * from './upload';
 export * from './rows';

@@ -27,7 +27,8 @@ const { resolvedTheme, setMode } = useTheme();
 				<DomIconButton :active="resolvedTheme === 'light'" :icon="Sun" label="Use light mode" size="sm" variant="ghost" @click="setMode('light')" />
 				<DomIconButton :active="resolvedTheme === 'dark'" :icon="Moon" label="Use dark mode" size="sm" variant="ghost" @click="setMode('dark')" />
 			</div>
-			<a class="db3-site-sign-in" href="/cloud">Sign in <ArrowRight :size="15" aria-hidden="true" /></a>
+			<a class="db3-site-sign-in" href="/cloud">Sign in</a>
+			<a class="db3-site-sign-up" href="/signup">Sign up <ArrowRight :size="15" aria-hidden="true" /></a>
 		</div>
 	</header>
 </template>
@@ -67,6 +68,21 @@ const { resolvedTheme, setMode } = useTheme();
 
 .db3-site-actions { gap: 1rem; }
 .db3-site-sign-in { gap: 0.5rem; font-size: 0.875rem; font-weight: 600; line-height: 1.25rem; }
+.db3-site-sign-up {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.5rem 0.875rem;
+	border-radius: 0.5rem;
+	/* Ink, never the brand red: red is kept for errors. */
+	background: var(--canvas-fg);
+	color: var(--canvas);
+	font-size: 0.875rem;
+	font-weight: 600;
+	line-height: 1.25rem;
+	transition: opacity 150ms;
+}
+.db3-site-sign-up:hover { opacity: 0.85; }
 .db3-site-navigation a:hover,
 .db3-site-navigation a[aria-current],
 .db3-site-sign-in:hover { color: var(--brand-fg, var(--accent-fg)); }
@@ -75,6 +91,14 @@ const { resolvedTheme, setMode } = useTheme();
 	border-radius: 0.125rem;
 	outline: 2px solid var(--ring);
 	outline-offset: 4px;
+}
+
+@media (max-width: 26rem) {
+	.db3-site-header { padding-inline: 1rem; column-gap: 0.5rem; }
+	.db3-site-actions { gap: 0.5rem; }
+	.db3-site-sign-up { padding-inline: 0.625rem; }
+	.db3-site-sign-up svg { display: none; }
+	.db3-site-navigation { column-gap: 0.75rem; }
 }
 
 @media (min-width: 40rem) {

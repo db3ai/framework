@@ -9,6 +9,25 @@ import type {
 	SchemaValue,
 } from './contracts';
 import { normalizeSchemaColumnType, normalizeSchemaValue } from './ModelSchemaCollector';
+import { diffSchemaSnapshots } from './SchemaDiffer';
+
+/** Catalog state and compatibility for the requested version-one snapshot. */
+export interface SchemaInspectionReport {
+	schemaMatches: boolean;
+	compatible: boolean;
+	observed: SchemaSnapshot;
+}
+
+/** Compares reviewed model requirements to live catalog metadata without touching application rows. */
+export async function inspectSchemaState(db: Knex, desired: SchemaSnapshot, dialect: DatabaseDialect): Promise<SchemaInspectionReport> {
+	const observed = await inspectDatabaseSchema(db, desired, dialect);
+	const plan = diffSchemaSnapshots(observed, desired);
+	return {
+		schemaMatches: plan.safeChanges.length === 0 && plan.blockedChanges.length === 0,
+		compatible: plan.safeChanges.length === 0 && plan.blockedChanges.every(change => change.operation === 'tighten_column_nullability'),
+		observed,
+	};
+}
 
 interface MariaDbTableRow {
 	tableName?: unknown;
@@ -59,8 +78,13 @@ export async function inspectDatabaseSchema(
 	desired: SchemaSnapshot,
 	dialect: DatabaseDialect,
 ): Promise<SchemaSnapshot> {
+	const unsupportedDialect = 'Automatic database schema inspection currently supports MariaDB only.';
 	if (dialect.name !== 'mariadb' || desired.dialect !== 'mariadb') {
-		throw new Error('Automatic database schema inspection currently supports MariaDB only.');
+		throw new Error(unsupportedDialect);
+	}
+	const server = await db.select<{ version: string }[]>(db.raw('VERSION() AS version')).first();
+	if (typeof server?.version !== 'string' || !server.version.toLowerCase().includes('mariadb')) {
+		throw new Error(unsupportedDialect);
 	}
 
 	if (desired.tables.length === 0) {
@@ -122,7 +146,9 @@ async function inspectTable(
 	foreignKeyRows: readonly MariaDbForeignKeyRow[],
 	checkConstraintRows: readonly MariaDbCheckConstraintRow[],
 ): Promise<SchemaTable> {
-	const databaseIndexes = await dialect.getTableIndexes(db, desired.name);
+	const databaseIndexes = (await dialect.getTableIndexes(db, desired.name))
+		.filter(index => (!index.otherMethod || (index.otherMethod === 'HASH' && index.unique))
+			&& index.columns.every(column => column.prefixLength === undefined));
 	const columns = desired.columns.flatMap(desiredColumn => {
 		const row = columnRows.find(columnRow => {
 			return stringValue(columnRow.tableName) === desired.name
@@ -144,12 +170,12 @@ async function inspectTable(
 		return index ? [normalizeDatabaseIndex(index, desiredIndex)] : [];
 	});
 	const foreignKeys = desired.foreignKeys.flatMap(desiredForeignKey => {
-		const row = foreignKeyRows.find(candidate => {
+		const rows = foreignKeyRows.filter(candidate => {
 			return stringValue(candidate.tableName) === desired.name
 				&& stringValue(candidate.name) === desiredForeignKey.name;
 		});
 
-		return row ? [normalizeDatabaseForeignKey(row, desiredForeignKey)] : [];
+		return rows.length === 1 ? [normalizeDatabaseForeignKey(rows[0]!, desiredForeignKey)] : [];
 	});
 
 	return {
@@ -234,12 +260,11 @@ function normalizeMariaDbJsonAlias(
 	const hasJsonValidation = checkConstraintRows.some(row => {
 		if (stringValue(row.tableName) !== tableName) return false;
 
-		const clause = stringValue(row.checkClause)
-			?.toLowerCase()
-			.replace(/[`"']/g, '')
-			.replace(/\s+/g, '');
-
-		return clause?.includes(`json_valid(${desired.name.toLowerCase()})`) ?? false;
+		let clause = stringValue(row.checkClause)?.trim();
+		while (clause?.startsWith('(') && clause.endsWith(')')) clause = clause.slice(1, -1).trim();
+		const match = clause?.match(/^json_valid\s*\(\s*(?:`((?:[^`]|``)+)`|([a-z_][a-z_0-9$]*))\s*\)$/i);
+		const name = (match?.[1]?.replaceAll('``', '`') ?? match?.[2])?.toLowerCase();
+		return name === desired.name.toLowerCase();
 	});
 
 	return hasJsonValidation ? 'json' : physicalType;
@@ -247,7 +272,7 @@ function normalizeMariaDbJsonAlias(
 
 /**
  * Normalizes one installed index while treating unspecified model ordering as
- * dialect-default ordering.
+ * dialect-default ordering. Hash-backed uniqueness has no sort direction.
  *
  * @param installed - MariaDB index metadata.
  * @param desired - Desired index definition.
@@ -263,7 +288,7 @@ function normalizeDatabaseIndex(
 			const desiredColumn = desired.columns[position];
 			const normalized = { name: column.name } as SchemaIndex['columns'][number];
 
-			if (desiredColumn?.order && column.order) {
+			if (desiredColumn?.order && column.order && installed.otherMethod !== 'HASH') {
 				normalized.order = column.order;
 			}
 
@@ -379,18 +404,31 @@ function normalizeDatabaseDefault(
 	};
 }
 
+const mariaDbLiteralEscapes: Readonly<Record<string, string>> = {
+	'0': '\0',
+	b: '\b',
+	n: '\n',
+	r: '\r',
+	t: '\t',
+	Z: '\u001a',
+	'\\': '\\',
+	"'": "'",
+};
+
 /**
- * Removes MariaDB's optional SQL quoting around literal defaults.
+ * Restores literal text from MariaDB's quoted column-default metadata.
  *
  * @param value - Raw COLUMN_DEFAULT string.
- * @returns Unquoted literal with escaped quotes restored.
+ * @returns The decoded static literal or the original unquoted metadata.
  */
 function unquoteMariaDbDefault(value: string): string {
 	if (value.length < 2 || value[0] !== "'" || value.at(-1) !== "'") {
 		return value;
 	}
 
-	return value.slice(1, -1).replace(/''/g, "'");
+	return value.slice(1, -1).replace(/''|\\[0bnrtZ\\']/g, token =>
+		token === "''" ? "'" : mariaDbLiteralEscapes[token[1]!]!,
+	);
 }
 
 /**
@@ -409,6 +447,7 @@ async function readTableRows(
 			tableName: 'TABLE_NAME',
 		})
 		.whereRaw('TABLE_SCHEMA = DATABASE()')
+		.where('TABLE_TYPE', 'BASE TABLE')
 		.whereIn('TABLE_NAME', tableNames);
 }
 
@@ -455,6 +494,7 @@ async function readForeignKeyRows(
 			constraints: 'information_schema.REFERENTIAL_CONSTRAINTS',
 		}, function joinConstraints() {
 			this.on('constraints.CONSTRAINT_SCHEMA', '=', 'keys.CONSTRAINT_SCHEMA')
+				.andOn('constraints.TABLE_NAME', '=', 'keys.TABLE_NAME')
 				.andOn('constraints.CONSTRAINT_NAME', '=', 'keys.CONSTRAINT_NAME');
 		})
 		.select({
@@ -467,6 +507,7 @@ async function readForeignKeyRows(
 			onUpdate: 'constraints.UPDATE_RULE',
 		})
 		.whereRaw('keys.CONSTRAINT_SCHEMA = DATABASE()')
+		.whereRaw('keys.REFERENCED_TABLE_SCHEMA = DATABASE()')
 		.whereIn('keys.TABLE_NAME', tableNames)
 		.whereNotNull('keys.REFERENCED_TABLE_NAME');
 }

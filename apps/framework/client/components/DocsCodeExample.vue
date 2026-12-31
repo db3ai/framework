@@ -1,33 +1,18 @@
 <script setup lang="ts">
-import { DomCodeBlock } from '@getdom/studio/vue';
+import { highlightCode } from '../codeHighlight';
 import { CheckCircle2, Copy, ListChecks } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import type { DocCodeSample } from '../docs';
 import DocsInlineText from './DocsInlineText.vue';
 
-defineProps<{
+const props = defineProps<{
 	sample: DocCodeSample;
 }>();
 
 const copiedTarget = ref<'source' | 'output' | ''>('');
 
-type CodeLanguage = 'html' | 'md' | 'vue' | 'ts' | 'js' | 'bash' | 'txt' | 'css' | 'json' | 'python' | 'sh' | 'sql';
-
-/**
- * Normalizes documentation language names for DOM Studio's highlighter.
- *
- * @param language - Language recorded by the imported example.
- * @returns Supported DOM Studio language identifier.
- */
-function codeLanguage(language: string): CodeLanguage {
-	if (language === 'typescript') return 'ts';
-	if (language === 'javascript') return 'js';
-	if (language === 'shell') return 'bash';
-
-	const supported = ['html', 'md', 'vue', 'ts', 'js', 'bash', 'txt', 'css', 'json', 'python', 'sh', 'sql'] as const;
-
-	return supported.includes(language as CodeLanguage) ? language as CodeLanguage : 'txt';
-}
+const sourceHtml = computed(() => highlightCode(props.sample.code, props.sample.language));
+const outputHtml = computed(() => highlightCode(props.sample.output ?? '', props.sample.outputLanguage));
 
 /**
  * Copies one example value and briefly confirms the successful action.
@@ -54,12 +39,7 @@ async function copyExample(value: string, target: 'source' | 'output'): Promise<
 					{{ copiedTarget === 'source' ? 'Copied' : 'Copy code' }}
 				</button>
 			</div>
-			<DomCodeBlock
-				:code="sample.code"
-				:lang="codeLanguage(sample.language)"
-				:framed="false"
-				theme-mode="dark"
-			/>
+			<div v-html="sourceHtml" />
 		</div>
 
 		<div v-if="sample.output" class="docs-example-output">
@@ -73,12 +53,7 @@ async function copyExample(value: string, target: 'source' | 'output'): Promise<
 					{{ copiedTarget === 'output' ? 'Copied' : 'Copy output' }}
 				</button>
 			</div>
-			<DomCodeBlock
-				:code="sample.output"
-				:lang="codeLanguage(sample.outputLanguage ?? 'txt')"
-				:framed="false"
-				theme-mode="dark"
-			/>
+			<div v-html="outputHtml" />
 		</div>
 
 		<div v-if="sample.explanation?.length" class="docs-example-explanation">

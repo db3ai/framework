@@ -104,7 +104,13 @@ export interface AgentRunContext {
 /**
  * Executable Agents SDK tool with the app's frontend metadata attached.
  */
-export type AgentTool = Tool<any> & AgentToolDefinition;
+export type AgentTool = Tool<any> & AgentToolDefinition & {
+	/**
+	 * Called once when the run that offered the tool ends, however it ends, so a tool can
+	 * release what it still holds, such as commands left running in the background.
+	 */
+	close?(): Promise<void> | void;
+};
 
 /**
  * Executable function tool with the app's frontend metadata attached.
@@ -202,8 +208,10 @@ export interface AgentPersistenceState {
 	traceId: string;
 	/** The wallet this top-level run holds credits in before each provider call; null or absent holds nothing. */
 	creditWallet?: { ownerId: string; wallet?: string; bucket: string } | null;
-	/** What this attempt's provider calls have cost so far (USD), before the attempt's usage is saved. */
+	/** Observed model-call costs for this SDK attempt, including usage it has already checkpointed. */
 	creditAttemptCostUSD?: number;
+	/** Worst-case cost of calls with an uncertain outcome and no observed usage. */
+	creditUncertainCostUSD?: number;
 	startTimeMs: number;
 	metadata: Record<string, string>;
 	/**
@@ -216,6 +224,12 @@ export interface AgentPersistenceState {
 	hostedToolUsage: Record<string, number>;
 	/** Hosted provider-tool call ids already counted for this attempt. */
 	hostedToolCallIds: Set<string>;
+	/** Hosted provider-tool receipts already admitted for this attempt. */
+	hostedToolReceiptIds?: Set<string>;
+	/** Opaque provider identity attached to terminal native tool receipts. */
+	hostedToolAccount?: string;
+	/** Original provider account required by this delivery's native tool continuation. */
+	recoveredHostedToolAccount?: string;
 	/** URL citations collected from the current provider attempt. */
 	citations: AgentCitation[];
 	/**
@@ -225,6 +239,8 @@ export interface AgentPersistenceState {
 	 * keeps the original call arguments here until the matching result arrives.
 	 */
 	toolArgumentsByCallId: Record<string, unknown>;
+	/** Ensures a mutating SDK tool has an admitted call before it publishes a side effect. */
+	checkpointToolCall?: (call: unknown) => Promise<void>;
 }
 
 /**

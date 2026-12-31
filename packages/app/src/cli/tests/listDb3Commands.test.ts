@@ -19,9 +19,10 @@ describe('visual command discovery', () => {
 			await mkdir(join(directory, 'server'));
 			await writeFile(join(directory, 'server/cli.config.mjs'), `export default { createApp() { throw new Error('Must not boot'); }, commands: [{ name: 'demo:inspect', description: 'Inspect', run() {} }] };`);
 			const commands = await listDb3Commands({ directory });
-			expect(commands.map(command => command.name)).toEqual(['repl', 'list', 'agents:list', 'agents:run', 'build:server', 'queue:make-job', 'queue:work', 'queue:dispatch', 'queue:retry', 'scheduler:list', 'scheduler:run', 'scheduler:history', 'demo:inspect']);
+			expect(commands.map(command => command.name)).toEqual(['repl', 'list', 'agents:list', 'agents:run', 'build:server', 'queue:make-job', 'queue:work', 'queue:dispatch', 'queue:retry', 'queue:failed', 'scheduler:list', 'scheduler:keep', 'scheduler:run', 'scheduler:history', 'demo:inspect']);
 			expect(commands[0]!.interactive).toBe(true);
 			expect(commands.find(command => command.name === 'queue:work')).toMatchObject({ aliases: ['queue'], execution: 'worker', interactive: true });
+			expect(commands.find(command => command.name === 'scheduler:keep')).toMatchObject({ execution: 'once', interactive: false });
 			expect(commands.find(command => command.name === 'scheduler:work')).toBeUndefined();
 			await writeFile(join(directory, 'server/cli.config.mjs'), 'export default {};');
 			await expect(listDb3Commands({ directory })).rejects.toThrow('commands array');

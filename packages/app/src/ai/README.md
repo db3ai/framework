@@ -74,17 +74,27 @@ supplying its ID with matching user, scope and agent identity.
 ### Show an agent files
 
 `input(message, files)` takes up to eight media file ids and gives the model those
-files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown and text.
+files with the message: images, PDF, Word, Excel, CSV, TSV, Markdown, text and
+videos (MP4, QuickTime, WebM).
 Store them through an [upload route](../apps/README.md#upload-routes-one-way-files-come-in)
 first (`AGENT_FILE_TYPES` lists the kinds, exported from `@db3.ai/app/ai`), then check the caller may read each
 file; the agent does not. Other types are refused before the run starts.
 
 - Images are scaled to 1600 px WebP and shown as pictures.
+- Videos are never sent to the model: it gets one line with the file's name, id,
+  type and size. Give the agent a tool to work with the file, such as one that
+  copies it into a coding workspace with an [`appRouteLink`](../apps/README.md#short-lived-links),
+  where it can convert it and look at frames. The `web-video` skill explains that work.
 - Documents are uploaded to the OpenAI account once, streamed from storage, and
   sent by file id. The id is kept in the media file's `meta.aiFiles` for that
   account, so later turns do not upload again. OpenAI reads PDFs as text and page
   images, Word as text, and the first 1,000 rows of each sheet with a summary.
   A run that sends a document uses only the OpenAI provider, which holds the file.
+- OpenAI reads Word documents as text only, so the pictures inside a `.docx` are
+  sent after it as images, through `app().media.documentImages()`. Each follows a
+  line with its media id, alt text and the text just before and after it, so the
+  model knows where it sat and can hand the id to a tool, such as one that copies
+  it into the app. Pictures it cannot read, such as EMF charts, are named instead.
 - When files are attached, the agent also gets `read_attached_rows`, which reads
   any rows of an attached CSV, TSV or `.xlsx` through `app().media.readRows()`,
   so it can look past the first 1,000. Set `attachedRowsPerRead` (200 by default)
@@ -302,7 +312,8 @@ for the provider contract.
 ## Coding agents
 
 `codingTools(workspace)` returns the native Responses `shell` and `apply_patch`
-tools plus Codex-style `update_plan` and `view_image`. `CODING_AGENT_INSTRUCTIONS` holds coding
+tools plus Codex-style `update_plan` and `view_image`, and `running_command` for
+long commands. `CODING_AGENT_INSTRUCTIONS` holds coding
 instructions adapted from Codex (Apache-2.0), including a short review checklist
 for visual work; append your workspace facts. A
 `CodingWorkspace` runs a command and reads, writes or deletes files; paths are
@@ -312,15 +323,83 @@ outside the source), which reads nothing `run` could not already read.
 `readImageThroughShell(workspace, path, maxBytes)` implements it with `run` and base64,
 so a workspace needs no binary file operation; keep `maxBytes` within 3/4 of its output limit.
 
+`maxOutputLength` (20,000 characters by default) caps each command's stdout and
+stderr; a `shell` call may ask for less. When the model asks for more, output is
+still cut at your limit, but the result repeats the call's own
+`max_output_length`, because the Responses API refuses a result whose value
+differs ("max_output_length in shell_call_output … and shell_call … do not match").
+
+```ts
+codingTools(workspace, { maxOutputLength: 50_000 });
+```
+
 `view_image` lets the model look at a screenshot it took. The image is scaled to
 fit 2048px and sent as WebP in that turn only: the saved tool result is a JSON
 note with the path and size, so history and replays never carry image data. `LocalCodingWorkspace` is
 unsandboxed, for tests and trusted local work. Pass `signal: () => this.runSignal`
 so Stop ends running commands. Saved calls replay as native items.
 
+### Long commands, such as test suites
+
+`shell` waits `checkInMs` (30 seconds by default) for each command. A command
+still running then comes back to the model with its output so far, how long it
+has run and how long it has been quiet, and keeps running. The model looks at that
+and decides with `running_command` to wait again (`action: "wait"`, up to
+`seconds`, returning as soon as the command ends) or to stop it (`action: "stop"`).
+So a slow test run is the model's judgement call, not a fixed cut-off, and a
+person's steering message reaches it at each check-in. `defaultTimeoutMs` (10
+minutes) and `maxTimeoutMs` (30 minutes) remain the hard limits. Commands still
+running when the turn ends are stopped: tools may define `close()`, which the
+agent calls once when the run ends.
+
+A workspace that calls `onOutput` streams output as it is printed. The model then
+sees it at each check-in, and people see the latest lines live as `tool.progress`
+of the `shell` call (`data.output` holds the last 4,000 characters, about every
+two seconds). Live progress is never saved, and ordinary views get it only
+through `ai.streaming.projectToolProgress`, which decides what people see (for
+example only `shell` output, shortened); without it only admins see progress. A workspace that does not stream still works; output then arrives
+when the command ends. `CODING_AGENT_INSTRUCTIONS` also asks the model to run
+only the tests for what it changed while iterating, the whole suite once before
+finishing, and to keep tests fast.
+
+```ts
+import { codingTools, type CodingWorkspace } from '@db3.ai/app/ai';
+
+class ContainerWorkspace implements CodingWorkspace {
+	/** Streams each piece of output as the container prints it. */
+	async run(command: string, { timeoutMs, signal, onOutput }: Parameters<CodingWorkspace['run']>[1]) {
+		const process = this.container.exec(['bash', '-lc', command], { timeoutMs, signal });
+		process.stdout.on('data', chunk => onOutput?.({ stream: 'stdout', text: String(chunk) }));
+		process.stderr.on('data', chunk => onOutput?.({ stream: 'stderr', text: String(chunk) }));
+		return process.result();
+	}
+	// readFile, writeFile, deleteFile and readImage as before.
+}
+
+// In an agent: check in every 20 seconds and allow up to 15 minutes per command.
+protected tools(): AgentTool[] {
+	return codingTools(this.workspace, { signal: () => this.runSignal, checkInMs: 20_000, defaultTimeoutMs: 900_000 });
+}
+```
+
 `app().ai.conversations.steer({ conversationId, message, files?, idempotencyKey })`
 adds an authorized message, with optional media file ids, to a running turn before its next model call. It returns
 `accepted: false` when idle; queue a followup then. Late messages become followups.
+
+A message waits for the turn's next model call, which can be minutes away during a
+long command. To send it now, call
+`app().ai.conversations.interrupt({ conversationId })` after authorizing the sender.
+The running turn stops its model call and tools (the run signal aborts), keeps its
+saved work, settles its usage and ends with `run.error` code `agent_interrupted`;
+its unread steering starts the next turn at once. It returns `interrupted: false`
+when no turn is running or every message was already read. `onSteered(messages, how)`
+tells an agent each message was `read` by the running turn or became a `followup`.
+
+```ts
+await app().ai.conversations.steer({ conversationId, message: 'Use the blue logo instead', idempotencyKey });
+// The person pressed "Send now": stop the current step and start on the message.
+await app().ai.conversations.interrupt({ conversationId });
+```
 
 ## Agent skills
 
@@ -356,8 +435,9 @@ class SupportAgent extends Agent<SupportContext> {
 `builtInSkills()` returns the skills that ship with the framework: `db3-cloud`,
 `db3-framework`, `db3-app-features`, `design-basics`, `design-direction`,
 `landing-pages`, `dashboards`, `forms`, `charts`, and the design systems
-`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom` and
-`design-system-shadcn-vue`. Their source is `packages/app/skills/<name>/`; after
+`design-system-plain-css`, `design-system-tailwind`, `design-system-getdom`,
+`design-system-shadcn-vue`, and `web-video` (converting a person's video for a
+site, frames, playback checks). Their source is `packages/app/skills/<name>/`; after
 changing one, run `npm run skills:build` to regenerate
 `src/ai/skills/builtInSkills.generated.ts` (a test fails when it is stale).
 
@@ -531,7 +611,7 @@ credits: { bucket: 'ai', wallet: async scope => ({ ownerId: await organizationOf
 
 ## Models and cost estimates
 
-Select `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol` or `gpt-6-luna` through a per-call `model`
+Select `gpt-6.3-astra`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol` or `gpt-6-luna` through a per-call `model`
 override or a named agent model in your app's AI config. Astra is intended for
 the hardest tasks, Sol for demanding agent workflows, and Luna for focused,
 high-volume work. OpenAI agents already use the Responses API required for
@@ -544,11 +624,13 @@ tasks before a production rollout.
 
 The shared `AI_MODEL_PRICING` table was checked against
 [OpenAI's API prices](https://developers.openai.com/api/docs/pricing) on
-2026-09-25, with GPT-6.1 Sol added and verified on 2026-10-27.
+2026-09-25, with GPT-6.1 Sol added and verified on 2026-10-27 and GPT-6.3 Astra
+on 2026-12-25.
 Standard USD prices per million tokens are:
 
 | Model | Input | Cache read | Cache write | Output |
 | --- | ---: | ---: | ---: | ---: |
+| `gpt-6.3-astra` | $8.00 | $0.40 | $10.00 | $40.00 |
 | `gpt-6-astra` | $10.00 | $1.00 | $12.50 | $50.00 |
 | `gpt-6.1-sol` | $2.00 | $0.10 | $2.50 | $10.00 |
 | `gpt-6-sol` | $2.00 | $0.20 | $2.50 | $10.00 |
@@ -573,7 +655,8 @@ tool turns use the same tier. Separate calls inside tools do not inherit it.
 Nondefault tiers require an entirely OpenAI provider chain.
 
 For supported models, Flex token rates are half Standard and Fast/Priority
-rates are twice Standard. GPT-6.2 Astra and Sol do not have a Flex rate card.
+rates are twice Standard. GPT-6.3 Astra and GPT-6.2 Astra and Sol do not have a Flex
+rate card, and GPT-6.3 Astra has no Ultrafast mode.
 Ultrafast is 6x Standard for GPT-6 Astra and GPT-6.1 Sol. For GPT-6.2 Astra
 and Sol it is 3x Standard through February 28, 2027, then 6x from March 1,
 2027 (Pacific time). Cache writes with a reported 12-hour lifetime use 2.5x

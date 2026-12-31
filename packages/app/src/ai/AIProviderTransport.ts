@@ -1,20 +1,47 @@
 import { AIProviderRetryError } from './AIProviderRetryError';
+import { AIProviderBudgetDeniedError } from './AIProviderBudgetDeniedError';
 import { AIProviderStoppedError } from './AIProviderStoppedError';
 import { AIProviderTimeoutError } from './AIProviderTimeoutError';
+import { AIAllowanceExceededError } from './AIErrors';
+import { BillingCreditsExhaustedError } from '../billing/BillingErrors';
 import type { AIProviderAttempt } from './contracts/Providers';
 import { isNetworkFailure } from './AIFailover';
 import { ProviderSseObserver } from './ProviderSseObserver';
+import { providerReportedCost, summarizeProviderReportedCosts, type ProviderReportedCost, type ProviderReportedCostSummary } from './ProviderCosts';
 import { safeProviderRequestId } from './providerFailureDiagnostics';
-import { isOpenAIQuotaError, openAIProviderError } from './OpenAIProviderError';
+import { AIContextLimitError, isOpenAIContextLimitError, isOpenAIQuotaError, openAIProviderError } from './OpenAIProviderError';
+
+/** Physical model dispatches and their unique authoritative response costs. */
+interface ReportedBilling {
+	requests: number;
+	costs: Map<string, ProviderReportedCost>;
+}
 
 /** Observes provider failures for one request without blocking another request, run or credential. */
 export class AIProviderTransport {
 	readonly #requestFailures = new WeakMap<AIProviderAttempt, Error>();
 	readonly #retryCounts = new WeakMap<AIProviderAttempt, number>();
+	readonly #reportedCosts = new WeakMap<AIProviderAttempt, ReportedBilling>();
+
+	/** Accounts for one dispatch on an SDK attempt with a supported provider billing contract. */
+	#startBillingObservation(attempt: AIProviderAttempt): ReportedBilling | undefined {
+		if (attempt.provider !== 'openrouter' && attempt.provider !== 'xai') return;
+		const billing = this.#reportedCosts.get(attempt) ?? { requests: 0, costs: new Map() };
+		billing.requests++;
+		this.#reportedCosts.set(attempt, billing);
+		return billing;
+	}
+
+	/** Returns known billed cost and includes a complete total only with dispatch-level coverage. */
+	reportedCost(attempt: AIProviderAttempt): ProviderReportedCostSummary | null {
+		const billing = this.#reportedCosts.get(attempt);
+		return billing ? summarizeProviderReportedCosts(billing.costs, billing.requests) : null;
+	}
 
 	/** Normalizes availability failures; ordinary queue retries still spend their configured attempt budget. */
 	#failure(attempt: AIProviderAttempt, error: unknown, retryAfterMs?: number): Error | null {
 		if (isRequestCancellation(error)) return null;
+		if (isOpenAIContextLimitError(error)) return new AIContextLimitError();
 		const details = openAIProviderError(error);
 		if (isOpenAIQuotaError(error)) return new AIProviderStoppedError('quota', details.code, details);
 		if (!isTransientProviderFailure(error)) return null;
@@ -31,21 +58,37 @@ export class AIProviderTransport {
 	transport(attempt: AIProviderAttempt, fetcher: typeof fetch): typeof fetch {
 		return async (url, init) => {
 			this.#requestFailures.delete(attempt);
+			const billing = this.#startBillingObservation(attempt);
+			let billedResponseId: string | undefined;
+			/** Retains one authoritative response per dispatch and deduplicates repeated frames or receipts. */
+			const observeBilledCost = (payload: { id?: unknown } | null): void => {
+				if (!billing) return;
+				const cost = providerReportedCost(attempt.provider, payload, payload?.id);
+				if (!cost || (billedResponseId !== undefined && billedResponseId !== cost.responseId)) return;
+				billedResponseId = cost.responseId;
+				billing.costs.set(cost.responseId, cost);
+			};
 			let response: Response;
 			try { response = await fetcher(url, init); }
 			catch (error) {
+				if (error instanceof AIProviderBudgetDeniedError || error instanceof AIAllowanceExceededError || error instanceof BillingCreditsExhaustedError) {
+					if (billing) billing.requests--;
+					this.#requestFailures.set(attempt, error);
+					throw error;
+				}
 				const decision = this.#failure(attempt, error) ?? error;
 				// The SDK replaces a failed fetch with its own connection error; keep the named timeout.
 				if (error instanceof AIProviderTimeoutError) this.#requestFailures.set(attempt, decision as Error);
 				throw decision;
 			}
 			if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-				let payload: { error?: unknown; response?: { error?: unknown } } | null;
+				let payload: { id?: unknown; error?: unknown; response?: { error?: unknown } } | null;
 				try { payload = await response.clone().json() as typeof payload; }
 				catch (error) {
 					if (!(error instanceof SyntaxError)) throw this.#failure(attempt, error) ?? error;
 					payload = null;
 				}
+				observeBilledCost(payload);
 				const error = payload?.error ?? payload?.response?.error;
 				if (!response.ok || error) {
 					const decision = this.#failure(attempt, { error, status: response.status, requestId: response.headers.get('x-request-id') }, providerRetryDelay(response));
@@ -64,10 +107,20 @@ export class AIProviderTransport {
 				let event;
 				try { event = JSON.parse(data); } catch { observer.invalidate(); return; }
 				if (!event || typeof event !== 'object' || Array.isArray(event)) { observer.invalidate(); return; }
+				if (event.type === 'response.completed' || event.type === 'response.failed' || event.type === 'response.incomplete') {
+					observeBilledCost(event.response ?? null);
+				} else if (!attempt.supportsResponsesApi && event.usage) {
+					observeBilledCost(event);
+				}
 				const error = event.error ?? event.response?.error ?? (event.type === 'error' ? event : null);
 				if (error) {
 					observer.invalidate();
-					if (isOpenAIQuotaError({ error }) || isTransientProviderFailure({ error })) {
+					if (isOpenAIContextLimitError({ error })) {
+						const decision = new AIContextLimitError();
+						transport.#requestFailures.set(attempt, decision);
+						// A terminal Responses payload carries accounting for the agent's model adapter.
+						if (event.type === 'error' || !event.response) throw decision;
+					} else if (isOpenAIQuotaError({ error }) || isTransientProviderFailure({ error })) {
 						const decision = transport.#failure(attempt, { error, status: response.status, requestId: response.headers.get('x-request-id') }, providerRetryDelay(response));
 						if (decision) { transport.#requestFailures.set(attempt, decision); throw decision; }
 					}
@@ -98,7 +151,7 @@ export class AIProviderTransport {
 						controller.enqueue(item.value);
 					} catch (error) {
 						await reader.cancel().catch(() => {});
-						const decision = error instanceof AIProviderRetryError || error instanceof AIProviderStoppedError ? error : transport.#failure(attempt, error);
+						const decision = error instanceof AIProviderRetryError || error instanceof AIProviderStoppedError || error instanceof AIContextLimitError ? error : transport.#failure(attempt, error);
 						if (decision instanceof AIProviderRetryError && !decision.diagnostics.requestId) decision.diagnostics.requestId = safeProviderRequestId(response.headers.get('x-request-id'));
 						controller.error(decision ?? error);
 					}

@@ -1,9 +1,21 @@
+import { editionPages } from './guideSections';
+import { firstSteps, guidePath, orientation } from './guideNavigation';
+import { versions } from './generated/guide-index';
+import { editionIndexPath, editionReleases } from './editionGuides';
+import { editionPath } from './siteRoutes';
 import { articleSections, articleReferencePath } from './articleContent';
 import { docAreas, docArticles, type DocArticle, type DocCodeSample } from './docs';
 import { documentationSourceContent } from './generated/documentation-sources';
 import { frameworkAuthority } from './generated/framework-authority';
 import { frameworkPackageMetadata } from './generated/framework-metadata';
 import { learningCourses, learningPath } from './learning';
+
+/** Mirror the orientation and ordered service links in each language's Markdown. */
+export function guideIntroduction(language: Parameters<typeof guidePath>[0], version: string, origin: string): string {
+	return ['## Follow a request through the app', orientation, ...firstSteps.map(([id, label]) =>
+		'- [' + label + '](' + new URL(guidePath(language, version, id) + '.md', origin) + ')',
+	)].join('\n\n');
+}
 
 /** Canonical production origin for the db3.ai documentation website. */
 export const DEFAULT_DOCUMENTATION_ORIGIN = 'https://db3.ai';
@@ -29,6 +41,8 @@ function renderSharedCodeSample(sample: DocCodeSample, location: string, referen
 export interface DocumentationMarkdownOptions {
 	/** Absolute public origin used for canonical links. */
 	origin?: string;
+	/** Release-specific records for related links and summaries. */
+	catalogue?: DocArticle[];
 	/** Whether to link the supporting service reference; the instructional body always matches HTML. */
 	includeSourceDocument?: boolean;
 	/** Internal full-export registry: identical code is rendered once, then linked. */
@@ -62,6 +76,9 @@ export function documentationArticleMarkdown(
 		].join('\n'),
 	];
 
+	if (article.id === 'welcome' || article.id === 'app') {
+		blocks.push(guideIntroduction('typescript', 'main', origin));
+	}
 	if (article.steps?.length) {
 		blocks.push([
 			'## Workflow',
@@ -110,7 +127,7 @@ export function documentationArticleMarkdown(
 	}
 
 	const relatedArticles = (article.relatedIds ?? [])
-		.map(id => docArticles.find(candidate => candidate.id === id))
+		.map(id => (options.catalogue ?? docArticles).find(candidate => candidate.id === id))
 		.filter((candidate): candidate is DocArticle => Boolean(candidate));
 
 	if (article.additionalTestPaths?.length) {
@@ -123,7 +140,9 @@ export function documentationArticleMarkdown(
 	if (relatedArticles.length) {
 		blocks.push([
 			'## Related documentation',
-			...relatedArticles.map(candidate => `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)}): ${candidate.summary}`),
+			...relatedArticles.map(candidate => options.sharedCodeReferences
+				? `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)})`
+				: `- [${candidate.title}](${articleMarkdownUrl(candidate, origin)}): ${candidate.summary}`),
 		].join('\n'));
 	}
 
@@ -176,6 +195,12 @@ export function llmsText(options: DocumentationMarkdownOptions = {}): string {
 			...articles.map(article => documentationIndexEntry(article, origin)),
 		].join('\n'));
 	}
+
+	blocks.push([
+		'## Language and release indexes',
+		...versions.map(({ version }) => '- [TypeScript ' + version + '](' + new URL(editionPath('typescript', version, 'llms.txt'), origin) + ') — release reference.'),
+		...editionReleases.map(release => `- [${release.label}](${new URL(editionIndexPath(release), origin)}) — ${release.language === 'typescript' ? 'Notes ' + release.version : 'v' + release.version} guides and shared contracts.`),
+	].join('\n'));
 
 	const verifiedArticles = docArticles.filter(article => article.verifiedExample || article.testPath);
 
@@ -289,6 +314,10 @@ export function documentationSitemapXml(options: DocumentationMarkdownOptions = 
 		new URL('/framework', origin).toString(),
 		new URL(learningPath(), origin).toString(),
 		...learningCourses.map(course => new URL(learningPath(course.id), origin).toString()),
+		...versions.flatMap(tag => tag.ids.map(id => new URL(editionPath('typescript', tag.version, id), origin).toString())),
+		...editionReleases.flatMap(release => editionPages(release).map(section =>
+			new URL(editionPath(release.language, release.version, section.id), origin).toString(),
+		)),
 		...docArticles.map(article => articleUrl(article, origin)),
 	];
 	const entries = urls.map(url => `\t<url>\n\t\t<loc>${xmlText(url)}</loc>\n\t</url>`).join('\n');

@@ -1,3 +1,6 @@
+import { editionPages } from '../client/guideSections';
+import { versions } from '../client/generated/guide-index';
+import { editionReleases } from '../client/editionGuides';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -232,7 +235,13 @@ test('complete AI context contains every registered article and verified source'
 	// Agent views (files with versions, download routes, view links) add their guide and README sections.
 	// Agent runs spending billing credits add their AI and Billing README sections.
 	// Credits wallets, plans and holds add the Billing guide.
-	assert.ok(contentBytes < 2_100_000, `Production llms-full.txt is ${productionBytes} bytes; content must fit the 2.10 MB budget plus ${mountOverhead} bytes of mount-path overhead`);
+	// The Markdown AI prompt box adds its console guide section and example.
+	// Account for the exact multi-language Notes reference separately and reject duplicates.
+	const starter = readFileSync(new URL('../../starter/README.md', import.meta.url), 'utf8');
+	const starterBytes = Buffer.byteLength(starter.replaceAll('https://db3.ai/framework/', 'https://db3.ai/'));
+	assert.equal(llmsFullText().split(starter.trim()).length, 2);
+	assert.ok(starterBytes < 100_000, 'Keep the Notes reference under 100 kB.');
+	assert.ok(contentBytes - starterBytes < 2_110_000, `Production llms-full.txt is ${productionBytes} bytes including ${starterBytes} bytes of Notes and ${mountOverhead} bytes of mount paths.`);
 	assert.doesNotMatch(document, /github\.com\/steve-obrien\/platform|git@github\.com:steve-obrien\/platform|\/Users\/steve\//);
 });
 
@@ -244,7 +253,7 @@ test('sitemap and robots discovery documents use canonical registry routes', () 
 	assert.match(sitemap, /<loc>https:\/\/docs\.example\.test\/framework\/docs\/welcome<\/loc>/);
 	assert.match(sitemap, /https:\/\/docs\.example\.test\/framework\/learn<\/loc>/);
 	assert.match(sitemap, /https:\/\/docs\.example\.test\/framework\/learn\/ai-features<\/loc>/);
-	assert.equal((sitemap.match(/<url>/g) ?? []).length, docArticles.length + learningCourses.length + 2);
+	assert.equal((sitemap.match(/<url>/g) ?? []).length, docArticles.length + learningCourses.length + editionReleases.reduce((count, release) => count + editionPages(release).length, versions.flatMap(tag => tag.ids).length) + 2);
 	assert.match(robots, /User-agent: \*/);
 	assert.match(robots, /Allow: \//);
 	assert.match(robots, /Sitemap: https:\/\/docs\.example\.test\/framework\/sitemap\.xml/);

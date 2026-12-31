@@ -1,5 +1,5 @@
 /** How the first bytes of an uploaded file are checked before anything is stored. */
-type Signature = 'png' | 'jpeg' | 'webp' | 'gif' | 'pdf' | 'zip' | 'ole' | 'text';
+type Signature = 'png' | 'jpeg' | 'webp' | 'gif' | 'pdf' | 'zip' | 'ole' | 'text' | 'isoMedia' | 'ebml';
 
 /** One kind of file an upload can accept. */
 export interface MediaUploadType {
@@ -33,6 +33,9 @@ export const MEDIA_UPLOAD_TYPES = {
 	tsv: { extensions: ['tsv'], mimeType: 'text/tab-separated-values', label: 'TSV', signature: 'text' },
 	markdown: { extensions: ['md', 'markdown'], mimeType: 'text/markdown', label: 'Markdown', signature: 'text' },
 	text: { extensions: ['txt'], mimeType: 'text/plain', label: 'text', signature: 'text' },
+	mp4: { extensions: ['mp4', 'm4v'], mimeType: 'video/mp4', label: 'MP4', signature: 'isoMedia' },
+	mov: { extensions: ['mov', 'qt'], mimeType: 'video/quicktime', label: 'QuickTime', signature: 'isoMedia' },
+	webm: { extensions: ['webm'], mimeType: 'video/webm', label: 'WebM', signature: 'ebml' },
 } as const satisfies Record<string, MediaUploadType>;
 
 /** Name of a kind of file an upload can accept. */
@@ -43,6 +46,9 @@ export const IMAGE_UPLOAD_TYPES = ['png', 'jpeg', 'webp', 'gif'] as const satisf
 
 /** Documents and spreadsheets: Word, PDF, Excel, CSV, Markdown and plain text. */
 export const DOCUMENT_UPLOAD_TYPES = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'tsv', 'markdown', 'text'] as const satisfies readonly MediaUploadTypeName[];
+
+/** Videos people film or export: MP4, QuickTime (.mov, what iPhones record) and WebM. Stored as they arrive; nothing decodes them. */
+export const VIDEO_UPLOAD_TYPES = ['mp4', 'mov', 'webm'] as const satisfies readonly MediaUploadTypeName[];
 
 /** Bytes of the first part of a file read to check its signature. */
 export const UPLOAD_SIGNATURE_BYTES = 12;
@@ -55,10 +61,21 @@ export const UPLOAD_SIGNATURE_BYTES = 12;
  * @returns The kind, or undefined when the extension is not one of them.
  */
 export function mediaUploadType(name: string, accepted: readonly MediaUploadTypeName[]): MediaUploadType | undefined {
+	const found = mediaUploadTypeName(name, accepted);
+	return found && MEDIA_UPLOAD_TYPES[found];
+}
+
+/**
+ * Finds the name of the accepted kind a file name says it is, such as `mov`.
+ *
+ * @param name - File name as sent.
+ * @param accepted - Kinds the caller takes.
+ * @returns The kind's name, or undefined when the extension is not one of them.
+ */
+export function mediaUploadTypeName(name: string, accepted: readonly MediaUploadTypeName[]): MediaUploadTypeName | undefined {
 	const extension = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
 	if (!extension) return;
-	const found = accepted.find(type => (MEDIA_UPLOAD_TYPES[type].extensions as readonly string[]).includes(extension));
-	return found && MEDIA_UPLOAD_TYPES[found];
+	return accepted.find(type => (MEDIA_UPLOAD_TYPES[type].extensions as readonly string[]).includes(extension));
 }
 
 /**
@@ -89,5 +106,9 @@ export function matchesUploadSignature(type: MediaUploadType, head: Buffer): boo
 		case 'zip': return starts(0x50, 0x4b, 0x03, 0x04);
 		case 'ole': return starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
 		case 'text': return head.length > 0 && !head.includes(0);
+		// MP4 and QuickTime are boxes: a 4-byte size, then a 4-byte type. Files start with `ftyp`;
+		// older QuickTime files start straight with a movie, data, padding or preview box.
+		case 'isoMedia': return ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].includes(head.subarray(4, 8).toString('latin1'));
+		case 'ebml': return starts(0x1a, 0x45, 0xdf, 0xa3);
 	}
 }

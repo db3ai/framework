@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
+import { createHash, ECDH } from 'node:crypto';
 import { app } from '../server/appContext';
 import { PushSubscriptionRecord } from './PushSubscriptionRecord';
 import { encryptPushPayload, vapidAuthorization, vapidKeysFromSeed, type VapidKeys } from './webPushCrypto';
+import { InvalidPushSubscription } from './InvalidPushSubscription';
 import type * as push from './contracts';
 
 /** Push services of the major browsers; a subscription must name one of these hosts. */
@@ -94,12 +95,14 @@ export class Push {
 
 	/** Checks the browser's subscription before it is saved. */
 	#validate(input: push.PushSubscriptionInput): push.PushSubscriptionInput {
-		const fail = (): never => { throw new Error('Invalid push subscription.'); };
+		const fail = (): never => { throw new InvalidPushSubscription(); };
 		if (!input || typeof input.endpoint !== 'string' || input.endpoint.length > 2048 || typeof input.keys?.p256dh !== 'string' || typeof input.keys.auth !== 'string') fail();
 		let url: URL;
 		try { url = new URL(input.endpoint); } catch { return fail(); }
 		if (url.protocol !== 'https:' || url.username || url.password || url.port || !this.#allowedHost(url.hostname)) fail();
-		if (Buffer.from(input.keys.p256dh, 'base64url').length !== 65 || Buffer.from(input.keys.auth, 'base64url').length !== 16) fail();
+		const point = Buffer.from(input.keys.p256dh, 'base64url');
+		if (point.length !== 65 || point[0] !== 4 || Buffer.from(input.keys.auth, 'base64url').length !== 16) fail();
+		try { ECDH.convertKey(point, 'prime256v1'); } catch { fail(); }
 		return { endpoint: url.href, keys: { p256dh: input.keys.p256dh, auth: input.keys.auth } };
 	}
 

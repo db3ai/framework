@@ -1,5 +1,6 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
+import type { DbRow } from '../db/FieldType';
 import { app } from '../server/appContext';
 import { AI_MESSAGE_ROLE } from './AiMessage';
 import type { AiConversation } from './AiConversation';
@@ -55,6 +56,8 @@ function iso(value: Date | string | null | undefined): string | null {
 
 /** The list shape of a saved conversation. */
 export function conversationListItem(conversation: AiConversation): ConversationListItem {
+	const createdAt = iso(conversation.createdAt);
+	const updatedAt = iso(conversation.updatedAt) ?? createdAt;
 	return {
 		id: String(conversation.id),
 		title: conversation.title,
@@ -64,9 +67,9 @@ export function conversationListItem(conversation: AiConversation): Conversation
 		agent: conversation.agent,
 		metadata: conversation.metadata ?? {},
 		status: conversation.streamState?.run.status ?? null,
-		createdAt: iso(conversation.createdAt),
-		updatedAt: iso(conversation.updatedAt),
-		cursor: `${iso(conversation.updatedAt) ?? ''}|${conversation.id}`,
+		createdAt,
+		updatedAt,
+		cursor: `${updatedAt ?? ''}|${conversation.id}`,
 	};
 }
 
@@ -79,20 +82,25 @@ export async function listConversations(family: ConversationFamily, input: Conve
 export async function findConversations(family: ConversationFamily, input: ConversationListInput = {}): Promise<AiConversation[]> {
 	const Conversation = app().ai.models.conversation;
 	const column = (name: string) => Conversation.getField(name).column;
+	const activityColumns = [column('updatedAt'), column('createdAt')];
+	const activity = 'COALESCE(??, ??)';
 	const limit = Math.min(50, Math.max(1, Math.trunc(input.limit ?? 20)));
 	const query = Conversation.where(app().ai.scopeField, family.scope).whereIn('agent', family.agents);
 	if (family.user) query.where('user', family.user); else query.whereNull('user');
 	if (input.exclude) query.where('id', '!=', input.exclude);
 	const [at, after] = (input.before ?? '').split('|');
-	// Ties on updatedAt continue by id, matching the order below.
-	if (at && after) query.whereRaw(`(${column('updatedAt')} < ? OR (${column('updatedAt')} = ? AND ${column('id')} < ?))`, [new Date(at), new Date(at), after]);
+	// Older direct conversations may only have a creation timestamp.
+	if (at && after) query.whereRaw(`(${activity} < ? OR (${activity} = ? AND ?? < ?))`,
+		[...activityColumns, new Date(at), ...activityColumns, new Date(at), column('id'), after]);
 	for (const word of (input.search ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
 		const pattern = `%${word.replace(/[\\%_]/g, character => `\\${character}`)}%`;
 		query.whereRaw(`(LOWER(COALESCE(${column('title')}, '')) LIKE ? OR LOWER(COALESCE(${column('summary')}, '')) LIKE ?)`, [pattern, pattern]);
 	}
 	const metadata = Object.entries(family.metadata ?? {});
-	const rows = await query.orderBy('updatedAt', 'desc').orderBy('id', 'desc').limit(metadata.length ? SCAN_LIMIT : limit).all();
+	const rows: DbRow[] = await query.toKnex().orderByRaw(`${activity} DESC`, activityColumns)
+		.orderBy(column('id'), 'desc').limit(metadata.length ? SCAN_LIMIT : limit);
 	return rows
+		.map(row => Conversation.fromDb(row, Conversation.getDb()))
 		.filter(row => metadata.every(([key, value]) => (row.metadata?.[key] ?? null) === value))
 		.slice(0, limit);
 }
