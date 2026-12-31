@@ -611,7 +611,7 @@ credits: { bucket: 'ai', wallet: async scope => ({ ownerId: await organizationOf
 
 ## Models and cost estimates
 
-Select `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol` or `gpt-6-luna` through a per-call `model`
+Select `gpt-6.3-astra`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol` or `gpt-6-luna` through a per-call `model`
 override or a named agent model in your app's AI config. Astra is intended for
 the hardest tasks, Sol for demanding agent workflows, and Luna for focused,
 high-volume work. OpenAI agents already use the Responses API required for
@@ -624,11 +624,13 @@ tasks before a production rollout.
 
 The shared `AI_MODEL_PRICING` table was checked against
 [OpenAI's API prices](https://developers.openai.com/api/docs/pricing) on
-2026-09-25, with GPT-6.1 Sol added and verified on 2026-10-27.
+2026-09-25, with GPT-6.1 Sol added and verified on 2026-10-27 and GPT-6.3 Astra
+on 2026-12-25.
 Standard USD prices per million tokens are:
 
 | Model | Input | Cache read | Cache write | Output |
 | --- | ---: | ---: | ---: | ---: |
+| `gpt-6.3-astra` | $8.00 | $0.40 | $10.00 | $40.00 |
 | `gpt-6-astra` | $10.00 | $1.00 | $12.50 | $50.00 |
 | `gpt-6.1-sol` | $2.00 | $0.10 | $2.50 | $10.00 |
 | `gpt-6-sol` | $2.00 | $0.20 | $2.50 | $10.00 |
@@ -653,7 +655,8 @@ tool turns use the same tier. Separate calls inside tools do not inherit it.
 Nondefault tiers require an entirely OpenAI provider chain.
 
 For supported models, Flex token rates are half Standard and Fast/Priority
-rates are twice Standard. GPT-6.2 Astra and Sol do not have a Flex rate card.
+rates are twice Standard. GPT-6.3 Astra and GPT-6.2 Astra and Sol do not have a Flex
+rate card, and GPT-6.3 Astra has no Ultrafast mode.
 Ultrafast is 6x Standard for GPT-6 Astra and GPT-6.1 Sol. For GPT-6.2 Astra
 and Sol it is 3x Standard through February 28, 2027, then 6x from March 1,
 2027 (Pacific time). Cache writes with a reported 12-hour lifetime use 2.5x
