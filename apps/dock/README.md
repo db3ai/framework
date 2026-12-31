@@ -58,6 +58,11 @@ can open the saved conversations and latest provider request on demand while
 the web and worker processes are stopped.
 [Dock project profile](../../contracts/README.md#dock-project-profile)
 
+Dock runs the file's processes as written: the light, one-machine setup for
+development. An `environments` block (such as `environments.production` with more
+copies, bigger sizes or a worker) is for db3 Cloud's named environments, and Dock
+leaves it alone.
+
 ### Create a new app
 
 **Add project → Create app** makes a new db3 app with `create-db3` (the

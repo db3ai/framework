@@ -8,6 +8,12 @@ import { ProjectStore } from '../server/projects/ProjectStore.js';
 import { createFixtureProject, type FixtureProject } from './fixtures/createFixtureProject.js';
 
 describe('parseAppProfile', () => {
+	it('runs the file as written and leaves a Cloud environments block alone', () => {
+		const profile = parseAppProfile({ version: 1, name: 'demo-app', processes: [{ name: 'web', script: 'start' }], environments: { production: { processes: { web: { replicas: 3 }, worker: { kind: 'worker' } } } } });
+		expect(profile.processes.map(process => process.name)).toEqual(['web']);
+		expect(profile).not.toHaveProperty('environments');
+	});
+
 	it('fills in defaults and infers missing kinds from the name', () => {
 		const profile = parseAppProfile({ version: 1, name: 'demo-app', processes: [{ name: 'web', script: 'start', dev: 'dev' }, { name: 'queue', script: 'queue', args: ['queue:work'] }] });
 		expect(profile).toEqual({

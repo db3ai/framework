@@ -25,7 +25,22 @@ db3 Cloud runs apps for an organisation on machines it manages. Read this before
 { "database": { "engine": "mariadb", "migrate": "db:migrate" } }
 ```
 
-Cloud reads it on each deploy. Sizes chosen in Cloud are kept; removing a dependency from the file never deletes data. Add a database only when the app must store data on the server; an app that keeps nothing on the server needs none.
+Cloud reads it on each deploy. Removing a dependency from the file never deletes data. Add a database only when the app must store data on the server; an app that keeps nothing on the server needs none.
+
+Keep the file's processes light enough for one machine: that is what local development (Dock), previews and every unnamed environment run. Scale a named environment with an `environments` block, keyed by its branch name (`production` for Production). It changes copies and sizes of processes by name, adds processes such as a worker, and sizes the database (`port`, `health` and a Dockerfile `target` stay in the file's own processes):
+
+```json
+{
+  "environments": {
+    "production": {
+      "processes": { "web": { "replicas": 3, "memoryMiB": 1024 }, "worker": { "kind": "worker", "replicas": 2 } },
+      "database": { "memoryMiB": 4096 }
+    }
+  }
+}
+```
+
+A new `worker` with no `script` or `command` runs the app's own start with `DB3_QUEUES` set to every queue (or its `queues`), so a db3 framework app needs no worker command; the web process then stops taking jobs.
 
 ## Deploying
 

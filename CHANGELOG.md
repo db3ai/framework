@@ -5,6 +5,11 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- db3.app.json: an optional `environments` block scales named db3 Cloud environments
+	(`environments.production`: copies and sizes of processes by name, new processes such as a
+	worker, the database's size). The rest of the file stays what development and Dock run.
+	Documented in the db3-cloud skill and Dock's README; Dock ignores the block.
+
 ## [0.2.0] - 2026-12-26
 
 - Create generates a Notes starter with passkeys, recovery, file workspaces,
