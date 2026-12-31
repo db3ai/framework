@@ -9,6 +9,11 @@ import { QueuedJob, FailedJob } from '@db3.ai/app/queue';
 import { HelpAgent } from '../examples/HelpAgent';
 import { Conversation } from '../examples/Conversation';
 
+/** A chat agent that ends with a report at its turn limit. */
+class ReportingHelpAgent extends HelpAgent {
+	protected override readonly reportAtTurnLimit = true;
+}
+
 let database: GeneratedTestDatabase;
 let application: App;
 let storageRoot: string;
@@ -65,12 +70,24 @@ afterAll(async () => {
 
 /** An agent keeps the person informed while it works, and a turn limit ends with a report. */
 describe('Agent progress updates', () => {
+	it('asks a reporting agent to report on the last of its eight turns', async () => {
+		for (let turn = 1; turn <= 7; turn++) {
+			fetch.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: `fc_limited_${turn}`, call_id: `call_limited_${turn}`, name: 'read_help_guide', arguments: '{}' }]));
+		}
+		fetch.mockResolvedValueOnce(textStream('Read the guide seven times; the summary is still left.'));
+		const result = await new ReportingHelpAgent({ guidePath: 'help.md' }).run('Research the guide.');
+		expect(result.finalOutput).toBe('Read the guide seven times; the summary is still left.');
+		expect(fetch).toHaveBeenCalledTimes(8);
+		expect(String(fetch.mock.calls[6][1]?.body)).not.toContain('last step this turn may take');
+		expect(String(fetch.mock.calls[7][1]?.body)).toContain('This is the last step this turn may take (8). Do not call any tools.');
+	});
+
 	it('ends with a report rather than an error when the last turn still calls a tool', async () => {
 		for (let turn = 1; turn <= 8; turn++) {
 			fetch.mockResolvedValueOnce(streamResponse([{ type: 'function_call', id: `fc_limited_${turn}`, call_id: `call_limited_${turn}`, name: 'read_help_guide', arguments: '{}' }]));
 		}
 		const events: string[] = [];
-		const result = await new HelpAgent({ guidePath: 'help.md' }).stream('Research the guide.', event => { events.push(event.type); });
+		const result = await new ReportingHelpAgent({ guidePath: 'help.md' }).stream('Research the guide.', event => { events.push(event.type); });
 		expect(result?.finalOutput).toBe('I stopped after 8 steps, the most one turn may take, before I finished. Say "continue" and I\'ll carry on from where I stopped.');
 		expect(events).not.toContain('run.error');
 		expect(fetch).toHaveBeenCalledTimes(8);

@@ -9,9 +9,9 @@ Pure, App and Create use one lockstep version and one release entry.
 	(`eventType: 'assistant_update'`) where it was said, instead of all the turn's updates
 	streaming into one bubble that the final answer then replaced. New
 	`progressUpdateSeconds` (off by default) asks the model for a short update after that many
-	quiet seconds. Reaching `maxTurns` is no longer an error: the last turn is asked to stop and
-	report, and a run that still calls a tool ends with "I stopped after N steps" (behaviour
-	change: `run()` used to reject with `Max turns (N) exceeded`).
+	quiet seconds. New `reportAtTurnLimit` (off by default) for agents a person chats with: the
+	last of `maxTurns` is asked to stop and report, and a run that still calls a tool ends with
+	"I stopped after N steps" instead of rejecting with `Max turns (N) exceeded`.
 
 ## [0.2.0] - 2026-12-26
 
