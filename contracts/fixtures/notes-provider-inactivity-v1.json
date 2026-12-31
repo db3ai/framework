@@ -1,0 +1,10 @@
+{
+	"version": 1,
+	"timeoutMs": 850,
+	"frameIntervalMs": 180,
+	"progressFrames": 6,
+	"code": "ai_provider_inactivity_timeout",
+	"prompt": "Summarise the saved note briefly.",
+	"partial": "The saved note begins",
+	"completed": "The saved note describes a release handover."
+}

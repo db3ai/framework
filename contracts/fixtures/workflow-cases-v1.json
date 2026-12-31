@@ -1,0 +1,183 @@
+{
+	"format": 1,
+	"section": "workflows",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Run a Redis-backed queue": "Shared Redis queue",
+		"Queue a Notes preview": "Notes queued preview"
+	},
+	"cases": [
+		{
+			"id": "workflows.metered-usage.v1",
+			"runner": "test-notes-usage.mjs",
+			"args": [],
+			"topics": ["Preview metered usage"]
+		},
+		{
+			"id": "workflows.metered-invoices.v1",
+			"runner": "test-notes-invoices.mjs",
+			"args": [],
+			"topics": ["Collect metered invoices"]
+		},
+		{
+			"id": "workflows.billing-standing.v1",
+			"runner": "test-notes-billing-standing.mjs",
+			"args": [],
+			"topics": ["Check billing standing and spend"]
+		},
+		{
+			"id": "workflows.stripe-invoices.v1",
+			"runner": "test-notes-stripe-invoicing.mjs",
+			"args": [],
+			"profile": "stripe-billing",
+			"topics": ["Open Stripe billing"]
+		},
+		{
+			"id": "workflows.stripe-credit-packs.v1",
+			"runner": "test-notes-stripe-packs.mjs",
+			"args": [],
+			"profile": "stripe-billing",
+			"topics": ["Buy a credit pack with Stripe", "Buy a pack with a saved card"]
+		},
+		{
+			"id": "workflows.stripe-plans.v1",
+			"runner": "test-notes-billing-plans.mjs",
+			"args": [],
+			"profile": "stripe-billing",
+			"topics": ["Start a billing plan"]
+		},
+		{
+			"id": "workflows.stripe-webhooks.v1",
+			"runner": "test-notes-billing-webhook.mjs",
+			"args": [],
+			"profile": "stripe-billing",
+			"topics": ["Receive signed invoice events"]
+		},
+		{
+			"id": "workflows.scheduled-workflow.v1",
+			"runner": "test-notes-workflow-catalogue.mjs",
+			"args": [],
+			"topics": ["Notes hosted form", "Notes scheduled workflow"]
+		},
+		{
+			"id": "workflows.resolve-local-time.v1",
+			"runner": "test-notes-local-time.mjs",
+			"args": [],
+			"topics": ["Resolve a local scheduled time"]
+		},
+		{
+			"id": "workflows.worker-handoff.v1",
+			"runner": "test-notes-job-run-retention.mjs",
+			"args": [],
+			"topics": ["Configure a worker pool", "Prune recorded job history"]
+		},
+		{
+			"id": "workflows.process-roles.v1",
+			"runner": "test-notes-job-run-retention.mjs",
+			"args": ["--process-roles"],
+			"topics": ["Run combined or separate roles"]
+		},
+		{
+			"id": "workflows.job-generation.v1",
+			"runner": "test-queue-job-generation.mjs",
+			"args": ["--durable"],
+			"topics": ["Generate a background job", "Declare jobs in a feature app"]
+		},
+		{
+			"id": "workflows.queue-console.v1",
+			"runner": "test-notes-scheduler.mjs",
+			"args": [],
+			"topics": ["Dispatch a job from the console", "Run a MariaDB worker from the console", "Schedule a queued job", "Operate the Notes schedule"]
+		},
+		{
+			"id": "workflows.notes-designer-authoring.v1",
+			"runner": "test-notes-workflow-designer.mjs",
+			"args": ["--browser"],
+			"timeout": 240000,
+			"topics": ["Open the Notes Workflow Designer"]
+		},
+		{
+			"id": "workflows.notes-designer-runs.v1",
+			"runner": "test-notes-workflow-designer.mjs",
+			"args": ["--browser", "--run-history"],
+			"timeout": 330000,
+			"topics": ["Inspect and replay Notes workflow runs"]
+		},
+		{
+			"id": "workflows.agent-run-block.v1",
+			"runner": "test-notes-flow-agent.mjs",
+			"args": [],
+			"timeout": 330000,
+			"topics": ["Run an agent in a workflow"]
+		},
+		{
+			"id": "workflows.flow-definition-files.v1",
+			"runner": "test-flow-definition-files.mjs",
+			"args": [],
+			"profile": null,
+			"packaged": true,
+			"timeout": 390000,
+			"topics": ["Edit workflow definition files"]
+		},
+		{
+			"id": "workflows.mail-environment.v1",
+			"runner": "test-mail-environment.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Configure a mail transport"]
+		},
+		{
+			"id": "workflows.mail-delivery.v1",
+			"runner": "test-notes-notifications.mjs",
+			"args": ["--workflow-delivery"],
+			"topics": ["Send transactional mail", "Configure job retries", "Inspect failed deliveries", "Replay a failed queue job"]
+		},
+		{
+			"id": "workflows.notes-webhook.v1",
+			"runner": "test-notes-webhook.mjs",
+			"args": [],
+			"topics": ["Notes webhook"]
+		},
+		{
+			"id": "workflows.redis-note-previews.v1",
+			"runner": "test-notes-realtime.mjs",
+			"args": ["--workflow-previews"],
+			"requires": "redis",
+			"profile": "redis-realtime",
+			"topics": ["Run a Redis-backed queue", "Queue a Notes preview", "Run a queue worker from the console"]
+		},
+		{
+			"id": "workflows.queue-composition.v1",
+			"runner": "test-notes-scheduler.mjs",
+			"args": ["--composed"],
+			"topics": ["Chain queue jobs", "Batch queue jobs"]
+		},
+		{
+			"id": "workflows.queue-cancellation.v1",
+			"runner": "test-notes-scheduler.mjs",
+			"args": ["--cancelled"],
+			"topics": ["Cancel a waiting delivery"]
+		},
+		{
+			"id": "workflows.database-recovery.v1",
+			"runner": "test-notes-scheduler.mjs",
+			"args": ["--database-outage"],
+			"topics": ["Recover from a database outage"]
+		},
+		{
+			"id": "workflows.redis-chain-handoff.v1",
+			"runner": "test-notes-scheduler.mjs",
+			"args": ["--mixed-redis-chain"],
+			"requires": "redis",
+			"topics": ["Chain queue jobs", "Replay a Redis queue failure"]
+		},
+		{
+			"id": "workflows.native-rolling-upgrade.v1",
+			"runner": "test-notes-workflow-catalogue.mjs",
+			"args": ["--rolling-upgrade"],
+			"requires": "native-peer",
+			"editions": ["Go", "Rust"],
+			"topics": ["Operate the Notes schedule", "Notes scheduled workflow"]
+		}
+	]
+}

@@ -11,6 +11,7 @@ import { registerAppRoutes } from '@db3.ai/app/apps/fastify';
 import { QueueableJob, QueuedJob, FailedJob } from '@db3.ai/app/queue';
 import { ScheduledOccurrence } from '@db3.ai/app/scheduler';
 import { createGeneratedTestDatabase, type GeneratedTestDatabase } from '@db3.ai/app/db/test/db';
+import { expectedNavigation } from '../../../../../contracts/app-navigation.mjs';
 
 let database: GeneratedTestDatabase;
 const hosts: App[] = [];
@@ -61,7 +62,49 @@ afterEach(async () => {
 });
 
 describe('app composition through public exports', () => {
+	it('matches the shared viewer navigation outcomes used by the native packaged apps', async () => {
+		const fixture = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/app-navigation-v1.json', import.meta.url), 'utf8')) as {
+			appId: string;
+			name: string;
+			icon: string;
+			items: AppNavigation['items'];
+			viewers: { name: string; mode: string; count: number; visible: boolean; unavailable: boolean }[];
+		};
+		const labels = feature(fixture.appId);
+		labels.manifest = { ...labels.manifest, name: fixture.name, icon: fixture.icon, navigation: [...fixture.items] };
+		labels.navigation = context => {
+			const viewer = fixture.viewers.find(entry => entry.name === context.actor.id);
+			if (!viewer || viewer.mode === 'declared') return undefined;
+			if (viewer.mode === 'hidden') return null;
+			if (viewer.mode === 'failing') throw new Error('private navigation provider detail');
+			const badge = { count: viewer.count, label: `${viewer.count} assigned labels` };
+			return {
+				badge,
+				description: context.organisationId ? 'Labels in this workspace' : 'Labels assigned to you',
+				items: [{ ...fixture.items[0], badge }, ...fixture.items.slice(1)],
+			};
+		};
+		const application = host({ [fixture.appId]: labels, sibling: feature('sibling') });
+		await application.apps.install(fixture.appId);
+		await application.apps.install('sibling');
+		await application.apps.boot();
+		await Promise.all(fixture.viewers.map(async viewer => {
+			const actor = { id: viewer.name };
+			for (const scoped of [false, true]) {
+				const result = await application.apps.navigation({ actor, ...(scoped ? { organisationId: 'verified-workspace' } : {}) });
+				const { apps, unavailable } = expectedNavigation(fixture, viewer, scoped);
+				expect(result).toEqual({
+					apps: [...apps, { appId: 'sibling', name: 'sibling', icon: '◎', items: [{ id: 'home', label: 'Overview', path: '' }] }],
+					unavailable,
+				});
+			}
+		}));
+	});
+
 	it('restores owned jobs in a fresh worker, keeps one hourly run waiting and cancels it when the app changes', async () => {
+		const { maintenance } = JSON.parse(await readFile(
+			new URL('../../../../../contracts/fixtures/scheduler-v1.json', import.meta.url), 'utf8',
+		)) as { maintenance: { owner: 'social'; schedule: string; job: string; waitingWhenRefused: number; waitingAfterRemoval: number } };
 		AppReviewJob.handled = 0;
 		const social = feature();
 		social.jobs = [AppReviewJob];
@@ -70,15 +113,15 @@ describe('app composition through public exports', () => {
 		await producer.db.install(QueuedJob, FailedJob, ScheduledOccurrence);
 		await producer.apps.install('social');
 		await producer.apps.boot();
-		expect((await producer.apps.describe())[0]).toMatchObject({ jobs: ['social.review'], schedules: [{ owner: 'social', name: 'social.review', frequency: { type: 'hourly' } }] });
+		expect((await producer.apps.describe())[0]).toMatchObject({ jobs: [maintenance.job], schedules: [{ owner: maintenance.owner, name: maintenance.schedule, frequency: { type: 'hourly' } }] });
 		await producer.scheduler.keep();
 		await producer.scheduler.keep();
-		const waiting = () => ScheduledOccurrence.where({ name: 'social.review', status: 'queued' }).count();
+		const waiting = () => ScheduledOccurrence.where({ name: maintenance.schedule, status: 'queued' }).count();
 		expect(await waiting()).toBe(1);
 		await producer.queue.dispatch(new AppReviewJob());
 		// Other work is outstanding, so the change is refused and the waiting run stays queued.
-		await expect(producer.apps.manage('uninstall', 'social')).rejects.toThrow('outstanding jobs');
-		expect(await waiting()).toBe(1);
+		await expect(producer.apps.manage('uninstall', maintenance.owner)).rejects.toThrow('outstanding jobs');
+		expect(await waiting()).toBe(maintenance.waitingWhenRefused);
 		expect(producer.apps.social).toBeDefined();
 		await producer.close();
 		expect(producer.scheduler.definitions()).toHaveLength(0);
@@ -88,13 +131,21 @@ describe('app composition through public exports', () => {
 		expect(AppReviewJob.handled).toBe(1);
 		worker.scheduler.job(() => new AppReviewJob()).name('host.daily').daily();
 		await worker.apps.manage('disable', 'social');
-		expect(await waiting()).toBe(0);
+		expect(await waiting()).toBe(maintenance.waitingAfterRemoval);
 		expect(await QueuedJob.query().count()).toBe(0);
 		expect(worker.scheduler.definitions().map(event => event.name)).toEqual(['host.daily']);
 		await worker.apps.manage('enable', 'social');
 		expect(worker.scheduler.definitions()).toHaveLength(2);
 		await worker.apps.manage('uninstall', 'social');
 		expect(worker.scheduler.definitions().map(event => event.name)).toEqual(['host.daily']);
+		const removed = host({});
+		expect((await removed.apps.describe())[0]).toMatchObject({
+			registered: false, state: 'uninstalled', ready: false, installedVersion: '1.0.0',
+			jobs: [maintenance.job], schedules: [{
+				owner: maintenance.owner, name: maintenance.schedule, jobName: maintenance.job,
+				kind: 'job', frequency: { type: 'hourly' }, timing: 'Hourly',
+			}],
+		});
 	});
 
 	it('drains an executing app job through its durable completion before disabling', async () => {
@@ -108,7 +159,10 @@ describe('app composition through public exports', () => {
 		await application.queue.dispatch(new AppReviewJob());
 		const work = application.queue.workNextJob(); await running;
 		const disable = application.apps.manage('disable', 'social');
-		try { expect(application.apps.social).toBeDefined(); }
+		try {
+			expect(application.apps.social).toBeDefined();
+			await expect(application.apps.run(() => application.apps.describe())).rejects.toMatchObject({ statusCode: 503 });
+		}
 		finally { finish(); await work; await disable; AppReviewJob.operation = undefined; }
 		expect(application.apps.social).toBeUndefined();
 		expect(await application.queue.hasPendingJobs('social.')).toBe(false);
@@ -336,22 +390,31 @@ describe('app composition through public exports', () => {
 	});
 
 	it('rolls back partial startup and releases every resource even when one disposer fails', async () => {
+		const fixture = JSON.parse(await readFile(
+			new URL('../../../../../contracts/fixtures/app-lifecycle-v1.json', import.meta.url), 'utf8',
+		)) as { version: number; dependency: string; feature: string; trace: string[] };
+		expect(fixture.version).toBe(1);
 		const calls: string[] = [];
-		const base = feature('base');
-		base.start = ({ defer }) => { defer(() => { calls.push('base'); }); };
-		const social = feature();
-		social.manifest.requires = { base: 1 };
-		social.start = ({ defer }) => {
-			defer(() => { calls.push('social'); throw new Error('cleanup failure'); });
+		const base = feature(fixture.dependency);
+		base.start = ({ defer }) => {
+			calls.push(`start ${fixture.dependency}`);
+			defer(() => { calls.push(`stop ${fixture.dependency}`); });
+		};
+		const reports = feature(fixture.feature);
+		reports.manifest.requires = { [fixture.dependency]: 1 };
+		reports.start = ({ defer }) => {
+			calls.push(`start ${fixture.feature}`);
+			defer(() => { calls.push(`stop ${fixture.feature} cache`); });
+			defer(() => { calls.push(`stop ${fixture.feature} listener`); throw new Error('cleanup failure'); });
 			throw new Error('startup failure');
 		};
-		const application = host({ social, base });
-		await application.apps.install('base');
-		await application.apps.install('social');
+		const application = host({ [fixture.feature]: reports, [fixture.dependency]: base });
+		await application.apps.install(fixture.dependency);
+		await application.apps.install(fixture.feature);
 		await expect(application.apps.boot()).rejects.toThrow('startup and cleanup failed');
-		expect(calls).toEqual(['social', 'base']);
-		expect(application.apps.social).toBeUndefined();
-		expect(application.apps.base).toBeUndefined();
+		expect(calls).toEqual(fixture.trace);
+		expect(application.apps.get(fixture.feature)).toBeUndefined();
+		expect(application.apps.get(fixture.dependency)).toBeUndefined();
 		await application.close();
 	});
 
@@ -407,10 +470,12 @@ describe('app composition through public exports', () => {
 
 
 it('drains active requests, blocks new ones and restores resources after a rejected online action', async () => {
+	const fixture = JSON.parse(await readFile(new URL('../../../../../contracts/fixtures/app-management-v1.json', import.meta.url), 'utf8'));
+	expect(fixture.version).toBe(1);
 	const social = feature();
 	let stopped = 0;
 	social.start = ({ defer }) => { defer(() => { stopped++; }); };
-	social.beforeUninstall = () => { throw new Error('Still in use'); };
+	social.beforeUninstall = () => { throw new Error(fixture.refusal); };
 	const application = host({ social });
 	await application.apps.install('social');
 	await application.apps.boot();
@@ -419,10 +484,10 @@ it('drains active requests, blocks new ones and restores resources after a rejec
 	const running = new Promise<void>(resolve => { entered = resolve; });
 	const request = application.apps.run(async () => { entered(); await new Promise<void>(resolve => { finish = resolve; }); return application.apps.social?.label; });
 	await running;
-	const action = application.apps.manage('uninstall', 'social');
-	const rejected = expect(action).rejects.toThrow('Still in use');
-	await expect(application.apps.run(async () => 'new')).rejects.toMatchObject({ statusCode: 503 });
-	await expect(application.apps.manage('disable', 'social')).rejects.toMatchObject({ statusCode: 409 });
+	const action = application.apps.manage(fixture.action, 'social');
+	const rejected = expect(action).rejects.toThrow(fixture.refusal);
+	await expect(application.apps.run(async () => 'new')).rejects.toMatchObject({ statusCode: fixture.status.draining });
+	await expect(application.apps.manage(fixture.competingAction, 'social')).rejects.toMatchObject({ statusCode: fixture.status.competing });
 	expect(stopped).toBe(0);
 	finish();
 	expect(await request).toBe('social');

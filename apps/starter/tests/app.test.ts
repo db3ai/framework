@@ -52,6 +52,21 @@ afterEach(async () => {
 });
 
 describe('starter app', () => {
+	it('invalidates the private note count after creating or deleting a note', async () => {
+		const owner = await register();
+		const stranger = await register('grace@example.test');
+		/** Reads the cached count through the authenticated route. */
+		const stats = (cookie: string) => server.inject({ url: '/api/notes/stats', headers: { cookie } });
+		expect((await server.inject('/api/notes/stats')).statusCode).toBe(401);
+		expect((await stats(owner)).json()).toEqual({ count: 0 });
+		const id = await save(owner);
+		expect((await stats(owner)).json()).toEqual({ count: 1 });
+		expect((await stats(stranger)).json()).toEqual({ count: 0 });
+		const deleted = await server.inject({ method: 'DELETE', url: `/api/notes/${id}`, headers: { origin: config.origin, cookie: owner } });
+		expect(deleted.statusCode).toBe(200);
+		expect((await stats(owner)).json()).toEqual({ count: 0 });
+	});
+
 	it('accepts forwarded client addresses only from explicitly trusted reverse proxies', async () => {
 		server.get('/test/client-ip', clientAddress);
 		const direct = await server.inject({ url: '/test/client-ip', remoteAddress: '198.51.100.9', headers: { 'x-forwarded-for': '203.0.113.8' } });
@@ -168,16 +183,25 @@ describe('starter app', () => {
 	});
 	it('returns a safe AI error and permits a later retry after provider failure', async () => {
 		await server.close();
-		const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ error: { message: 'secret provider payload' } }, { status: 429 }));
+		const fetch = vi.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(Response.json({ error: { message: 'secret provider payload' } }, { status: 429 }))
+			.mockResolvedValueOnce(Response.json({
+				object: 'response', id: 'resp_retry', model: 'test-model', status: 'completed',
+				output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'A second attempt worked.' }] }],
+				usage: { input_tokens: 20, output_tokens: 5, total_tokens: 25 },
+			}));
 		application.set('ai', new Ai({ apiKey: 'dummy-key-never-live', model: 'test-model', fetch, rateLimiter: false }));
 		server = await createServer(application, { ...config, ai: { ...config.ai, apiKey: 'dummy-key-never-live' } });
 		const cookie = await register();
 		const id = await save(cookie);
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const result = await server.inject({ method: 'POST', url: `/api/notes/${id}/summarise`, headers: { cookie, origin: config.origin }, payload: {} });
-			expect(result.statusCode).toBe(429);
-			expect(result.body).not.toContain('secret provider payload');
-		}
+		const request = { method: 'POST' as const, url: `/api/notes/${id}/summarise`, headers: { cookie, origin: config.origin }, payload: {} };
+		const failure = await server.inject(request);
+		expect(failure.statusCode).toBe(502);
+		expect(failure.json()).toEqual({ message: 'The note summary could not be completed.' });
+		expect(failure.body).not.toContain('secret provider payload');
+		const retry = await server.inject(request);
+		expect(retry.statusCode).toBe(200);
+		expect(retry.json().text).toBe('A second attempt worked.');
 		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 });

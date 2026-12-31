@@ -1,0 +1,16 @@
+{
+	"budgetBytes": 10485760,
+	"segments": [
+		{ "size": 5242880, "byte": 37 },
+		{ "size": 3145728, "byte": 165 },
+		{ "size": 1048703, "byte": 90 }
+	],
+	"previous": "last published object",
+	"success": "multipart/report.bin",
+	"failures": [
+		{ "path": "multipart/rejected-part.bin", "fault": "part" },
+		{ "path": "multipart/embedded-error.bin", "fault": "completion-error" },
+		{ "path": "multipart/unconfirmed.bin", "fault": "missing-etag" },
+		{ "path": "multipart/interrupted.bin", "fault": "source" }
+	]
+}

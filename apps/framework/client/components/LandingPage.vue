@@ -14,7 +14,7 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 	<main id="main" tabindex="-1" class="landing-page">
 		<section class="landing-hero" aria-labelledby="landing-title">
 			<div class="landing-hero-copy">
-				<h1 id="landing-title">One framework for TypeScript, Go and Rust.</h1>
+				<h1 id="landing-title">One framework for TypeScript, Go, Rust and Python.</h1>
 				<p class="landing-hero-summary">Build agents that call your functions, remember conversations and work with your data. Add images, embeddings and background jobs through the same framework.</p>
 				<div class="landing-hero-actions">
 					<a class="landing-primary-action" :href="documentationPath('welcome')" data-docs-navigation>
@@ -24,8 +24,8 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 					<a class="landing-secondary-action" :href="documentationPath('ai')" data-docs-navigation>Explore AI</a>
 					<a class="landing-secondary-action" href="/framework/learn" data-docs-navigation>Explore courses</a>
 				</div>
-				<nav aria-label="0.1 Developer Preview guides" class="mt-6 flex flex-wrap items-center gap-2">
-					<span class="text-muted-fg">0.1 Developer Preview guides</span>
+				<nav aria-label="Framework guides" class="mt-6 flex flex-wrap items-center gap-2">
+					<span class="text-muted-fg">Framework guides</span>
 					<a v-for="edition in editionLinks" :key="edition.language"
 						:href="editionPath(edition.language, edition.version, 'getting-started')"
 						class="landing-secondary-action">{{ edition.label }}</a>
@@ -33,6 +33,28 @@ const useCaseIcons = [markRaw(Braces), markRaw(Bot), markRaw(ServerCog), markRaw
 			</div>
 
 			<FrameworkDiagram />
+		</section>
+
+		<section class="landing-languages" aria-labelledby="languages-title">
+			<h2 id="languages-title">Choosing a language</h2>
+			<dl class="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-4">
+				<div>
+					<dt>TypeScript &amp; JavaScript</dt>
+					<dd>JavaScript is the language of the browser. TypeScript lets you share types between the browser and your Node.js server. Rename a field in an API response and your editor can show you which screens need updating.</dd>
+				</div>
+				<div>
+					<dt>Go</dt>
+					<dd>Go is a good fit for services that spend much of their time waiting on the network. Lightweight goroutines let one worker check many websites at once, and you can deploy it as a single binary.</dd>
+				</div>
+				<div>
+					<dt>Rust</dt>
+					<dd>Rust gives you control over memory without a garbage collector. Choose it for CPU-intensive jobs like resizing thousands of images, where you want predictable memory use as the workload grows.</dd>
+				</div>
+				<div>
+					<dt>Python <span class="landing-section-label ml-2">Developer preview</span></dt>
+					<dd>Python connects db3 to the AI ecosystem. A Python worker can load a Hugging Face model once and turn web pages into embeddings for semantic search, even when your app is written in another language.</dd>
+				</div>
+			</dl>
 		</section>
 
 		<section class="landing-capabilities" aria-labelledby="capabilities-title">

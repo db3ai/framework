@@ -1,0 +1,54 @@
+{
+	"version": 1,
+	"restored": [
+		{
+			"id": "ties-on-either-side-of-the-safe-range",
+			"stateJson": "{\"values\":[9007199254740991,9007199254740992,9007199254740993,9007199254740994,9007199254740995,-9007199254740993,-9007199254740995],\"exact\":\"9007199254740993\"}",
+			"expected": {
+				"values": [9007199254740991, 9007199254740992, 9007199254740992, 9007199254740994, 9007199254740996, -9007199254740992, -9007199254740996],
+				"exact": "9007199254740993"
+			}
+		},
+		{
+			"id": "rounding-at-native-integer-limits",
+			"stateJson": "[9223372036854775807,-9223372036854775807,18446744073709549568,18446744073709551615]",
+			"expected": [9223372036854775808, -9223372036854775808, 18446744073709549568, 18446744073709551616.0]
+		},
+		{
+			"id": "finite-fractions-and-exponents",
+			"stateJson": "{\"values\":[0.1,1.0000000000000002,5e-324,-5e-324,1e-400,1.7976931348623157e308]}",
+			"expected": { "values": [0.1, 1.0000000000000002, 5e-324, -5e-324, 0.0, 1.7976931348623157e308] }
+		}
+	],
+	"invalid": [
+		{
+			"id": "negative-zero-state",
+			"stateJson": "{\"values\":[1,-0]}",
+			"code": "invalid_payload", "path": "$.state.values[1]"
+		},
+		{
+			"id": "negative-underflow-state",
+			"stateJson": "{\"value\":-1e-400}",
+			"code": "invalid_payload", "path": "$.state.value"
+		},
+		{
+			"id": "rounded-model-key-outside-the-safe-range",
+			"stateJson": "{\"note\":{\"$platform\":\"active-record\",\"model\":\"contract.note\",\"id\":9007199254740991.5}}",
+			"code": "invalid_payload", "path": "$.state.note.id"
+		},
+		{
+			"id": "exact-model-key-outside-the-safe-range",
+			"stateJson": "{\"note\":{\"$platform\":\"active-record\",\"model\":\"contract.note\",\"id\":9007199254740994}}",
+			"code": "invalid_payload", "path": "$.state.note.id"
+		}
+	],
+	"nativeIntegers": [
+		{ "value": "9007199254740994", "exact": true },
+		{ "value": "-9223372036854775808", "exact": true },
+		{ "value": "9223372036854775808", "exact": true },
+		{ "value": "9007199254740993", "exact": false },
+		{ "value": "-9007199254740993", "exact": false },
+		{ "value": "9223372036854775807", "exact": false },
+		{ "value": "18446744073709551615", "exact": false }
+	]
+}

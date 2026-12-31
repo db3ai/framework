@@ -109,10 +109,45 @@ test('staged framework packages install, run and type-check in a temporary consu
 
 		runCommand(scaffoldExecutable, ['--target', 'AGENTS.md'], consumerRoot);
 		assert.match(await readFile(join(consumerRoot, 'AGENTS.md'), 'utf8'), /@db3\.ai\/app:start/);
+		await verifyLocalStorageWithoutS3OrXlsx(consumerRoot);
 	} finally {
 		await rm(temporaryRoot, { recursive: true, force: true });
 	}
 });
+
+/** Runs an installed application's local disk and CSV reader without S3 or XLSX adapters. */
+async function verifyLocalStorageWithoutS3OrXlsx(consumerRoot) {
+	for (const name of ['@aws-sdk/client-s3', '@flystorage/aws-s3', 'yauzl']) {
+		await rm(join(consumerRoot, 'node_modules', name), { recursive: true, force: true });
+	}
+	await writeFile(join(consumerRoot, 'local-storage.mjs'), `
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { App } from '@db3.ai/app';
+import { delimitedRows } from '@db3.ai/app/media';
+
+const requireFromStorage = createRequire(import.meta.resolve('@db3.ai/app/storage'));
+for (const name of ['@aws-sdk/client-s3', '@flystorage/aws-s3', 'yauzl']) {
+	assert.throws(() => requireFromStorage.resolve(name), { code: 'MODULE_NOT_FOUND' });
+}
+const app = new App({ storage: { environment: {}, disks: {
+	local: { driver: 'local', root: resolve('notes-files') },
+} } });
+try {
+	await app.storage.put('first.txt', 'Private note');
+	assert.equal(await app.storage.readToString('first.txt'), 'Private note');
+	const csv = Readable.from([Buffer.from('title,body\\nFirst,Private note\\n')]);
+	assert.deepEqual((await delimitedRows(csv, ',', { from: 2, count: 1 })).rows, [
+		{ row: 2, cells: ['First', 'Private note'] },
+	]);
+} finally {
+	await app.close();
+}
+`, 'utf8');
+	runCommand(process.execPath, ['local-storage.mjs'], consumerRoot);
+}
 
 /**
  * Verifies the generated manifest has compiled runtime and declaration exports.
@@ -400,9 +435,24 @@ async function writeConsumerFixtures(consumerRoot, stagedRoot) {
 		...publicRuntimeSpecifiers(PUBLIC_PURE_PACKAGE, pureManifest.exports),
 		...publicRuntimeSpecifiers(PUBLIC_APP_PACKAGE, appManifest.exports),
 	];
+	await cp(join(REPOSITORY_ROOT, 'packages/app/src/media/tests/fixtures/rows.xlsx'), join(consumerRoot, 'rows.xlsx'));
 
 	await writeFile(join(consumerRoot, 'runtime.mjs'), `
 import { utcDate, formatInTimeZone, calendarDateInTimeZone, validTimeZone, zonedDateTimeToIso } from '@db3.ai/pure/dates';
+import { Cache } from '@db3.ai/app/cache';
+import { AIProviderBudgetDeniedError } from '@db3.ai/app/ai';
+import { QueueTerminalError } from '@db3.ai/app/queue';
+const denial = new AIProviderBudgetDeniedError();
+if (!(denial instanceof QueueTerminalError) || denial.code !== 'provider_budget_denied') throw new Error('Installed provider budget refusal lost its queue-terminal contract.');
+const noteCache = new Cache({ stores: { memory: { driver: 'memory', maxEntries: 1 } } });
+try {
+	await noteCache.set('notes:owner', 1);
+	if (await noteCache.get('notes:owner') !== 1) throw new Error('Installed memory cache could not read its value.');
+	await noteCache.set('notes:other', null);
+	if (await noteCache.get('notes:owner') !== undefined || await noteCache.get('notes:other') !== null) throw new Error('Installed memory cache lost its eviction or null semantics.');
+} finally {
+	await noteCache.close();
+}
 if (zonedDateTimeToIso('2026-10-10T09:00', 'Europe/London') !== '2026-10-10T08:00:00Z') throw new Error('Installed Temporal conversion failed');
 if (utcDate('2026-10-10 13:00:00')?.toISOString() !== '2026-10-10T13:00:00.000Z') throw new Error('Installed UTC parsing failed');
 if (calendarDateInTimeZone('2026-10-10T01:00:00Z', 'America/Los_Angeles') !== '2026-10-09') throw new Error('Installed timezone calendar failed');
@@ -433,15 +483,26 @@ try {
 } finally {
 	await formattingServer.close();
 }
-import { storageContentsToBuffer, mimeTypeFromPath } from '@db3.ai/app/storage';
+import { Storage, storageContentsToBuffer, mimeTypeFromPath } from '@db3.ai/app/storage';
 import { validateFlowValues, cloneFlowValue } from '@db3.ai/app/flows';
 if (storageContentsToBuffer('consumer').toString() !== 'consumer' || mimeTypeFromPath('report.JSON') !== 'application/json') throw new Error('Installed storage helpers failed.');
+const packedStorage = new Storage({ environment: {}, disks: {
+	remote: { driver: 's3', bucket: 'fixture', prefix: 'private', forcePathStyle: true,
+		url: 'https://storage.example.test/{uri}', accessKeyId: 'fixture-access', secretAccessKey: 'fixture-secret' },
+} });
+if (await packedStorage.disk('remote').url('report #1.bin') !== 'https://storage.example.test/private/report%20%231.bin') {
+	throw new Error('Installed S3 driver or explicit URL template failed.');
+}
+import { createReadStream } from 'node:fs';
+import { xlsxRows } from '@db3.ai/app/media';
+const workbook = await xlsxRows(createReadStream('rows.xlsx'), { sheet: 'Costs', count: 1 });
+assert.deepEqual(workbook.rows, [{ row: 1, cells: ['Rent', '', '1200'] }]);
 const validatedValues = validateFlowValues({ name: 'Consumer' }, { name: { type: 'string', required: true } }, 'Input');
 if (validatedValues.name !== 'Consumer' || cloneFlowValue(validatedValues) === validatedValues) throw new Error('Installed flow value helpers failed.');
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { RuntimeEventEmitter } from '@openai/agents-core';
-import { normalizedKey } from '@db3.ai/pure';
+import { agentMarkdownWithCitations, normalizedKey } from '@db3.ai/pure';
 import { Config } from '@db3.ai/app/config';
 import { App } from '@db3.ai/app';
 import { QueueWorker, parseQueueConsoleArgs, queueConsoleSelection } from '@db3.ai/app/queue';
@@ -469,7 +530,16 @@ import { InApp, InAppRecord, InAppError } from '@db3.ai/app/in-app';
 import { Notifications } from '@db3.ai/app/notifications';
 import { defineChannel, defineWebSocket } from '@db3.ai/app/websocket';
 import { createAgentConversation, createAgentConversationHttp } from '@db3.ai/app/ai/client';
-import { AgentConversations } from '@db3.ai/app/ai';
+import { AgentConversations, AgentDefinitionConflictError, FileAgentDefinitionStore, readAgentDefinitionSync } from '@db3.ai/app/ai';
+import assert from 'node:assert/strict';
+const fileAgents = new FileAgentDefinitionStore('portable-agents');
+const fileAgent = { version: 1, name: 'note-review' };
+const firstRevision = await fileAgents.write({ definition: fileAgent, instructions: 'Read notes.' }, { expectedRevision: null });
+const secondRevision = await fileAgents.write({ definition: fileAgent, instructions: 'Review notes.' }, { expectedRevision: firstRevision.revision });
+assert.equal(readAgentDefinitionSync('portable-agents', fileAgent.name)?.revision, secondRevision.revision);
+await assert.rejects(() => fileAgents.remove(fileAgent.name, firstRevision.revision), AgentDefinitionConflictError);
+await fileAgents.remove(fileAgent.name, secondRevision.revision);
+assert.equal(await fileAgents.read(fileAgent.name), null);
 if (typeof AgentConversations.prototype.notifyRunState !== 'function') throw new Error('Run-state activity export failed.');
 if (typeof createAgentConversation !== 'function' || typeof createAgentConversationHttp !== 'function' || typeof AgentConversations !== 'function') throw new Error('Conversation exports failed.');
 import { WebSocketClient } from '@db3.ai/app/websocket/client';
@@ -495,7 +565,21 @@ import { createSsrRenderContext, renderSsrDocument, SSR_APP_MARKER, SSR_STATE_MA
 
 import { ActiveRecord, mariaDbDialect, rememberDatabaseDialect } from '@db3.ai/app/db';
 if (ActiveRecord.getScopedDb() !== undefined) throw new Error('Unexpected database scope.');
-import { AIProviderRetryError, AIProviderStoppedError, AIRequestTrackingError, Agent, calculateAIRequestCostUSD, calculateAIImageRequestCostUSD, chunkEmbeddingText } from '@db3.ai/app/ai';
+import { AIProviderRetryError, AIProviderStoppedError, AIRequestTrackingError, Agent, calculateAIRequestCostUSD, calculateAIImageRequestCostUSD, chunkEmbeddingText, fileSearchTool, fileViewKind, imageGenerationTool } from '@db3.ai/app/ai';
+const hostedFiles = fileSearchTool('vs_consumer_reference', { maxNumResults: 3 });
+assert.deepEqual(hostedFiles.providerData.vector_store_ids, ['vs_consumer_reference']);
+assert.equal(hostedFiles.providerData.max_num_results, 3);
+const hostedImage = imageGenerationTool({ outputFormat: 'png', size: '1024x1024' });
+assert.equal(hostedImage.providerData.output_format, 'png');
+const imageView = fileViewKind({
+	/** Storage should resolve only when a tracked run actually uses the file view. */
+	async library() { throw new Error('The installed file view resolved storage at configuration time.'); },
+	storeHostedImages: true,
+});
+assert.equal(typeof imageView.storeHostedImage, 'function');
+assert.equal(typeof imageView.loadHostedImage, 'function');
+const citedFile = { id: 'citation', type: 'file', fileId: 'file-consumer', title: 'reference.md', index: 0 };
+assert.ok(agentMarkdownWithCitations('File-backed answer.', [citedFile]).includes(citedFile.title));
 const admissionDeferral = new AIProviderRetryError(1000, 'server_error', { status: 503, requestId: 'req_consumer' });
 const streamStop = new AIProviderStoppedError('outage', admissionDeferral.providerCode, { ...admissionDeferral.diagnostics, stopStage: 'stream-output' });
 if (streamStop.stopStage !== 'stream-output' || streamStop.status !== 503 || streamStop.requestId !== 'req_consumer' || streamStop.message.includes('deadline')) throw new Error('Installed provider stop diagnostics failed.');
@@ -619,6 +703,9 @@ for (const specifier of ${JSON.stringify(runtimeSpecifiers)}) {
 
 	await writeFile(join(consumerRoot, 'typecheck.ts'), `
 import type { AgentStreamingOptions, AiConversation as ActivityConversation } from '@db3.ai/app/ai';
+import { FileAgentDefinitionStore as InstalledFileAgentStore } from '@db3.ai/app/ai';
+const recoveryResult: Promise<boolean> = new InstalledFileAgentStore('portable-agents').recover('note-review');
+void recoveryResult;
 const activityOptions: AgentStreamingOptions = { enabled: true, onRunStateChanged(conversation: ActivityConversation) { const status: string | undefined = conversation.streamState?.run.status; void status; } };
 void activityOptions;
 import { utcDate, formatInTimeZone, calendarDateInTimeZone, validTimeZone, zonedDateTimeToIso } from '@db3.ai/pure/dates';

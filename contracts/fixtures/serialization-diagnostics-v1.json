@@ -1,0 +1,85 @@
+{
+	"version": 1,
+	"invalid": [
+		{
+			"id": "authored-field-order",
+			"stateJson": "{\"z\":{\"$platform\":\"unexpected\",\"model\":\"contract.note\",\"id\":\"bad\"},\"a\":{\"$platform\":\"unexpected\",\"model\":\"contract.note\",\"id\":\"bad\"}}",
+			"path": "$.state.z.$platform",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "numeric-keys-before-names",
+			"stateJson": "{\"named\":-0.0,\"10\":-0.0,\"2\":-0.0}",
+			"path": "$.state[\"2\"]",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "last-array-index",
+			"stateJson": "{\"01\":-0.0,\"4294967295\":-0.0,\"4294967294\":-0.0}",
+			"path": "$.state[\"4294967294\"]",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "nested-authored-property-order",
+			"stateJson": "[{\"source\":{\"z\":-0.0,\"a\":-0.0}}]",
+			"path": "$.state[0].source.z",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "duplicate-keeps-first-position",
+			"stateJson": "{\"z\":true,\"a\":-0.0,\"\\u007a\":-0.0}",
+			"path": "$.state.z",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "ordinary-keys-with-leading-zero",
+			"stateJson": "{\"09\":-0.0,\"00\":-0.0}",
+			"path": "$.state[\"09\"]",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "quoted-property-keeps-characters",
+			"stateJson": "{\"z<&>\\u2028\\\\u2029\":-0.0,\"a\":-0.0}",
+			"path": "$.state[\"z<&>\u2028\\\\u2029\"]",
+			"code": "invalid_payload"
+		},
+		{
+			"id": "validate-before-record-lookups",
+			"stateJson": "{\"note\":{\"$platform\":\"active-record\",\"model\":\"contract.note\",\"id\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\"},\"z\":-0.0,\"a\":-0.0}",
+			"path": "$.state.z",
+			"code": "invalid_payload"
+		}
+	],
+	"constructorInvalid": [
+		{
+			"id": "constructor-numeric-keys-before-names",
+			"stateJson": "{\"named\":-0.0,\"10\":-0.0,\"2\":-0.0}",
+			"path": "$.state[\"2\"]",
+			"code": "invalid_value"
+		},
+		{
+			"id": "constructor-last-array-index",
+			"stateJson": "{\"01\":-0.0,\"4294967295\":-0.0,\"4294967294\":-0.0}",
+			"path": "$.state[\"4294967294\"]",
+			"code": "invalid_value"
+		}
+	],
+	"pathBounds": [
+		{ "id": "exact-utf16-limit", "character": "é", "repeat": 489, "prefix": "$.state[\"", "expectedRepeat": 489, "suffix": "\"]" },
+		{ "id": "long-identifier-keeps-dot-notation", "character": "a", "repeat": 510, "prefix": "$.state.", "expectedRepeat": 491, "suffix": "…" },
+		{ "id": "long-supplementary-property", "character": "🧪", "repeat": 260, "prefix": "$.state[\"", "expectedRepeat": 245, "suffix": "…" }
+	],
+	"valid": [
+		{
+			"id": "overwritten-value-does-not-validate",
+			"stateJson": "{\"z\":-0.0,\"a\":{\"10\":\"ten\",\"2\":\"two\"},\"\\u007a\":\"last\"}",
+			"expected": {
+				"z": "last",
+				"a": {
+					"2": "two",
+					"10": "ten"
+				}
+			}
+		}
+	]
+}

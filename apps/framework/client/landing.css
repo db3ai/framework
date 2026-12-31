@@ -29,6 +29,7 @@
 
 .landing-header-row,
 .landing-hero,
+.landing-languages,
 .landing-capabilities,
 .landing-use-cases,
 .learning-shell {
@@ -203,6 +204,22 @@
 
 .framework-diagram-mobile {
 	@apply hidden;
+}
+
+.landing-languages {
+	@apply pt-4 pb-14;
+}
+
+.landing-languages h2 {
+	@apply text-[34px] leading-[1.08] font-semibold tracking-[-0.04em];
+}
+
+.landing-languages dt {
+	@apply text-lg font-bold text-canvas-fg;
+}
+
+.landing-languages dd {
+	@apply mt-3 text-sm leading-6 text-muted-fg;
 }
 
 .landing-capabilities {

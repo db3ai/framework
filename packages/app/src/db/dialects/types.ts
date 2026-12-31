@@ -14,6 +14,8 @@ export type DatabaseConnectionName =
 export interface NormalizedIndexColumn {
 	name: string;
 	order?: 'asc' | 'desc';
+	/** A database index of only a column's leading characters. */
+	prefixLength?: number;
 }
 
 export interface TableIndexSpec {
@@ -22,6 +24,8 @@ export interface TableIndexSpec {
 	unique: boolean;
 	primary: boolean;
 	type?: 'normal' | 'vector';
+	/** Storage method when it differs from the modeled BTREE and VECTOR methods. */
+	otherMethod?: string;
 }
 
 export interface DatabaseDialect {

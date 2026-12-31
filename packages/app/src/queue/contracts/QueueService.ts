@@ -47,6 +47,8 @@ export interface QueueOptions {
 	 * Concrete queue driver instance, or the registered driver name to resolve lazily.
 	 */
 	driver?: QueueDriver | QueueDriverName;
+	/** Transfers a supplied driver to this queue for shutdown. Drivers created from settings are always owned. */
+	ownsDriver?: boolean;
 	/**
 	 * Named queue driver to resolve when no concrete driver instance is provided.
 	 */
@@ -121,8 +123,13 @@ export interface QueueService {
 	registerJobs(owner: string, jobs: readonly QueueableJobClass[], run?: QueueJobRunner): () => void;
 	/** Checks all active storage, including chained work; unsupported drivers reject rather than assume empty. Jobs named in `except` don't count. */
 	hasPendingJobs(jobPrefix: string, except?: readonly string[]): Promise<boolean>;
-	/** Removes a job that no worker has claimed yet, such as a delayed one; false when it is running or gone. */
-	cancel(id: QueueJobId): Promise<boolean>;
+	/**
+	 * Removes an unreserved delivery and settles its saved run. The optional
+	 * owner cleanup must tolerate retries. The built-in database driver runs it
+	 * in the removal transaction.
+	 * Returns false when the receipt is reserved or absent.
+	 */
+	cancel(id: QueueJobId, afterRemoval?: () => Promise<void>): Promise<boolean>;
 	/**
 	 * Always-on asynchronous queue lifecycle event dispatcher.
 	 */

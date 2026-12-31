@@ -42,6 +42,14 @@ describe('request-local provider SSE observation', () => {
 		expect(JSON.stringify(error)).not.toContain('PRIVATE');
 	});
 
+	it('keeps a context-limit terminal frame available for accounting and exposes only its safe recovery code', async () => {
+		const guard = new AIProviderTransport();
+		const text = 'data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded","message":"PRIVATE input diagnostics"},"usage":{"input_tokens":31}}}\n\n';
+		await consume(guard, new TextEncoder().encode(text), 7);
+		expect(guard.requestRetryDelay(attempt, null)).toBeNull();
+		expect(guard.requestFailure(attempt, null)).toMatchObject({ code: 'context_length_exceeded', message: 'The agent could not complete this run.' });
+	});
+
 	it('retains the support request ID when an SSE body fails during transport', async () => {
 		const guard = new AIProviderTransport();
 		const body = new ReadableStream<Uint8Array>({
@@ -129,5 +137,23 @@ describe('request-local provider SSE observation', () => {
 		await reader.cancel('consumer stopped');
 		expect(cancel).toHaveBeenCalledWith('consumer stopped');
 		expect(guard.requestFailure(attempt, null)).toBeNull();
+	});
+
+	it('keeps one authoritative Chat cost per dispatch and retains a subtotal after unpriced work', async () => {
+		const guard = new AIProviderTransport();
+		const xai = { ...attempt, provider: AI_PROVIDER.xai, supportsResponsesApi: false };
+		const price = 'data: {"id":"fixture","usage":{"cost_in_usd_ticks":1234567890}}\n\n';
+		const stream = price + price + 'data: [DONE]\n\n';
+		const wrapped = guard.transport(xai, async () => streamResponse(new TextEncoder().encode(stream), 7));
+		expect(await (await wrapped('https://synthetic.invalid/v1/chat/completions')).text()).toBe(stream);
+		expect(guard.reportedCost(xai)).toMatchObject({
+			knownCostUSD: 0.12345679, costUSD: 0.12345679, reportedRequestCount: 1, expectedRequestCount: 1,
+		});
+		const unpriced = guard.transport(xai, async () => Response.json({ id: 'unpriced', usage: { completion_tokens: 2 } }));
+		await unpriced('https://synthetic.invalid/v1/chat/completions');
+		expect(guard.reportedCost(xai)).toMatchObject({
+			knownCostUSD: 0.12345679, costUSD: null, reportedRequestCount: 1, expectedRequestCount: 2,
+		});
+		expect(guard.reportedCost({ ...xai })).toBeNull();
 	});
 });

@@ -1,0 +1,346 @@
+{
+	"definition": {
+		"schemaVersion": 2,
+		"id": "01JD7V0Q8M4V7K9R2S6T3W5X27",
+		"name": "notes-form",
+		"title": "Notes intake",
+		"inputs": {
+			"quantity": {
+				"type": "number",
+				"required": true,
+				"editor": {
+					"label": "Number of copies"
+				}
+			},
+			"body": {
+				"type": "string",
+				"required": true,
+				"editor": {
+					"label": "Note body",
+					"rows": 4,
+					"placeholder": "Type a note"
+				}
+			},
+			"contactEmail": {
+				"type": "string",
+				"editor": {
+					"label": "Email address"
+				}
+			},
+			"fullName": {
+				"type": "string",
+				"editor": {
+					"label": "Name"
+				}
+			},
+			"optIn": {
+				"type": "boolean",
+				"default": true,
+				"editor": {
+					"label": "Send updates"
+				}
+			},
+			"visibility": {
+				"type": "string",
+				"default": "private"
+			}
+		},
+		"triggers": {
+			"entry": {
+				"type": "trigger.form",
+				"config": {
+					"title": "Quick note & feedback",
+					"intro": "Add your note.",
+					"submit": "Send note",
+					"thanks": "Note received.",
+					"fields": [
+						"quantity",
+						"body",
+						"contactEmail",
+						"fullName",
+						"optIn"
+					],
+					"embedOn": [
+						"'self'",
+						"https://notes.example.test"
+					]
+				}
+			},
+			"guarded": {
+				"type": "trigger.form",
+				"config": {
+					"title": "Checked note",
+					"turnstileSiteKey": "{{env.NOTES_SITE_KEY}}",
+					"turnstileSecret": {
+						"secret": "NOTES_CHALLENGE_SECRET"
+					}
+				}
+			},
+			"missing-site": {
+				"type": "trigger.form",
+				"config": {
+					"turnstileSiteKey": "{{env.NOTES_UNSET_SITE}}",
+					"turnstileSecret": {
+						"secret": "NOTES_CHALLENGE_SECRET"
+					}
+				}
+			},
+			"missing-secret": {
+				"type": "trigger.form",
+				"config": {
+					"turnstileSiteKey": "{{env.NOTES_SITE_KEY}}",
+					"turnstileSecret": {
+						"secret": "NOTES_UNSET_SECRET"
+					}
+				}
+			},
+			"invalid-embed": {
+				"type": "trigger.form",
+				"config": {
+					"embedOn": [
+						"two sources as one"
+					]
+				}
+			},
+			"web": {
+				"type": "trigger.webhook",
+				"config": {
+					"token": {
+						"secret": "NOTES_HOOK_TOKEN"
+					}
+				}
+			}
+		},
+		"steps": {
+			"record": {
+				"type": "notes.record",
+				"config": {
+					"label": "{{input.body}}|{{input.quantity}}|{{input.optIn}}|{{input.visibility}}|{{input.contactEmail}}"
+				}
+			}
+		},
+		"edges": [
+			[
+				"input",
+				"record"
+			]
+		],
+		"outputs": {
+			"saved": {
+				"type": "string",
+				"required": true,
+				"value": "{{record.saved}}"
+			}
+		}
+	},
+	"settings": {
+		"NOTES_SITE_KEY": "fixture-site-key",
+		"NOTES_CHALLENGE_SECRET": "fixture-challenge-secret"
+	},
+	"pages": [
+		{
+			"name": "public fields and embedding",
+			"trigger": "entry",
+			"status": 200,
+			"frameAncestors": "'self' https://notes.example.test",
+			"includes": [
+				"<h1>Quick note &amp; feedback</h1>",
+				"<p>Add your note.</p>",
+				"action=\"/_db3/flows/notes-form/entry/form\"",
+				"type=\"number\"",
+				"<textarea id=\"f-body\" name=\"body\" rows=\"4\"",
+				"placeholder=\"Type a note\"",
+				"type=\"email\"",
+				"autocomplete=\"name\"",
+				"type=\"checkbox\"",
+				"name=\"_website\"",
+				">Send note</button>"
+			],
+			"excludes": [
+				"name=\"visibility\"",
+				"data-sitekey="
+			],
+			"fieldOrder": [
+				"quantity",
+				"body",
+				"contactEmail",
+				"fullName",
+				"optIn"
+			]
+		},
+		{
+			"name": "guarded widget",
+			"trigger": "guarded",
+			"status": 200,
+			"frameAncestors": "*",
+			"includes": [
+				"data-sitekey=\"fixture-site-key\"",
+				"/turnstile/v0/api.js"
+			],
+			"excludes": [
+				"fixture-challenge-secret"
+			]
+		},
+		{
+			"name": "misconfigured site key",
+			"trigger": "missing-site",
+			"status": 503
+		},
+		{
+			"name": "invalid framing setting fails closed",
+			"trigger": "invalid-embed",
+			"status": 200,
+			"frameAncestors": "'none'"
+		},
+		{
+			"name": "wrong trigger kind",
+			"trigger": "web",
+			"status": 404
+		},
+		{
+			"name": "missing definition",
+			"flow": "unknown-notes",
+			"trigger": "entry",
+			"status": 404
+		}
+	],
+	"submissions": [
+		{
+			"name": "required field",
+			"trigger": "entry",
+			"body": "body=%3Cdraft%3E",
+			"status": 422,
+			"includes": [
+				"role=\"alert\"",
+				"Quantity is required",
+				"&lt;draft&gt;"
+			],
+			"excludes": [
+				"> <draft>",
+				"<draft>"
+			]
+		},
+		{
+			"name": "invalid number",
+			"trigger": "entry",
+			"body": "quantity=NaN&body=Draft",
+			"status": 422,
+			"includes": [
+				"role=\"alert\"",
+				"Draft"
+			]
+		},
+		{
+			"name": "valid fields with unchecked checkbox",
+			"trigger": "entry",
+			"body": "quantity=2&body=Meeting+notes&contactEmail=ana%40example.test&fullName=Ana&unused=ignored",
+			"status": 200,
+			"includes": [
+				"Note received."
+			],
+			"output": "Meeting notes|2|false|private|ana@example.test"
+		},
+		{
+			"name": "JSON submission with selected checkbox",
+			"trigger": "entry",
+			"contentType": "application/json",
+			"body": "{\"body\":\"Second note\",\"quantity\":4,\"optIn\":true,\"visibility\":\"team\",\"contactEmail\":\"bo@example.test\"}",
+			"status": 200,
+			"includes": [
+				"Note received."
+			],
+			"output": "Second note|4|true|team|bo@example.test"
+		},
+		{
+			"name": "hex numeric input and a semicolon in form data",
+			"trigger": "entry",
+			"body": "quantity=0X10&body=Desk;lamp&contactEmail=di%40example.test",
+			"status": 200,
+			"includes": [
+				"Note received."
+			],
+			"output": "Desk;lamp|16|false|private|di@example.test"
+		},
+		{
+			"name": "Go numeric separators are refused",
+			"trigger": "entry",
+			"body": "quantity=1_0&body=Draft",
+			"status": 422,
+			"includes": [
+				"role=\"alert\""
+			]
+		},
+		{
+			"name": "honeypot confirmation",
+			"trigger": "entry",
+			"body": "_website=spam",
+			"status": 200,
+			"includes": [
+				"Note received."
+			]
+		},
+		{
+			"name": "form body limit",
+			"trigger": "entry",
+			"largeBody": true,
+			"status": 413
+		},
+		{
+			"name": "challenge omitted",
+			"trigger": "guarded",
+			"body": "quantity=2&body=Guarded",
+			"status": 422,
+			"includes": [
+				"Please complete the check"
+			]
+		},
+		{
+			"name": "provider refused",
+			"trigger": "guarded",
+			"body": "quantity=2&body=Guarded&cf-turnstile-response=fixture-refuse",
+			"status": 422,
+			"includes": [
+				"Please complete the check"
+			]
+		},
+		{
+			"name": "provider approved",
+			"trigger": "guarded",
+			"body": "quantity=3&body=Approved&optIn=on&contactEmail=cy%40example.test&cf-turnstile-response=fixture-pass",
+			"status": 200,
+			"includes": [
+				"Thank you. We have your message."
+			],
+			"excludes": [
+				"/turnstile/v0/api.js"
+			],
+			"output": "Approved|3|true|private|cy@example.test"
+		},
+		{
+			"name": "guarded honeypot skips provider",
+			"trigger": "guarded",
+			"body": "_website=spam&cf-turnstile-response=fixture-pass",
+			"status": 200,
+			"includes": [
+				"Thank you. We have your message."
+			]
+		},
+		{
+			"name": "misconfigured secret",
+			"trigger": "missing-secret",
+			"body": "quantity=2&body=Guarded&cf-turnstile-response=fixture-pass",
+			"status": 503
+		},
+		{
+			"name": "misconfigured site key refuses submission",
+			"trigger": "missing-site",
+			"body": "quantity=2&body=Guarded&cf-turnstile-response=fixture-pass",
+			"status": 503
+		}
+	],
+	"expectedChallenges": [
+		"fixture-refuse",
+		"fixture-pass"
+	],
+	"remoteIP": "127.0.0.8"
+}

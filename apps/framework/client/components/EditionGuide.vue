@@ -20,7 +20,7 @@ function guidePath(section: string, topic = ''): string {
 	<div class="mx-auto grid min-w-0 max-w-[1480px] lg:grid-cols-[225px_minmax(0,1fr)] xl:grid-cols-[245px_minmax(0,1fr)_235px]">
 		<nav aria-label="Edition sections" class="hidden border-border p-4 lg:sticky lg:block lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-auto lg:border-r lg:px-5 lg:pt-8">
 			<ul class="flex flex-wrap gap-1 lg:grid">
-				<li><a :href="guidePath('app')" class="docs-sidebar-link" :class="{ 'is-active': page.section.id === 'app' }">App &amp; services</a></li>
+				<li v-if="release.language !== 'python'"><a :href="guidePath('app')" class="docs-sidebar-link" :class="{ 'is-active': page.section.id === 'app' }">App &amp; services</a></li>
 				<li v-for="section in release.sections" :key="section.id">
 					<a :href="guidePath(section.id)" class="docs-sidebar-link" :class="{ 'is-active': section.id === page.section.id }"
 						:aria-current="section.id === page.section.id ? 'page' : undefined">
@@ -47,7 +47,7 @@ function guidePath(section: string, topic = ''): string {
 				</div>
 			</header>
 
-			<GuideMap v-if="['welcome', 'app', 'getting-started'].includes(page.section.id)" :language="release.language" :version="release.version" />
+			<GuideMap v-if="release.language !== 'python' && ['welcome', 'app', 'getting-started'].includes(page.section.id)" :language="release.language" :version="release.version" />
 			<details v-if="page.section.topics.length" class="my-5 border-y border-border p-3 xl:hidden">
 				<summary class="cursor-pointer font-medium">On this page</summary>
 				<nav aria-label="Guide topics" class="grid gap-2 py-3 text-sm">

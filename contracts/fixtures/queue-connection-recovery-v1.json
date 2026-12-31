@@ -1,0 +1,11 @@
+{
+	"job": "demo.refresh-workspace-summary",
+	"queue": "notes-scheduled",
+	"delaySeconds": 12,
+	"attemptsPerJob": 1,
+	"unavailable": {
+		"statusCode": 503,
+		"status": "unhealthy",
+		"message": "Health check failed."
+	}
+}

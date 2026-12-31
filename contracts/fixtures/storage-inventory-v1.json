@@ -1,0 +1,32 @@
+{
+	"version": 1,
+	"default": "archive",
+	"configured": {
+		"scratch": "local",
+		"shared": "local",
+		"local": "local"
+	},
+	"provided": {
+		"shared": {"driver": "local", "root": "host-shared"},
+		"archive": {"driver": "local", "root": "host-archive"},
+		"local": {"driver": "local", "root": "host-local"},
+		"remote": {"driver": "s3", "accessKeyId": "fixture-key-id", "secretAccessKey": "fixture-secret"},
+		"optional": {"driver": "not-linked"},
+		"😀": {"driver": "not-linked"},
+		"\ue000": {"driver": "not-linked"}
+	},
+	"registered": "custom",
+	"bound": ["archive", "custom", "local", "scratch", "shared"],
+	"expected": [
+		{"name": "archive", "driver": null, "default": true},
+		{"name": "custom", "driver": null, "default": false},
+		{"name": "local", "driver": "local", "default": false},
+		{"name": "optional", "driver": null, "default": false},
+		{"name": "remote", "driver": null, "default": false},
+		{"name": "scratch", "driver": "local", "default": false},
+		{"name": "shared", "driver": "local", "default": false},
+		{"name": "😀", "driver": null, "default": false},
+		{"name": "\ue000", "driver": null, "default": false}
+	],
+	"invalid": ["{", "null", "[]", "{\"invalid\":null}", "{\"invalid\":{}}", "{\"invalid\":{\"driver\":3}}", "{\"invalid\":{\"Driver\":\"s3\"}}"]
+}

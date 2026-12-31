@@ -50,7 +50,7 @@ class RunningCommand {
 	result: CodingCommandResult | undefined;
 	readonly done: Promise<CodingCommandResult>;
 
-	constructor(readonly id: number, readonly command: string, readonly timeoutMs: number, workspace: CodingWorkspace, private readonly watcher: Watcher | undefined) {
+	constructor(readonly id: number, readonly command: string, readonly timeoutMs: number, workspace: Pick<CodingWorkspace, 'run'>, private readonly watcher: Watcher | undefined) {
 		this.done = workspace.run(command, { timeoutMs, signal: this.controller.signal, onOutput: chunk => { this.receive(chunk.text); } })
 			.then(result => { this.result = result; return result; })
 			.finally(() => { clearTimeout(this.liveTimer); this.sendLive(); });
@@ -109,7 +109,7 @@ export class CodingCommands {
 	private readonly checkInMs: number;
 	private readonly maxOutputLength: number;
 
-	constructor(private readonly workspace: CodingWorkspace, private readonly options: CodingCommandOptions = {}) {
+	constructor(private readonly workspace: Pick<CodingWorkspace, 'run'>, private readonly options: CodingCommandOptions = {}) {
 		this.defaultTimeoutMs = options.defaultTimeoutMs ?? 600_000;
 		this.maxTimeoutMs = options.maxTimeoutMs ?? 1_800_000;
 		this.checkInMs = options.checkInMs ?? 30_000;
@@ -227,14 +227,16 @@ function outputSection(text: string, limit: number): string {
 }
 
 /**
- * Keeps the start and end of long output, which is where errors usually are.
+ * Keeps both ends of long output and repairs surrogate pairs split by the UTF-16 limit.
  *
  * @param text - Command output.
  * @param limit - Characters to keep.
  * @returns Bounded output.
  */
 export function boundOutput(text: string, limit: number): string {
+	if (limit <= 0) return '';
 	if (text.length <= limit) return text;
-	const half = Math.floor(limit / 2);
-	return `${text.slice(0, half)}\n… ${text.length - limit} characters omitted …\n${text.slice(-half)}`;
+	const tail = Math.floor(limit / 2);
+	const value = `${text.slice(0, limit - tail)}\n… ${text.length - limit} characters omitted …\n${text.slice(text.length - tail)}`;
+	return Buffer.from(value).toString();
 }

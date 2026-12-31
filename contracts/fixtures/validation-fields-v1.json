@@ -1,0 +1,33 @@
+{
+	"version": 1,
+	"titleLimit": 12,
+	"scoreLimit": 10,
+	"legacy": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"title": "Previous longer title",
+		"score": 20,
+		"contact": "not-an-address",
+		"reference": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+		"sqlTime": "2024-09-01 11:34:56.200",
+		"utcTime": "2024-09-01T11:34:56.200Z"
+	},
+	"nullable": {
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		"title": "Needs score",
+		"contact": "team@example.test"
+	},
+	"repair": {
+		"title": "Review ready",
+		"score": 7,
+		"contactInput": " Editor@Example.Test ",
+		"contact": "editor@example.test"
+	},
+	"failures": [
+		{ "field": "title", "code": "maxLength" },
+		{ "field": "score", "code": "max" },
+		{ "field": "contact", "code": "email" }
+	],
+	"missing": [
+		{ "field": "score", "code": "required" }
+	]
+}

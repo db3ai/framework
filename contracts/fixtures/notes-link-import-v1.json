@@ -1,0 +1,21 @@
+{
+	"title": "Imported release brief",
+	"text": "Review the release notes.\nConfirm that café and Māori accents are preserved.",
+	"maximumBytes": 20000,
+	"drain": {
+		"path": "/drain",
+		"title": "Import admitted before shutdown",
+		"prefix": "Read the first half. ",
+		"suffix": "Keep the completed note after restart."
+	},
+	"failures": [
+		{ "path": "/outside", "status": 400, "code": "link_destination" },
+		{ "path": "/loop", "status": 400, "code": "link_destination" },
+		{ "path": "/html", "status": 415, "code": "link_type" },
+		{ "path": "/bad-text", "status": 422, "code": "link_text" },
+		{ "path": "/too-large", "status": 413, "code": "link_too_large" },
+		{ "path": "/compressed-large", "status": 413, "code": "link_too_large" },
+		{ "path": "/unavailable", "status": 502, "code": "link_unavailable" },
+		{ "path": "/timeout", "status": 504, "code": "link_timeout" }
+	]
+}

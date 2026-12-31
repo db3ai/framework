@@ -1,0 +1,12 @@
+[
+	{ "href": "view:file/report_1", "kind": "file", "id": "report_1" },
+	{ "href": " view:preview-2/alpha.~@v-2 ", "kind": "preview-2", "id": "alpha.~", "version": "v-2" },
+	{ "href": "view:File/one" },
+	{ "href": "view:2file/one" },
+	{ "href": "view:file/" },
+	{ "href": "view:file/one@" },
+	{ "href": "view:file/one@v1@v2" },
+	{ "href": "view:file/one/two" },
+	{ "href": "view:file/photo%2Ejpg" },
+	{ "href": "https://example.test/view:file/report" }
+]

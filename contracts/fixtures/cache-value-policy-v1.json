@@ -1,0 +1,10 @@
+{
+	"defaultTtlMs": 700,
+	"expirationCheckMs": 120,
+	"retentionCheckMs": 1100,
+	"timeoutMs": 3500,
+	"expiring": { "key": "policy:expiring", "value": {"count":1}, "ttlMs": 25, "thresholdMs": 0 },
+	"steady": { "key": "policy:steady", "value": {"count":2}, "ttlMs": 15000, "thresholdMs": 0 },
+	"stale": { "key": "policy:stale", "value": {"count":3}, "ttlMs": 15000, "thresholdMs": 30000 },
+	"replacement": { "value": null, "ttlMs": 0, "thresholdMs": 30000 }
+}

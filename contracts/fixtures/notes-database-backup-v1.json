@@ -1,0 +1,14 @@
+{
+	"version": 1,
+	"request": {
+		"backupId": "01KD2SGVR00000000000000001",
+		"createdAt": "2026-12-12T09:30:00.000Z",
+		"trigger": "manual"
+	},
+	"nextBackupId": "01KD2SGVR00000000000000002",
+	"original": {
+		"title": "Private note before backup",
+		"body": "Saved content 漢字 👋"
+	},
+	"changedTitle": "Title changed after backup"
+}

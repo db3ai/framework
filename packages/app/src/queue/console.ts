@@ -61,7 +61,7 @@ export async function runQueueConsole(
 	return runQueueCommand(options, parseQueueConsoleArgs(argv));
 }
 
-/** Executes validated queue input through the same worker/dispatch/retry adapters as the legacy console. */
+/** Executes queue input using the application's selected queue and lifecycle. */
 export async function runQueueCommand(options: QueueConsoleOptions, parsed: ParsedQueueConsoleArgs): Promise<void> {
 
 	switch (parsed.command) {
@@ -106,6 +106,11 @@ export async function runQueueCommand(options: QueueConsoleOptions, parsed: Pars
 	const command = options.commands?.find(candidate => {
 		return candidate.command === parsed.command;
 	});
+
+	if (!command && parsed.command === 'queue:failed') {
+		await listFailedQueueJobs(options, parsed);
+		return;
+	}
 
 	if (command) {
 		if (command.bootstrap !== false) {
@@ -308,9 +313,10 @@ async function workQueue(
 	const once = queueConsoleOptionBoolean(parsed, 'once');
 	if (once && selections.length > 1) throw new Error('--once works one pool at a time.');
 	const verbose = queueConsoleVerbose(parsed);
+	const name = queueConsoleWorkerProcessTitle(parsed);
 
 	if (!once) {
-		process.title = queueConsoleWorkerProcessTitle(parsed);
+		process.title = name;
 	}
 
 	const app = options.app();
@@ -347,6 +353,7 @@ async function workQueue(
 		logger: app.log?.child({
 			component: 'queue-worker',
 		}) ?? console,
+		name,
 		verbose,
 		intervalMs: queueConsoleOptionNumber(parsed, 'interval', process.env.QUEUE_WORKER_INTERVAL_MS),
 		maxJobsPerTick: queueConsoleOptionNumber(parsed, 'max-jobs', process.env.QUEUE_WORKER_MAX_JOBS_PER_TICK),
@@ -428,6 +435,7 @@ export function queueConsoleSelection(parsed: ParsedQueueConsoleArgs, workers: Q
 	return { queues: names === '*' ? '*' : names.split(',').map(name => name.trim()), excludeQueues };
 }
 
+/** Validates the operator's payload and submits it through the active queue catalogue. */
 async function dispatchQueueJob(
 	app: QueueConsoleApp,
 	parsed: ParsedQueueConsoleArgs,
@@ -439,7 +447,7 @@ async function dispatchQueueJob(
 	}
 
 	const data = parseJsonRecord(parsed.args[1] ?? '{}', 'Job data must be a JSON object.');
-	const id = await app.queue.dispatch(name, data, queueConsoleDispatchOptions(parsed));
+	const id = await app.queue.dispatchRegisteredJob(name, data, queueConsoleDispatchOptions(parsed));
 
 	console.log(`[queue] Dispatched ${name} as job ${id}.`);
 }
@@ -466,6 +474,41 @@ async function retryFailedQueueJob(
 	);
 
 	console.log(`[queue] Retried failed job ${failedJobId} as job ${replacementId}.`);
+}
+
+/** Lists retained failures as bounded operator summaries without including their job payloads. */
+async function listFailedQueueJobs(options: QueueConsoleOptions, parsed: ParsedQueueConsoleArgs): Promise<void> {
+	if ((parsed.args.length === 0 && parsed.options.help === true && Object.keys(parsed.options).length === 1) ||
+		(parsed.args.length === 1 && parsed.args[0] === '-h' && Object.keys(parsed.options).length === 0)) {
+		console.log('queue:failed [--limit=COUNT]  List recent terminal queue failures as JSON.');
+		return;
+	}
+	const limit = queueConsoleOptionNumber(parsed, 'limit', '100');
+	if (parsed.args.length || Object.keys(parsed.options).some(name => name !== 'limit') ||
+		limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+		throw new Error('queue:failed accepts only --limit with an integer from 1 through 500.');
+	}
+	await bootstrap(options);
+	const app = options.app();
+	try {
+		const failures = await app.queue.failedJobs(limit);
+		console.log(JSON.stringify(failures.map(summarizeQueueFailure)));
+	} finally {
+		if (options.closeApp !== false) await app.close();
+	}
+}
+
+/** Projects the queue driver's persisted failure into the shared inspection response. */
+function summarizeQueueFailure(failure: queue.QueueFailedJob) {
+	return {
+		id: String(failure.id),
+		connection: failure.connection,
+		queue: failure.queue,
+		job: failure.payload.job,
+		maxTries: failure.payload.maxTries,
+		exception: Array.from(failure.exception.split('\n', 1)[0]!.trim()).slice(0, 300).join(''),
+		failedAt: failure.failedAt,
+	};
 }
 
 function createCommandContext(
@@ -495,6 +538,7 @@ function defaultHelpText(): string {
   queue:work [--queue=default]
   queue:work --once
   queue:dispatch <job> '{"key":"value"}'
+  queue:failed [--limit=<count>]
   queue:retry <failed-job-id>
   queue:help
 

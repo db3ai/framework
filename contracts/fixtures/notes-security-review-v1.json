@@ -1,0 +1,8 @@
+{
+	"version": 1,
+	"model": "gpt-4.1-mini",
+	"filename": "approved-review.txt",
+	"report": "# Approved defensive review\nRevision r17\nFile config/audit.ts\nControl audit retention\nEvidence: the redacted staging configuration retains audit events for 7 days. The approved policy requires 30 days. Révision vérifiée.\n",
+	"response": "config/audit.ts · Audit retention. The reviewed configuration specifies 7 days and the policy specifies 30. Set the retention window to 30 days. Verify that events inside the 30-day window remain available.",
+	"otherReport": "Only the selected note's approval report belongs in this review."
+}

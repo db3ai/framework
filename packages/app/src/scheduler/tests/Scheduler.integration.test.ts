@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActiveRecord, Database } from '../../db';
@@ -146,6 +147,73 @@ describe('Scheduler SQL occurrence lifecycle', () => {
 			expect(await runs()).toEqual(['13:46 succeeded', '13:47 succeeded', '13:51 queued']);
 			expect(ScheduledRecordingJob.handled).toBe(2);
 		} finally { scheduler.close(); }
+	});
+
+	it('matches the shared scheduled delivery through two producers and a replacement worker', async () => {
+		const { delivery } = JSON.parse(readFileSync(
+			new URL('../../../../../contracts/fixtures/scheduler-v1.json', import.meta.url), 'utf8',
+		)) as {
+			delivery: {
+				name: string;
+				job: string;
+				queue: string;
+				payload: Record<string, unknown>;
+				lateSeed: string;
+				lateDue: string;
+				manualAt: string;
+			};
+		};
+		const delivered: Record<string, unknown>[] = [];
+
+		/** Records the persisted test payload and observes the next slot before delivery. */
+		class NotesSummaryFixture extends QueueableJob {
+			static readonly jobName = delivery.job;
+
+			/** Supplies the shared payload to data restored from the queue. */
+			constructor(data = delivery.payload) { super(data); }
+
+			/** Checks that a late claim leaves the next future occurrence before doing work. */
+			async handle(): Promise<void> {
+				if (delivered.length === 0) expect(await runs()).toEqual(['09:01 queued', '13:46 running']);
+				delivered.push(this.data);
+			}
+		}
+
+		const producerQueue = new Queue(database, { driver: 'database', queue: delivery.queue });
+		const peerQueue = new Queue(database, { driver: 'database', queue: delivery.queue });
+		const producer = new Scheduler(database, producerQueue);
+		const peer = new Scheduler(database, peerQueue);
+		try {
+			at(delivery.lateSeed);
+			for (const service of [producer, peer]) service.job(NotesSummaryFixture).name(delivery.name).everyMinute();
+			await Promise.all([producer.keep(), peer.keep()]);
+			const admitted = await occurrences();
+			expect(admitted).toHaveLength(1);
+			expect(admitted[0]).toMatchObject({ name: delivery.name, scheduledFor: new Date(delivery.lateDue), queueJobId: expect.any(String) });
+		} finally {
+			producer.close();
+			peer.close();
+		}
+
+		const queue = new Queue(database, { driver: 'database', queue: delivery.queue });
+		const replacement = new Scheduler(database, queue);
+		try {
+			replacement.job(NotesSummaryFixture).name(delivery.name).everyMinute();
+			queue.registerJob(NotesSummaryFixture);
+			at(delivery.manualAt);
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'succeeded' });
+			const first = await replacement.runNow(delivery.name);
+			const second = await replacement.runNow(delivery.name);
+			expect(first.scheduledFor).toEqual(new Date(delivery.manualAt));
+			expect(second.scheduledFor?.getTime()).toBe(first.scheduledFor!.getTime() + 1_000);
+			expect(second.id).not.toBe(first.id);
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'succeeded' });
+			await expect(queue.workNextJob()).resolves.toMatchObject({ status: 'succeeded' });
+			expect(await runs()).toEqual(['09:00 succeeded', '09:00 succeeded', '09:01 queued', '13:46 succeeded']);
+			expect(delivered).toEqual([delivery.payload, delivery.payload, delivery.payload]);
+		} finally {
+			replacement.close();
+		}
 	});
 
 	it('queues a schedule declared after the process started keeping schedules', async () => {

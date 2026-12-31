@@ -13,6 +13,7 @@ import type * as stream from './contracts/AgentConversationStream';
 import type { AgentConversationAttention, AgentConversationNotice } from './contracts/AgentConversationAttention';
 import { endRunAttention, runRequester } from './agentAttention';
 import { AiConversationNotification } from './AiConversationNotification';
+import { AI_CONTEXT_LIMIT_EXCEEDED, isOpenAIContextLimitError } from './OpenAIProviderError';
 
 /** Saved conversation history, execution control and best-effort live publication. */
 export class AgentConversations {
@@ -425,7 +426,7 @@ export class AgentConversations {
 	#publicRun(run: stream.AgentRunState | null, view: stream.AgentView): stream.AgentRunState | null {
 		if (!run || view === 'admin') return run;
 		// Older persisted failures predate safe error codes; retain recoverability without leaking diagnostics.
-		const code = run.error?.code ?? (/exceeds the context window|context_length_exceeded/i.test(run.error?.message ?? '') ? 'context_length_exceeded' : undefined);
+		const code = isOpenAIContextLimitError(run.error) ? AI_CONTEXT_LIMIT_EXCEEDED : run.error?.code;
 		return { ...run, error: run.error ? { code, message: 'The agent could not complete this run.' } : null };
 	}
 	/** Filters transient frames using the same policy as saved history. */

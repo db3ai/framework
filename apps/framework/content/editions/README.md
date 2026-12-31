@@ -1,4 +1,25 @@
-# 0.1 Developer Preview guides
+# Versioned framework guides
+
+## 0.2.0
+
+The shared walkthrough in `guides-0.2.0.json` stores the versioned Markdown
+and SHA-256 digest of each guide. Use the TypeScript starter README from
+`framework-v0.2.0`, the Go README from `v0.2.0` and the Rust
+`docs/EDITION.md` from `v0.2.0`. Retain the original line endings when
+comparing each digest with its source. Check the three files before publishing
+the website. An API reference snapshot is a separate step, described below.
+
+The 0.2.0 reference is `contracts-0.2.0.md`. It matches `contracts/README.md`
+in both native repositories. The generation step checks the links in each guide.
+The 0.1.0 reference keeps its historical filename and content address. Each
+release index links to the same contract snapshot as its guide pages.
+
+When adding a version, capture all three documents together, register the version
+in the guide generator and reader, and extend navigation and runtime tests.
+Keep previous files unchanged so that existing links continue to resolve.
+Verify both HTML and Markdown for the selected release.
+
+## 0.1 Developer Preview guides
 
 The Go and Rust snapshots use the published v0.1.0 guides from
 [Go](https://github.com/db3ai/framework-go/blob/1b9dd8a6189c3fe05b63815be6faa661fd058dcb/README.md)
@@ -62,3 +83,7 @@ Each article has a sibling `.md` file. Each version has its own `llms.txt`.
 Reader navigation and onboarding are shared across releases. The archived
 article bodies and examples come from the selected tag. Unavailable pages are
 disabled in the release picker and direct requests return 404.
+
+## Python preview
+
+The Python guide has a separate release line. Copy `docs/EDITION.md` from the public Python tag to `python-<version>.md` and verify the guide and wheel SHA-256 values in `scripts/python-preview.ts`. The generator adapts checkout commands for the released wheel. The switcher maps service pages to the eight shared sections while Python support is limited to workers and local AI.

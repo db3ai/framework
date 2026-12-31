@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { isRecord } from '@db3.ai/pure';
 import type { ActiveRecord, ActiveRecordClass } from '../ActiveRecord';
 import {
 	DbRow,
@@ -14,12 +15,7 @@ import {
 } from '../FieldType';
 import { RecordNotFoundError } from '../errors';
 
-/**
- * Lightweight reference to another ActiveRecord.
- *
- * A link field stores this instead of implicitly loading related records. This
- * avoids hidden N+1 queries while still giving a convenient `load()` method.
- */
+/** Holds a target ID and caches the result of an explicit `load()`. */
 export class EntityRef<TRecord extends ActiveRecord> {
 	/**
 	 * Returns the primary-key value from a nullable entity reference.
@@ -148,6 +144,9 @@ export interface LinkFieldState<TRecord extends ActiveRecord = ActiveRecord> {
 	/** Whether the optional related record was explicitly loaded. */
 	loaded: boolean;
 
+	/** Reference shared by reads of the same bound link. */
+	reference?: EntityRef<TRecord>;
+
 	/** Whether JSON/display output should include the loaded record. */
 	displayLoaded: boolean;
 
@@ -176,18 +175,8 @@ export interface LinkFieldConfig<TRecord extends ActiveRecord> extends FieldConf
 }
 
 /**
- * Link/foreign-key field.
- *
- * App-facing values accepted by `setValue()`:
- * - an ID value
- * - an ActiveRecord-like object with the target primary-key property
- * - an `EntityRef`
- *
- * Normal reads return an `EntityRef`, not the loaded record. Loading is explicit:
- *
- * ```ts
- * const author = await post.author.load();
- * ```
+ * Foreign key accepting an ID, a target record, a reference or an object with
+ * the target's logical key. Read a reference and call `load()` to resolve it.
  */
 export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 	EntityRef<TRecord> | null,
@@ -196,6 +185,7 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 	unknown,
 	LinkFieldState<TRecord>
 > {
+	/** Defines a relationship whose target model can be resolved lazily. */
 	constructor(public override readonly config: LinkFieldConfig<TRecord>) {
 		super(config);
 	}
@@ -254,41 +244,23 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 		ctx?: FieldContext,
 	): void {
 		return this.withContext(ctx, () => {
-			if (input === null || input === undefined || input === '') {
-				state.id = null;
-				state.loadedRecord = null;
-				state.loaded = false;
-				state.displayLoaded = false;
-				state.dirty = true;
-				return;
-			}
-
-			if (input instanceof EntityRef) {
-				state.id = input.id;
-				state.loadedRecord = input.getLoaded() as TRecord | null;
-				state.loaded = input.isLoaded();
-				state.displayLoaded = false;
-				state.dirty = true;
-				return;
-			}
-
-			if (typeof input === 'object') {
+			const id = this.getQueryValue(input);
+			let record: TRecord | null = null;
+			let loaded = false;
+			if (id !== null && id !== undefined) {
 				const Target = this.config.target();
-				const id = (input as any)[Target.primaryKey];
-
-				if (id !== undefined && id !== null) {
-					state.id = id;
-					state.loadedRecord = input as TRecord;
-					state.loaded = true;
-					state.displayLoaded = false;
-					state.dirty = true;
-					return;
+				if (input instanceof EntityRef) {
+					record = input.getLoaded();
+					loaded = input.isLoaded();
+				} else if (input instanceof Target) {
+					record = input;
+					loaded = true;
 				}
 			}
-
-			state.id = input;
-			state.loadedRecord = null;
-			state.loaded = false;
+			state.id = id ?? null;
+			state.loadedRecord = record;
+			state.loaded = loaded;
+			state.reference = undefined;
 			state.displayLoaded = false;
 			state.dirty = true;
 		});
@@ -306,7 +278,7 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 				return null;
 			}
 
-			return new EntityRef<TRecord>(
+			return state.reference ??= new EntityRef<TRecord>(
 				this.config.target,
 				state.id,
 				state.loaded ? state.loadedRecord : undefined,
@@ -326,6 +298,7 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 			state.id = row[this.column] ?? null;
 			state.loadedRecord = null;
 			state.loaded = false;
+			state.reference = undefined;
 			state.displayLoaded = false;
 			state.dirty = false;
 			state.errors = [];
@@ -399,6 +372,7 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 		this.state.loadedRecord = record;
 		this.state.loaded = true;
 		this.state.displayLoaded = true;
+		this.state.reference = undefined;
 	}
 
 	/**
@@ -417,23 +391,35 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 	}
 
 	/**
-	 * Converts query input to a FK ID.
+	 * Resolves a record or reference ID and normalizes plain input through the target key.
 	 */
 	override getQueryValue(input: unknown): unknown {
+		if (input === null || input === undefined || input === '') return null;
+
+		const Target = this.config.target();
+		const primary = Target.primaryKey;
 		if (input instanceof EntityRef) {
-			return input.id;
-		}
-
-		if (input && typeof input === 'object') {
-			const Target = this.config.target();
-			const id = (input as any)[Target.primaryKey];
-
-			if (id !== undefined && id !== null) {
-				return id;
+			if (input.target() !== Target) {
+				throw new TypeError('Reference belongs to a different model.');
 			}
+			return input.id ?? null;
+		}
+		if (input instanceof Target) {
+			return input.get(primary) ?? null;
 		}
 
-		return input;
+		let key: unknown = input;
+		if (isRecord(input) && !(input instanceof Date) && !ArrayBuffer.isView(input)) {
+			if (!Object.hasOwn(input, primary)) {
+				throw new TypeError(`Link input requires the target key "${primary}".`);
+			}
+			key = input[primary];
+		}
+		if (key === null || key === undefined || key === '') return null;
+		if (typeof key === 'object' && !(key instanceof Date) && !ArrayBuffer.isView(key)) {
+			throw new TypeError(`Link input requires a scalar value for "${primary}".`);
+		}
+		return Target.getField(primary).getQueryValueFor(Target, primary, key);
 	}
 
 	/**
@@ -449,7 +435,8 @@ export class LinkField<TRecord extends ActiveRecord> extends FieldType<
 
 			// Use the target PK schema as a rough type source. Most simple PK fields have
 			// one column, which is enough for the initial dev-sync implementation.
-			const targetColumnSpec = targetPkField.getDbSchemaFor(Target, Target.primaryKey).columns?.[0];
+			const targetColumnSpec = targetPkField.getDbSchemaFor(Target, Target.primaryKey)
+				.columns?.find(spec => spec.name === targetColumn);
 
 			return this.completeDbSchema({
 				columns: [

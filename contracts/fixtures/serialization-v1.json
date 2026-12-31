@@ -1,0 +1,83 @@
+{
+	"version": 1,
+	"registration": {
+		"root": "\ufeff\tcontract.request\u2029",
+		"model": "\u3000contract.note\ufeff",
+		"alias": "contract.alternate",
+		"invalidNames": [" \ufeff\t", "\u0085contract.name", "contract.name\u0085", "contract\u00a0name", "contract.name🧪"]
+	},
+	"scalar": {
+		"format": "platform.serialized-object",
+		"version": 1,
+		"name": "contract.request",
+		"state": { "options": [null, true, 3.25, { "a.b": "🧪" }], "owner": "fixture" }
+	},
+	"records": {
+		"model": "contract.note",
+		"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"before": "Saved before dispatch",
+		"after": "Edited before restoration",
+		"wire": {
+			"format": "platform.serialized-object",
+			"version": 1,
+			"name": "contract.request",
+			"state": [
+				{ "$platform": "active-record", "model": "contract.note", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" },
+				{ "$platform": "active-record", "model": "contract.note", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" }
+			]
+		}
+	},
+	"invalid": [
+		{
+			"id": "unknown-version", "code": "unsupported_version", "path": "$.version",
+			"wire": { "format": "platform.serialized-object", "version": 2, "name": "contract.request", "state": {} }
+		},
+		{
+			"id": "extra-envelope-field", "code": "invalid_payload", "path": "$",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": {}, "extra": true }
+		},
+		{
+			"id": "unknown-root", "code": "unregistered_class", "path": "$.name",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.unregistered", "state": {} }
+		},
+		{
+			"id": "padded-root-on-wire", "code": "unregistered_class", "path": "$.name",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "\ufeff\tcontract.request\u2029", "state": {} }
+		},
+		{
+			"id": "padded-model-on-wire", "code": "unregistered_model", "path": "$.state.model",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": {
+				"$platform": "active-record", "model": "\u3000contract.note\ufeff", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+			} }
+		},
+		{
+			"id": "unknown-reference-marker", "code": "invalid_payload", "path": "$.state[\"nested key\"].$platform",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": {
+				"nested key": { "$platform": "unexpected", "model": "contract.note", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" }
+			} }
+		},
+		{
+			"id": "unsafe-numeric-key", "code": "invalid_payload", "path": "$.state.id",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": {
+				"$platform": "active-record", "model": "contract.note", "id": 9007199254740992
+			} }
+		},
+		{
+			"id": "negative-zero", "code": "invalid_payload", "path": "$.state[0]",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": [-0.0] }
+		},
+		{
+			"id": "unknown-model-before-any-lookup", "code": "unregistered_model", "path": "$.state[1].model",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": [
+				{ "$platform": "active-record", "model": "contract.note", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" },
+				{ "$platform": "active-record", "model": "contract.unknown", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV" }
+			] }
+		},
+		{
+			"id": "constructor-rejects-restored-state", "code": "class_construction_failed", "path": "$",
+			"wire": { "format": "platform.serialized-object", "version": 1, "name": "contract.request", "state": "reject" }
+		}
+	],
+	"reserved": { "metadata": { "$platform": "application-marker" } },
+	"limits": { "depth": 64, "nodes": 20000, "utf16Units": 4000000, "references": 256 }
+}

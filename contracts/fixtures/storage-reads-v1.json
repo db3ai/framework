@@ -1,0 +1,46 @@
+{
+	"version": 1,
+	"invalidEncoding": "asciİ",
+	"files": [
+		{
+			"path": "read-contract/utf8.bin",
+			"chunks": [[239, 187, 191, 65, 240], [159, 167], [170, 128, 192, 175], [226, 130]],
+			"text": "A🧪����",
+			"encodings": {
+				"UTF-8": "\ufeffA🧪����",
+				"latin1": "ï»¿Að\u009f§ª\u0080À¯â\u0082",
+				"binary": "ï»¿Að\u009f§ª\u0080À¯â\u0082",
+				"ascii": "o;?Ap\u001f'*\u0000@/b\u0002",
+				"hex": "efbbbf41f09fa7aa80c0afe282",
+				"base64": "77u/QfCfp6qAwK/igg==",
+				"base64url": "77u_QfCfp6qAwK_igg"
+			}
+		},
+		{
+			"path": "read-contract/prefix.bin",
+			"chunks": [[239, 187], [191, 239, 187, 191], [240, 159, 167], [65]],
+			"text": "\ufeff�A",
+			"encodings": { "utf8": "\ufeff\ufeff�A" }
+		},
+		{
+			"path": "read-contract/utf16.bin",
+			"chunks": [[255, 254, 65, 0, 62], [216, 234], [221, 122]],
+			"text": "��A\u0000>���z",
+			"encodings": { "utf16le": "\ufeffA🧪", "ucs-2": "\ufeffA🧪" }
+		},
+		{
+			"path": "read-contract/empty.bin",
+			"chunks": [],
+			"text": "",
+			"encodings": { "utf8": "", "base64": "" }
+		}
+	],
+	"remote": {
+		"stream": "read-contract/held.bin",
+		"overflow": "read-contract/oversized.bin",
+		"truncated": "read-contract/truncated.bin",
+		"prefix": "owned prefix",
+		"reportedBytes": 128,
+		"maxBytes": 8
+	}
+}

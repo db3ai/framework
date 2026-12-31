@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
@@ -16,6 +16,9 @@ export const STALE_CLAIM_MS = 60 * 60 * 1000;
 
 /** Most unfinished uploads one person can have open at once. */
 export const MAX_OPEN_UPLOADS_PER_OWNER = 16;
+
+/** Server-generated identifiers are the only names accepted by the staging directory. */
+const identifier = /^[0-9a-f]{32}$/;
 
 /** One upload that arrives in parts, as saved beside its bytes. */
 export interface ResumableUpload {
@@ -62,12 +65,17 @@ export class ResumableUploads {
 	async create(input: { owner: string; scope: string; name: string; length: number; maxBytes: number }): Promise<ResumableUpload> {
 		if (!Number.isSafeInteger(input.length) || input.length < 1) throw new MediaUploadError(`${input.name} is empty.`);
 		if (input.length > input.maxBytes) throw new MediaUploadError(`${input.name} is larger than ${formatBytes(input.maxBytes)}.`);
-		await mkdir(this.directory, { recursive: true });
+		await mkdir(this.directory, { recursive: true, mode: 0o700 });
 		const open = await this.#sweep(input.owner);
 		if (open >= MAX_OPEN_UPLOADS_PER_OWNER) throw new MediaUploadError('Too many uploads are unfinished. Finish or cancel some first.');
 		const upload: ResumableUpload = { id: randomBytes(16).toString('hex'), owner: input.owner, scope: input.scope, name: input.name, length: input.length, expiresAt: Date.now() + this.lifetimeMs };
-		await writeFile(this.#path(upload.id, 'part'), '');
-		await writeFile(this.#path(upload.id, 'json'), JSON.stringify(upload));
+		await writeFile(this.#path(upload.id, 'part'), '', { flag: 'wx', mode: 0o600 });
+		try {
+			await this.#save(upload);
+		} catch (error) {
+			await this.remove(upload.id);
+			throw error;
+		}
 		return upload;
 	}
 
@@ -76,13 +84,18 @@ export class ResumableUploads {
 	 * belongs to `owner` and `scope`.
 	 */
 	async find(id: string, owner: string, scope: string): Promise<{ upload: ResumableUpload; offset: number } | null> {
-		if (!/^[0-9a-f]{32}$/.test(id)) return null;
+		if (!identifier.test(id)) return null;
 		const upload = await this.#read(id);
-		if (!upload || upload.owner !== owner || upload.scope !== scope) return null;
-		if (upload.expiresAt < Date.now()) { await this.remove(id); return null; }
+		if (!upload || upload.owner !== owner || upload.scope !== scope || upload.expiresAt <= Date.now()) return null;
 		if (upload.result !== undefined) return { upload, offset: upload.length };
 		const size = await stat(this.#path(id, 'part')).then(file => file.size, () => null);
-		return size === null ? null : { upload, offset: size };
+		if (size !== null) return { upload, offset: size };
+		// Completion can publish the receipt and remove the bytes between the two reads.
+		const latest = await this.#read(id);
+		if (latest?.result !== undefined && latest.owner === owner && latest.scope === scope && latest.expiresAt > Date.now()) {
+			return { upload: latest, offset: latest.length };
+		}
+		return null;
 	}
 
 	/**
@@ -100,7 +113,7 @@ export class ResumableUploads {
 		const path = this.#path(id, 'lock');
 		for (let attempt = 0; attempt < 2; attempt++) {
 			try {
-				const file = await open(path, 'wx');
+				const file = await open(path, 'wx', 0o600);
 				await file.close();
 				return () => rm(path, { force: true });
 			} catch (error) {
@@ -148,7 +161,7 @@ export class ResumableUploads {
 	 * upload would have expired, so a client that lost the answer can send the last part again.
 	 */
 	async finish(upload: ResumableUpload, result: unknown): Promise<void> {
-		await writeFile(this.#path(upload.id, 'json'), JSON.stringify({ ...upload, result: result ?? null }));
+		await this.#save({ ...upload, result: result ?? null });
 		await rm(this.#path(upload.id, 'part'), { force: true });
 	}
 
@@ -163,11 +176,41 @@ export class ResumableUploads {
 		for (const entry of await readdir(this.directory)) {
 			if (!entry.endsWith('.json')) continue;
 			const id = entry.slice(0, -5);
+			if (!identifier.test(id)) continue;
 			const upload = await this.#read(id);
-			if (!upload || upload.expiresAt < Date.now()) await this.remove(id);
+			if (!upload || upload.expiresAt <= Date.now()) await this.#discardExpired(id);
 			else if (upload.owner === owner && upload.result === undefined) open++;
 		}
 		return open;
+	}
+
+	/** Removes an expired session only after acquiring the same claim used by its writer. */
+	async #discardExpired(id: string): Promise<void> {
+		let release: () => Promise<void>;
+		try {
+			release = await this.claim(id);
+		} catch (error) {
+			if (error instanceof ResumableUploadConflict) return;
+			throw error;
+		}
+		try {
+			const current = await this.#read(id);
+			if (!current || current.expiresAt <= Date.now()) await this.remove(id);
+		} finally {
+			await release();
+		}
+	}
+
+	/** Publishes complete metadata atomically so readers never observe a partial reply. */
+	async #save(upload: ResumableUpload): Promise<void> {
+		const path = this.#path(upload.id, 'json');
+		const temporary = path + '.' + randomBytes(8).toString('hex') + '.tmp';
+		try {
+			await writeFile(temporary, JSON.stringify(upload), { flag: 'wx', mode: 0o600 });
+			await rename(temporary, path);
+		} finally {
+			await rm(temporary, { force: true });
+		}
 	}
 
 	/** An upload's saved details, or null when missing or unreadable. */
@@ -188,6 +231,7 @@ export class ResumableUploads {
 
 	/** Path of one of an upload's two files. */
 	#path(id: string, kind: 'part' | 'json' | 'lock'): string {
+		if (!identifier.test(id)) throw new Error('Invalid resumable upload identifier.');
 		return join(this.directory, `${id}.${kind}`);
 	}
 }

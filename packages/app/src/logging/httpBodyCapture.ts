@@ -292,6 +292,7 @@ function isSensitiveName(name: string): boolean {
 		|| normalized === 'password'
 		|| normalized === 'passphrase'
 		|| normalized === 'secret'
+		|| normalized === 'credential'
 		|| normalized === 'token'
 		|| normalized === 'accesstoken'
 		|| normalized === 'refreshtoken'
@@ -300,6 +301,8 @@ function isSensitiveName(name: string): boolean {
 		// One-time codes and sign-in challenges, such as a two-factor code or a room invitation.
 		|| normalized === 'code'
 		|| normalized === 'otp'
+		|| normalized === 'twofactor'
+		|| normalized === 'recoverycodes'
 		|| normalized === 'challenge';
 }
 

@@ -1,0 +1,52 @@
+{
+	"version": 1,
+	"folder": "listing-audit",
+	"localFiles": {
+		"listing-audit/empty.txt": "",
+		"listing-audit/nested/result.json": "{}",
+		"listing-audit/report.txt": "Résumé"
+	},
+	"localDirectories": [
+		"listing-audit/marker"
+	],
+	"remoteObjects": [
+		{ "path": "listing-audit/empty.txt", "size": 0, "lastModified": "2026-11-10T12:00:00.456Z" },
+		{ "path": "listing-audit/marker/", "size": 14, "lastModified": "2026-11-10T12:00:00.456Z" },
+		{ "path": "listing-audit/nested/result.json", "size": 2, "lastModified": "2026-11-10T12:00:00.456Z" },
+		{ "path": "listing-audit/report.txt", "size": 8, "lastModified": "2026-11-10T12:00:00.456Z" },
+		{ "path": "listing-audit/undated.txt" }
+	],
+	"expected": {
+		"local": {
+			"shallow": [
+				{ "path": "listing-audit/empty.txt", "directory": false },
+				{ "path": "listing-audit/marker", "directory": true },
+				{ "path": "listing-audit/nested", "directory": true },
+				{ "path": "listing-audit/report.txt", "directory": false }
+			],
+			"deep": [
+				{ "path": "listing-audit/empty.txt", "directory": false },
+				{ "path": "listing-audit/marker", "directory": true },
+				{ "path": "listing-audit/nested", "directory": true },
+				{ "path": "listing-audit/nested/result.json", "directory": false },
+				{ "path": "listing-audit/report.txt", "directory": false }
+			]
+		},
+		"s3": {
+			"shallow": [
+				{ "path": "listing-audit/empty.txt", "directory": false, "size": 0, "lastModifiedMs": 1794312000456 },
+				{ "path": "listing-audit/marker", "directory": true },
+				{ "path": "listing-audit/nested", "directory": true },
+				{ "path": "listing-audit/report.txt", "directory": false, "size": 8, "lastModifiedMs": 1794312000456 },
+				{ "path": "listing-audit/undated.txt", "directory": false, "size": 0 }
+			],
+			"deep": [
+				{ "path": "listing-audit/empty.txt", "directory": false, "size": 0, "lastModifiedMs": 1794312000456 },
+				{ "path": "listing-audit/marker", "directory": true },
+				{ "path": "listing-audit/nested/result.json", "directory": false, "size": 2, "lastModifiedMs": 1794312000456 },
+				{ "path": "listing-audit/report.txt", "directory": false, "size": 8, "lastModifiedMs": 1794312000456 },
+				{ "path": "listing-audit/undated.txt", "directory": false, "size": 0 }
+			]
+		}
+	}
+}

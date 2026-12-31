@@ -1,0 +1,313 @@
+{
+	"format": 1,
+	"section": "data-storage",
+	"backend": "mariadb",
+	"contractHeadings": {
+		"Use a shared Redis cache": "Shared Redis cache",
+		"Use S3-compatible storage": "S3-compatible storage",
+		"Upload larger Notes attachments": "Notes attachment disks"
+	},
+	"cases": [
+		{
+			"id": "data.numeric-legacy.v1",
+			"runner": "test-numeric-model-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store flags and counts", "Store decimal values", "Generate numeric primary keys"]
+		},
+		{
+			"id": "data.json-legacy.v1",
+			"runner": "test-json-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store structured JSON"]
+		},
+		{
+			"id": "data.timestamp-legacy.v1",
+			"runner": "test-timestamp-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store UTC timestamps"]
+		},
+		{
+			"id": "data.choice-fields.v1",
+			"runner": "test-choice-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Declare choice fields"]
+		},
+		{
+			"id": "data.uuid-fields.v1",
+			"runner": "test-uuid-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store UUID text"]
+		},
+		{
+			"id": "data.list-fields.v1",
+			"runner": "test-list-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Normalize string lists"]
+		},
+		{
+			"id": "data.url-fields.v1",
+			"runner": "test-url-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store review URLs"]
+		},
+		{
+			"id": "data.text-fields.v1",
+			"runner": "test-text-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store titles and long text"]
+		},
+		{
+			"id": "data.email-fields.v1",
+			"runner": "test-email-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Store review contact emails"]
+		},
+		{
+			"id": "data.ulid-fields.v1",
+			"runner": "test-ulid-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Generate ULID model keys"]
+		},
+		{
+			"id": "data.link-fields.v1",
+			"runner": "test-link-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Link related records"]
+		},
+		{
+			"id": "data.projected-validation.v1",
+			"runner": "test-validation-fields.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Validate record updates"]
+		},
+		{
+			"id": "data.notes-joined-projections.v1",
+			"runner": "test-notes-projections.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Project joined rows"]
+		},
+		{
+			"id": "data.notes-query-pages.v1",
+			"runner": "test-notes-request-validation.mjs",
+			"args": ["--paging"],
+			"profile": "database",
+			"topics": ["Page and filter records"]
+		},
+		{
+			"id": "data.notes-query-monitor.v1",
+			"runner": "test-notes-query-monitor.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Monitor database queries"]
+		},
+		{
+			"id": "data.notes-cloud-field-settings.v1",
+			"runner": "test-notes-field-settings.mjs",
+			"args": [],
+			"requires": "cloud-checkout",
+			"profile": "database",
+			"topics": ["Describe tables in Cloud"]
+		},
+		{
+			"id": "data.notes-console.v1",
+			"runner": "test-notes-script-console.mjs",
+			"args": [],
+			"packaged": true,
+			"profile": "database",
+			"topics": ["Patch matching records", "Explore the app in the console", "Use portable storage paths"]
+		},
+		{
+			"id": "data.serializer-wire.v1",
+			"runner": "test-serialization-wire.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Serialize durable work"]
+		},
+		{
+			"id": "data.serializer-restoration.v1",
+			"runner": "test-serialization-restoration.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Serialize durable work"]
+		},
+		{
+			"id": "data.serialized-notes-preview.v1",
+			"runner": "test-notes-serialized-preview.mjs",
+			"args": [],
+			"requires": "redis",
+			"profile": "redis-realtime",
+			"topics": ["Serialize durable work"]
+		},
+		{
+			"id": "data.memory-cache-policy.v1",
+			"runner": "test-portable-cache-keys.mjs",
+			"args": ["--policy"],
+			"packaged": true,
+			"topics": ["Select a cache store", "Share memory cache values", "Derive cache lifetimes from values", "Invalidate a cache key", "Use portable cache keys"]
+		},
+		{
+			"id": "data.redis-cache-policy.v1",
+			"runner": "test-portable-cache-keys.mjs",
+			"args": ["--policy", "--redis"],
+			"packaged": true,
+			"requires": "redis",
+			"topics": ["Derive cache lifetimes from values", "Invalidate a cache key", "Use portable cache keys", "Use a shared Redis cache"]
+		},
+		{
+			"id": "data.notes-memory-ownership.v1",
+			"runner": "test-notes-cache-ownership.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Share memory cache values"]
+		},
+		{
+			"id": "data.redis-outage.v1",
+			"runner": "test-notes-cache-outage.mjs",
+			"args": [],
+			"requires": "redis",
+			"profile": "redis-cache",
+			"topics": ["Use a shared Redis cache"]
+		},
+		{
+			"id": "data.named-storage.v1",
+			"runner": "test-storage-inventory.mjs",
+			"args": ["--notes"],
+			"packaged": true,
+			"profile": "database",
+			"topics": ["Discover storage disks", "Register a custom storage provider"]
+		},
+		{
+			"id": "data.s3-files.v1",
+			"runner": "test-storage-s3.mjs",
+			"args": ["--notes"],
+			"packaged": true,
+			"profile": "s3",
+			"topics": ["Use S3-compatible storage", "Inspect and publish local files", "Use portable storage paths"]
+		},
+		{
+			"id": "data.managed-upload-visibility.v1",
+			"runner": "test-notes-media-visibility.mjs",
+			"args": [],
+			"profile": "s3-image-processing",
+			"topics": ["Write public and private media"]
+		},
+		{
+			"id": "data.notes-upload-chooser.v1",
+			"runner": "test-notes-workspace-uploads.mjs",
+			"args": [],
+			"packaged": true,
+			"profile": "image-processing",
+			"topics": ["Choose managed upload types"]
+		},
+		{
+			"id": "data.notes-resumable-uploads.v1",
+			"runner": "test-notes-resumable-uploads.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Choose managed upload types", "Stream directly to a workspace disk"]
+		},
+		{
+			"id": "data.notes-image-variants.v1",
+			"runner": "test-notes-image-variants.mjs",
+			"args": [],
+			"profile": "image-avif",
+			"topics": ["Preview private images", "Reconstruct uploaded images"]
+		},
+		{
+			"id": "data.notes-database-backup.v1",
+			"runner": "test-notes-database-backup.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Back up an application database"]
+		},
+		{
+			"id": "data.notes-attachment-streams.v1",
+			"runner": "test-notes-attachment-streams.mjs",
+			"args": [],
+			"profile": "s3",
+			"topics": ["Upload larger Notes attachments"]
+		},
+		{
+			"id": "data.spreadsheet-pages.v1",
+			"runner": "test-spreadsheet-pages.mjs",
+			"args": [],
+			"packaged": true,
+			"topics": ["Read spreadsheet pages"]
+		},
+		{
+			"id": "data.database-pool.v1",
+			"runner": "test-database-pool.mjs",
+			"args": ["--notes"],
+			"packaged": true,
+			"profile": "database",
+			"topics": ["Configure a database connection"]
+		},
+		{
+			"id": "data.native-vector-storage.v1",
+			"runner": "test-vector-storage.mjs",
+			"args": [],
+			"packaged": true,
+			"optionalMySQL": true,
+			"topics": ["Store a native vector"]
+		},
+		{
+			"id": "data.table-design-files.v1",
+			"runner": "test-table-designs.mjs",
+			"args": [],
+			"packaged": true,
+			"sourceRunner": true,
+			"topics": ["Design tables from files"]
+		},
+		{
+			"id": "data.notes-table-design-release.v1",
+			"runner": "test-native-table-design-release.mjs",
+			"args": ["--all-editions"],
+			"profile": "database",
+			"sourceRunner": true,
+			"topics": ["Design tables from files"]
+		},
+		{
+			"id": "data.notes-schema-adoption.v1",
+			"runner": "test-notes-migration-baseline.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Adopt an existing schema"]
+		},
+		{
+			"id": "data.notes-model-migrations.v1",
+			"runner": "test-notes-model-migrations.mjs",
+			"args": [],
+			"profile": "database",
+			"sourceRunner": true,
+			"topics": ["Generate migrations from models"]
+		},
+		{
+			"id": "data.notes-feature-migrations.v1",
+			"runner": "test-notes-app-migrations.mjs",
+			"args": [],
+			"profile": "database",
+			"sourceRunner": true,
+			"topics": ["Generate migrations from models"]
+		},
+		{
+			"id": "data.live-schema-inspection.v1",
+			"runner": "test-notes-schema-inspection.mjs",
+			"args": [],
+			"profile": "database",
+			"topics": ["Inspect live database schema"]
+		}
+	]
+}

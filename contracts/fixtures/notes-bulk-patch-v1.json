@@ -1,0 +1,12 @@
+{
+	"version": 1,
+	"pending": "Awaiting publication",
+	"published": "Ready for publication",
+	"sampleBody": "Retain the note content during publication.",
+	"rejectedTitle": "Invalid update must roll back",
+	"limitedTitle": "Selected for the next release",
+	"previousUpdate": "2020-01-02 00:00:00",
+	"replacementId": "01J00000000000000000000001",
+	"competingTitle": "Waiting for a worker",
+	"workerResults": ["Completed by worker A", "Completed by worker B"]
+}

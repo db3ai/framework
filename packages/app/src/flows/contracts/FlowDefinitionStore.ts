@@ -17,10 +17,12 @@ export interface StoredFlowDefinition {
  * Options used when saving one flow definition.
  */
 export interface FlowDefinitionWriteOptions {
-	/** Previously-read revision that must still match before replacement. */
-	expectedRevision?: string;
+	/** Previously read revision, or null to create a definition only when its ID is free. */
+	expectedRevision?: string | null;
 	/** Optional provider-relative path used when creating a new definition. */
 	path?: string;
+	/** Refuses another definition with the same name in this source set. */
+	uniqueName?: boolean;
 }
 
 /**

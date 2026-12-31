@@ -71,6 +71,10 @@ Built in: `control.switch`, `control.if`, `agent.run` (an agent from `db3/agents
 steps that use another flow: `flow.run` waits for its outputs, `flow.start` carries on at
 once with the new `runId`. Their settings are the other flow's inputs.
 
+`agent.run` starts a new conversation for each attempt. The workflow provides prompt
+placeholders. The host supplies the run identity and owns conversation authorization.
+The step timeline links the agent's reply to its saved conversation.
+
 ## Starting, runs and replay
 
 ```ts
@@ -87,12 +91,12 @@ every step are captured (up to one megabyte), so keep credentials out of them.
 
 ## Triggers
 
-Name triggers in the flow file; the running app serves them once it registers the routes:
+Register flow routes and schedules at startup.
 
 ```ts
 import { registerFlowTriggerRoutes } from '@db3.ai/app/flows/fastify';
 await registerFlowTriggerRoutes(server, () => app().flows.triggers);
-await app().flows.triggers.schedule(app().scheduler); // in the scheduler process
+await app().flows.triggers.schedule(app().scheduler); // before starting the queue worker
 ```
 
 ```json
@@ -103,14 +107,15 @@ await app().flows.triggers.schedule(app().scheduler); // in the scheduler proces
 }
 ```
 
-- Webhook: `POST /_db3/flows/<flow>/<trigger>` with `Authorization: Bearer <token>` and the inputs
-  as a JSON object; answers 202 with the run id. An `Idempotency-Key` header returns the first
-  run for a retry and refuses the same key with other inputs (`FlowTriggerDelivery`).
-- Form: `/_db3/flows/<flow>/<trigger>/form` is a page built from the flow inputs (labels from
-  `editor` hints), embeddable in an iframe (`embedOn` limits where), with a hidden honeypot and
-  an optional Turnstile check (`turnstileSiteKey`, `turnstileSecret`). Sending it starts a run.
-- Schedule: `every` minute, hour or day (`at` a time, optional `timezone`), with fixed `input`.
-  Weekly and cron schedules are not supported yet.
+- Post JSON inputs to `/_db3/flows/<flow>/<trigger>` with bearer authorization. A 202 response
+  includes the run ID. Retries with the same `Idempotency-Key` and inputs reuse that ID.
+- Open `/_db3/flows/<flow>/<trigger>/form` to submit flow inputs. `editor` supplies labels,
+  `embedOn` limits embedding, and `turnstileSiteKey` and `turnstileSecret` enable Turnstile.
+- Schedule uses fixed `input` and starts the current definition by flow ID.
+  Set `every` to `minute`, `hour` or `day`. Daily schedules default to midnight UTC.
+  Use `at` in HH:MM and an IANA `timezone` for a local daily time.
+  A late occurrence opens the next future slot. On MariaDB the run and receipt
+  commit together, as do a waiting step and its accepted child.
 
 ## Where flow files live
 

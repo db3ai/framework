@@ -89,8 +89,8 @@ test('the developer preview guides retain matching sections and working links', 
 	/** Close the test-owned documentation HTTP server. */
 	context.after(() => server.close());
 	const landing = await server.inject('/framework');
-	const entries = Array.from(landing.body.matchAll(/href="(\/framework\/docs\/(?:typescript|go|rust)\/[^"]+\/getting-started)"/g), match => match[1]);
-	assert.equal(new Set(entries).size, 3);
+	const entries = Array.from(landing.body.matchAll(/href="(\/framework\/docs\/(?:typescript|go|rust|python)\/[^"]+\/getting-started)"/g), match => match[1]);
+	assert.equal(new Set(entries).size, 4);
 	const sections = ['getting-started', 'handle-requests', 'handle-data', 'realtime', 'workflows', 'cloud', 'ai', 'authentication-and-security'];
 	const sitemap = await server.inject('/framework/sitemap.xml');
 	const catalogue = await server.inject('/framework/llms.txt');
@@ -125,7 +125,7 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 	const home = await server.inject('/framework/docs');
 	assert.equal(home.statusCode, 200);
 	assert.match(home.body, /Follow a request through the app/);
-	for (const edition of ['go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
+	for (const edition of ['go/0.2.0', 'rust/0.2.0', 'typescript/0.2.0', 'go/0.1.0', 'rust/0.1.0', 'typescript/0.1.0', 'typescript/v0.2.0', 'typescript/v0.1.2', 'typescript/v0.1.1', 'typescript/v0.1.0']) {
 		const base = '/framework/docs/' + edition + '/';
 		const page = await server.inject(base + 'app');
 		const md = await server.inject(base + 'app.md');
@@ -137,6 +137,35 @@ test('service pages, release navigation and agent feeds stay on the selected ver
 		assert.ok(md.body.includes(base + 'guide-api.md'));
 		assert.ok(index.body.includes(base + 'app.md'));
 	}
+	for (const language of ['go', 'rust']) {
+		const queue = await server.inject('/framework/docs/' + language + '/0.1.0/queue-overview.md');
+		assert.equal(queue.statusCode, 200);
+		assert.match(queue.body, /### Run a Redis-backed queue/);
+		assert.match(queue.body, /edition-contracts-[a-f0-9]+\.md#shared-redis-queue/);
+	}
+	for (const language of ['go', 'rust']) {
+		const cloud = await server.inject('/framework/docs/' + language + '/0.2.0/cloud.md');
+		assert.match(cloud.body, /hosted Cloud agent currently reads TypeScript database queues only/);
+	}
+	const contractPaths = new Set();
+	for (const version of ['0.1.0', '0.2.0']) {
+		const index = await server.inject('/framework/docs/go/' + version + '/llms.txt');
+		const [path] = index.body.match(/\/framework\/docs\/edition-contracts-[a-f0-9]+\.md/);
+		contractPaths.add(path);
+		const reference = await server.inject(path);
+		assert.equal(reference.statusCode, 200);
+		if (version === '0.2.0') {
+			assert.match(reference.body, /### Generate a background job/);
+			assert.match(reference.body, /### Link related records/);
+		}
+	}
+	assert.equal(contractPaths.size, 2);
+	const queue = await server.inject('/framework/docs/typescript/v0.1.2/queue-overview.md');
+	assert.equal(queue.statusCode, 200);
+	assert.match(queue.body, /TypeScript App 0\.1\.2 shares ordinary Redis jobs/);
+	const legacy = await server.inject('/framework/docs/typescript/v0.1.1/queue-overview.md');
+	assert.equal(legacy.statusCode, 200);
+	assert.doesNotMatch(legacy.body, /TypeScript App 0\.1\.2/);
 	for (const path of ['typescript/v0.1.1/dock', 'typescript/v0.1.0/dock.md', 'typescript/v9.0.0/app', 'go/0.1.0/missing']) {
 		assert.equal((await server.inject('/framework/docs/' + path)).statusCode, 404, path);
 	}

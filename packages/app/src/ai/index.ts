@@ -52,8 +52,10 @@ export type * from './contracts/AgentConversationAttention';
 export type * from './contracts/AgentAttentionOptions';
 
 export type * from './contracts/AIProviderBudget';
+export { AIProviderBudgetDeniedError, AI_PROVIDER_BUDGET_DENIED } from './AIProviderBudgetDeniedError';
 export * from './defined';
 export { AGENT_FILE_TYPES, MAX_AGENT_FILES } from './agentFiles';
 export type { AgentViewKind } from './contracts/AgentViewKind';
+export type { HostedAgentImage, HostedImageExecution, HostedImageReceipt } from './hostedImage';
 export { viewInstructions } from './agentViews';
 export * from './fileViewKind';

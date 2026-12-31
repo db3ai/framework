@@ -20,7 +20,7 @@ export type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON
 export interface PasskeySettings {
 	/** Name people see in their password manager, such as "db3 Cloud". */
 	name: string;
-	/** The site's own address, such as `https://db3.ai` (or `http://localhost:5173` locally). */
+	/** Exact browser origin, including any non-default port. */
 	origin: string;
 }
 
@@ -50,9 +50,14 @@ export class PasskeyError extends Error {
 	}
 }
 
-/** The WebAuthn library, loaded on first passkey use so apps that never use passkeys don't hold it in memory. */
-const webauthn = () => import('@simplewebauthn/server');
-const base64url = async () => (await import('@simplewebauthn/server/helpers')).isoBase64URL;
+/** Loads the verifier when an app starts a ceremony. */
+async function webauthn() {
+	try {
+		return await import('@simplewebauthn/server');
+	} catch (cause) {
+		throw new Error('Passkeys require @simplewebauthn/server and Node.js 22 or later.', { cause });
+	}
+}
 
 /** How long a passkey prompt stays good. */
 const CEREMONY_MS = 5 * 60 * 1000;
@@ -62,6 +67,7 @@ const SIGN_IN_CONTEXT = { additionalAuthenticatedData: 'auth:passkey-sign-in' };
 interface SealedCeremony {
 	challenge: string;
 	issuedAt: number;
+	origin: string;
 	userId?: string;
 }
 
@@ -70,6 +76,8 @@ export interface PasskeysContext {
 	knex: () => Knex;
 	model: typeof AuthPasskey;
 	settings: () => PasskeySettings | undefined;
+	/** Locks the saved account in the same order as a concurrent account merge. */
+	lockAccount: (id: string, transaction: Knex.Transaction) => Promise<boolean>;
 }
 
 /**
@@ -80,6 +88,7 @@ export interface PasskeysContext {
  * two steps. Use it as `app.auth.passkeys`.
  */
 export class Passkeys {
+	/** Binds ceremonies to the application's settings, model and account store. */
 	constructor(private readonly context: PasskeysContext) { }
 
 	/** True when `auth.passkeys` is configured. */
@@ -112,7 +121,7 @@ export class Passkeys {
 			// Discoverable, so it signs in without typing an email; verified, so it counts as two factors.
 			authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
 		});
-		return { options, state: seal({ challenge: options.challenge, issuedAt: Date.now(), userId }, REGISTER_CONTEXT) };
+		return { options, state: seal({ challenge: options.challenge, issuedAt: Date.now(), origin: settings.origin, userId }, REGISTER_CONTEXT) };
 	}
 
 	/**
@@ -122,7 +131,7 @@ export class Passkeys {
 	async register(user: { id: string | null }, input: { state: string; response: RegistrationResponseJSON; name?: string | null }): Promise<PasskeySummary> {
 		const settings = this.requireSettings();
 		const userId = requireId(user.id);
-		const sealed = open(input.state, REGISTER_CONTEXT);
+		const sealed = open(input.state, settings.origin, REGISTER_CONTEXT);
 		if (sealed.userId !== userId) throw new PasskeyError('This passkey prompt was for another account. Start again.');
 		const { verifyRegistrationResponse } = await webauthn();
 		const result = await verifyRegistrationResponse({
@@ -134,20 +143,31 @@ export class Passkeys {
 		}).catch(() => ({ verified: false as const }));
 		if (!result.verified) throw new PasskeyError();
 		const { credential, credentialBackedUp, aaguid } = result.registrationInfo;
-		// A removed passkey keeps its row, so replaying the prompt that made it can't add it back.
-		const known = await this.context.model.query(this.context.knex()).where('credentialId', credential.id).first() as AuthPasskey | null;
-		if (known) throw new PasskeyError(known.removedAt ? 'This passkey was removed. Make a new one to add it again.' : 'This passkey is already added.');
-		const row = new this.context.model({
-			userId,
-			credentialId: credential.id,
-			publicKey: (await base64url()).fromBuffer(credential.publicKey),
-			counter: credential.counter,
-			transports: credential.transports ?? [],
-			name: input.name?.trim().slice(0, 120) || passkeyProviderName(aaguid) || 'Passkey',
-			synced: credentialBackedUp,
-		}, { db: this.context.knex() });
-		await row.save();
-		return summary(row);
+		// The account lock prevents enrollment on a source identity that a concurrent merge has deleted.
+		return this.context.knex().transaction(async transaction => {
+			if (!await this.context.lockAccount(userId, transaction)) throw new PasskeyError();
+			// Keep removed credentials reserved so an earlier result cannot restore them.
+			const known = await this.context.model.query(transaction).where('credentialId', credential.id).first() as AuthPasskey | null;
+			if (known) throw new PasskeyError(known.removedAt ? 'This passkey was removed. Make a new one to add it again.' : 'This passkey is already added.');
+			const row = new this.context.model({
+				userId,
+				credentialId: credential.id,
+				publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+				counter: credential.counter,
+				transports: credential.transports ?? [],
+				name: input.name?.trim().slice(0, 120) || passkeyProviderName(aaguid) || 'Passkey',
+				synced: credentialBackedUp,
+			}, { db: transaction });
+			try {
+				await row.save();
+			} catch (error) {
+				if (error && typeof error === 'object' && 'code' in error && error.code === 'ER_DUP_ENTRY') {
+					throw new PasskeyError('This passkey is already added.');
+				}
+				throw error;
+			}
+			return summary(row);
+		});
 	}
 
 	/**
@@ -155,9 +175,10 @@ export class Passkeys {
 	 * this site and the person picks one.
 	 */
 	async signInOptions(): Promise<PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>> {
+		const settings = this.requireSettings();
 		const { generateAuthenticationOptions } = await webauthn();
-		const options = await generateAuthenticationOptions({ rpID: rpId(this.requireSettings()), userVerification: 'required' });
-		return { options, state: seal({ challenge: options.challenge, issuedAt: Date.now() }, SIGN_IN_CONTEXT) };
+		const options = await generateAuthenticationOptions({ rpID: rpId(settings), userVerification: 'required' });
+		return { options, state: seal({ challenge: options.challenge, issuedAt: Date.now(), origin: settings.origin }, SIGN_IN_CONTEXT) };
 	}
 
 	/**
@@ -165,10 +186,20 @@ export class Passkeys {
 	 * Apps normally call `app.auth.issueTokenForPasskey`, which also starts the session.
 	 */
 	async verifySignIn(input: { state: string; response: AuthenticationResponseJSON }): Promise<string> {
+		return this.completeSignIn(input, userId => Promise.resolve(userId));
+	}
+
+	/** Claims a verified assertion and commits the caller's account write on the same connection. */
+	async completeSignIn<T>(
+		input: { state: string; response: AuthenticationResponseJSON },
+		complete: (userId: string, transaction: Knex.Transaction) => Promise<T>,
+	): Promise<T> {
 		const settings = this.requireSettings();
-		const sealed = open(input.state, SIGN_IN_CONTEXT);
-		const row = await this.context.model.query(this.context.knex()).where('credentialId', String(input.response?.id ?? '')).whereNull('removedAt').first() as AuthPasskey | null;
-		if (!row?.userId || !row.credentialId || !row.publicKey) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
+		const sealed = open(input.state, settings.origin, SIGN_IN_CONTEXT);
+		const suppliedId = input.response?.id;
+		if (typeof suppliedId !== 'string' || !/^[\w-]{1,512}$/.test(suppliedId)) throw new PasskeyError();
+		const row = await this.context.model.query(this.context.knex()).where('credentialId', suppliedId).whereNull('removedAt').first() as AuthPasskey | null;
+		if (!row?.userId || row.credentialId !== suppliedId || !row.publicKey) throw new PasskeyError('This passkey is not added to any account here. Sign in another way, then add it in your account settings.');
 		const { userId, credentialId, publicKey } = row;
 		// The account comes from the stored credential, not the passkey's user handle: after two
 		// accounts merge, the handle still names the merged one. The signature check proves the key.
@@ -179,19 +210,23 @@ export class Passkeys {
 			expectedOrigin: settings.origin,
 			expectedRPID: rpId(settings),
 			requireUserVerification: true,
-			credential: { id: credentialId, publicKey: (await base64url()).toBuffer(publicKey), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
+			credential: { id: credentialId, publicKey: Buffer.from(publicKey, 'base64url'), counter: Number(row.counter ?? 0), transports: (row.transports ?? []) as AuthenticatorTransport[] },
 		}).catch(() => ({ verified: false as const, authenticationInfo: undefined }));
 		if (!result.verified || !result.authenticationInfo) throw new PasskeyError();
-		// Only a newer prompt wins, so a copied answer can't be replayed, even racing the real one;
-		// and only from the counter it was checked against, so a racing sign-in can't move it back.
-		const updated = await this.context.knex()(this.context.model.table)
-			.where('id', row.id)
-			.whereNull('removed_at')
-			.andWhere(query => query.whereNull('last_challenge_at').orWhere('last_challenge_at', '<', sealed.issuedAt))
-			.andWhere(query => row.counter === null ? query.whereNull('counter') : query.where('counter', row.counter))
-			.update({ last_challenge_at: sealed.issuedAt, counter: result.authenticationInfo.newCounter, synced: result.authenticationInfo.credentialBackedUp, last_used_at: new Date() });
-		if (!updated) throw new PasskeyError('This passkey prompt was already used. Try again.');
-		return userId;
+		const { newCounter, credentialBackedUp } = result.authenticationInfo;
+		// Claim and session commit together. A merge or removal after verification must
+		// refuse this attempt, and two copies of the same assertion must never both issue sessions.
+		return this.context.knex().transaction(async transaction => {
+			if (!await this.context.lockAccount(userId, transaction)) throw new PasskeyError();
+			const updated = await transaction(this.context.model.table)
+				.where({ id: row.id, user_id: userId })
+				.whereNull('removed_at')
+				.andWhere(query => query.whereNull('last_challenge_at').orWhere('last_challenge_at', '<', sealed.issuedAt))
+				.andWhere(query => row.counter === null ? query.whereNull('counter') : query.where('counter', row.counter))
+				.update({ last_challenge_at: sealed.issuedAt, counter: newCounter, synced: credentialBackedUp, last_used_at: new Date() });
+			if (!updated) throw new PasskeyError('This passkey prompt was already used. Try again.');
+			return complete(userId, transaction);
+		});
 	}
 
 	/** The account's passkeys, newest first. */
@@ -216,9 +251,15 @@ export class Passkeys {
 		return Boolean(await this.context.knex()(this.context.model.table).where({ id: passkeyId, user_id: requireId(user.id) }).whereNull('removed_at').update({ removed_at: new Date() }));
 	}
 
+	/** Requires a configured relying party with an exact HTTPS or local development origin. */
 	private requireSettings(): PasskeySettings {
 		const settings = this.context.settings();
 		if (!settings) throw new PasskeyError('Passkeys are not set up for this app.');
+		const origin = URL.canParse(settings.origin) ? new URL(settings.origin) : null;
+		if (!origin || origin.origin !== settings.origin || !settings.name.trim()
+			|| (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)))) {
+			throw new Error('Passkeys require a relying party name and an exact HTTPS or loopback HTTP origin.');
+		}
 		return settings;
 	}
 }
@@ -228,22 +269,27 @@ function rpId(settings: PasskeySettings): string {
 	return new URL(settings.origin).hostname;
 }
 
+/** Requires the stable identifier of a saved account. */
 function requireId(id: string | null | undefined): string {
 	if (!id) throw new Error('This needs a saved account.');
 	return id;
 }
 
+/** Seals the challenge for a later request using the kept application key. */
 function seal(value: SealedCeremony, context: { additionalAuthenticatedData: string }): string {
 	return app().security.encryptJson(value, context);
 }
 
-function open(state: string, context: { additionalAuthenticatedData: string }): SealedCeremony {
+/** Opens a prompt for the expected purpose and origin within the five-minute window. */
+function open(state: string, origin: string, context: { additionalAuthenticatedData: string }): SealedCeremony {
 	let sealed: SealedCeremony;
 	try { sealed = app().security.decryptJson<SealedCeremony>(String(state), context); } catch { throw new PasskeyError('This passkey prompt has expired. Try again.'); }
-	if (sealed.issuedAt + CEREMONY_MS < Date.now()) throw new PasskeyError('This passkey prompt has expired. Try again.');
+	const age = Date.now() - sealed.issuedAt;
+	if (!(age >= 0 && age <= CEREMONY_MS) || sealed.origin !== origin) throw new PasskeyError('This passkey prompt has expired. Try again.');
 	return sealed;
 }
 
+/** Projects only the fields an account page may display. */
 function summary(row: AuthPasskey): PasskeySummary {
 	return {
 		id: String(row.id),

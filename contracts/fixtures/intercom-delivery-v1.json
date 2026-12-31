@@ -1,0 +1,10 @@
+{
+	"accessToken": "db3-simulated-intercom-token",
+	"adminId": "teammate-1",
+	"contactId": "contact-1",
+	"messageId": "message-1",
+	"eventName": "note_review_ready",
+	"metadata": {"review_count": 2, "title": "October notes", "ratio": 1.25},
+	"message": {"title": "<Ready> \"yes\"", "body": "A & B\nOwner's note", "actionLabel": "Open <Notes>"},
+	"privateProviderDetail": "simulated private provider response"
+}

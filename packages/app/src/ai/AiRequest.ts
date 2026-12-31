@@ -442,6 +442,8 @@ function requestProviderRequestCount(request: AiRequest): number {
 	const usage = recordValue(response?.usage);
 	const requests = Number(usage?.requests);
 
+	// A failed SDK request can report zero completed calls after it reached the provider.
+	if (requests === 0 && metadata?.providerStarted === true) return 1;
 	return Number.isInteger(requests) && requests >= 0 ? requests : 1;
 }
 

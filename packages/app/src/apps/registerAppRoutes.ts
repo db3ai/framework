@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Apps } from './Apps';
 import { AppRouteError } from './AppRouteError';
@@ -17,10 +18,22 @@ import { answerResumableUpload, isResumableUploadRequest, UPLOAD_PART_TYPE } fro
  */
 export function registerAppRoutes(server: FastifyInstance, apps: Apps<any>, authorize: (request: FastifyRequest, appId: string) => Promise<{ id: string }>): void {
 	server.register(async scoped => {
-		scoped.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
-		scoped.addContentTypeParser(UPLOAD_PART_TYPE, (_request, payload, done) => done(null, payload));
+		scoped.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, uploadBody(payload as Readable)));
+		scoped.addContentTypeParser(UPLOAD_PART_TYPE, (_request, payload, done) => done(null, uploadBody(payload as Readable)));
 		for (const url of ['/api/apps/:appId', '/api/apps/:appId/*']) routes(scoped, url, apps, authorize);
 	});
+}
+
+/**
+ * Keeps a rejected upload from destroying the HTTP socket before the error can be sent.
+ * The route reads on demand. If it stops early, drain the remaining bytes without buffering.
+ */
+function uploadBody(payload: Readable): Readable {
+	const body = Readable.from(payload.iterator({ destroyOnReturn: false }), { objectMode: false });
+	body.once('close', () => {
+		if (!payload.destroyed && !payload.readableEnded) payload.resume();
+	});
+	return body;
 }
 
 /** One mount of the app router. */
