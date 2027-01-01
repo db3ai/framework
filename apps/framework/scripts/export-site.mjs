@@ -25,7 +25,8 @@ const server = await createDocsServer({ root, mode: 'production', logger: false,
 try {
 	await rm(output, { recursive: true, force: true });
 	const routes = {};
-	const queue = ['/framework', '/framework/learn', '/framework/llms.txt', '/framework/llms-full.txt', '/framework/sitemap.xml', '/framework/robots.txt'];
+	// Public entry points must survive even when navigation links directly to a chapter.
+	const queue = ['/framework', '/framework/docs', '/framework/learn', '/framework/llms.txt', '/framework/llms-full.txt', '/framework/sitemap.xml', '/framework/robots.txt'];
 	for (const directory of ['assets', 'images']) for (const file of await walk(join(root, 'dist/client', directory))) queue.push(`/framework/${directory}/${relative(join(root, 'dist/client', directory), file).split('\\').join('/')}`);
 	const seen = new Set(queue);
 	while (queue.length) {
