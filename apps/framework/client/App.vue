@@ -25,7 +25,6 @@ const learningCourseId = ref(initialRoute.kind === 'learning' ? initialRoute.cou
 const learningOpen = ref(initialRoute.kind === 'learning' && (!initialRoute.courseId || Boolean(findLearningCourse(initialRoute.courseId))));
 const notFound = ref(initialRoute.kind === 'not-found' || (initialRoute.kind === 'article' && !routeArticle) || (initialRoute.kind === 'learning' && Boolean(initialRoute.courseId) && !findLearningCourse(initialRoute.courseId)));
 const searchOpen = ref(false);
-const navigationOpen = ref(false);
 
 const loadingGuide = ref(false);
 let navigationId = 0;
@@ -53,22 +52,6 @@ function navigateTo(target: string): void {
  */
 function openSearch(): void {
 	searchOpen.value = true;
-}
-
-/**
- * Closes the mobile navigation surface.
- */
-function closeNavigation(): void {
-	navigationOpen.value = false;
-}
-
-/**
- * Closes mobile navigation when the reader presses Escape.
- *
- * @param event - Browser keyboard event.
- */
-function handleKeydown(event: KeyboardEvent): void {
-	if (event.key === 'Escape') navigationOpen.value = false;
 }
 
 /**
@@ -128,7 +111,6 @@ async function syncFromLocation(location: string): Promise<void> {
 	const route = parseDocumentationRoute(location);
 
 	searchOpen.value = false;
-	navigationOpen.value = false;
 
 	if (route.kind === 'landing') {
 		landingOpen.value = route.kind === 'landing';
@@ -281,13 +263,11 @@ function setMetaContent(
 
 onMounted(() => {
 	syncFromBrowser();
-	window.addEventListener('keydown', handleKeydown);
 	window.addEventListener('popstate', syncFromBrowser);
 	document.addEventListener('click', handleDocumentClick);
 });
 
 onBeforeUnmount(() => {
-	window.removeEventListener('keydown', handleKeydown);
 	window.removeEventListener('popstate', syncFromBrowser);
 	document.removeEventListener('click', handleDocumentClick);
 });
@@ -319,7 +299,6 @@ onBeforeUnmount(() => {
 
 		<template v-else-if="notFound">
 			<DocsHeader
-				@open-navigation="navigationOpen = true"
 				@open-search="openSearch"
 			/>
 			<main id="main" tabindex="-1" class="docs-article mx-auto min-h-[70vh] max-w-4xl">
@@ -332,22 +311,13 @@ onBeforeUnmount(() => {
 			</main>
 		</template>
 
-		<template v-else>
-			<DocsHeader
-				@open-navigation="navigationOpen = true"
-				@open-search="openSearch"
-			/>
+		<component
+			:is="reader.Workspace"
+			v-else-if="reader && activeArticle"
+			:article="activeArticle"
+			@select="selectArticle"
+		/>
 
-			<component
-				:is="reader.Workspace"
-				v-if="reader && activeArticle"
-				:article="activeArticle"
-				:navigation-open="navigationOpen"
-				@close="closeNavigation"
-				@select="selectArticle"
-			/>
-		</template>
-
-		<DocsSearch v-model:open="searchOpen" language="typescript" version="main" />
+		<DocsSearch v-if="landingOpen || learningOpen || notFound" v-model:open="searchOpen" language="typescript" version="main" />
 	</div>
 </template>

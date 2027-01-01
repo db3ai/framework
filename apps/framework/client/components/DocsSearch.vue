@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { DomDialog } from '@getdom/studio/vue';
-import { Search } from '@lucide/vue';
 import type { FrameworkLanguage } from '../editionGuideTypes';
 import { useGuideSearch } from '../useGuideSearch';
 
-const props = defineProps<{ language: FrameworkLanguage; version: string; trigger?: boolean }>();
+const props = defineProps<{ language: FrameworkLanguage; version: string }>();
 const open = defineModel<boolean>('open', { default: false });
 const { input, query, active, list, results, state, move, choose } = useGuideSearch(props.language, props.version, open);
 </script>
 
 <template>
-	<button v-if="trigger" class="docs-search-trigger guide-search" type="button" aria-label="Search documentation" aria-haspopup="dialog" @click="open = true">
-		<Search :size="16" aria-hidden="true" /><span>Search the docs…</span><kbd>⌘ K</kbd>
-	</button>
 	<DomDialog v-model="open" title="Search documentation" size="lg" :footer="false">
 		<input ref="input" v-model="query" autofocus type="search" role="combobox" aria-label="Search documentation"
 			aria-autocomplete="list" aria-controls="guide-results" :aria-expanded="!!results.length"

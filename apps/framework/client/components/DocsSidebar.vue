@@ -7,7 +7,7 @@ import GuideContents from './GuideContents.vue';
 
 const props = defineProps<{
 	navigation: GuideNavigation;
-	activePackage: string;
+	activePackage?: string;
 	open: boolean;
 }>();
 
@@ -26,7 +26,7 @@ const packageItems = computed(getPackageItems);
  * @returns Package names available from the contextual selector.
  */
 function getPackageOptions(): string[] {
-	return Array.from(new Set([props.activePackage, ...basePackages]));
+	return props.activePackage ? Array.from(new Set([props.activePackage, ...basePackages])) : [];
 }
 
 /**
@@ -67,7 +67,8 @@ function selectPackage(packageName: string): void {
 			</button>
 		</div>
 
-		<div class="mb-6">
+		<GuideContents :navigation="navigation" />
+		<div v-if="activePackage" class="mt-5 border-t border-border pt-4">
 			<span class="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-muted-fg uppercase">
 				<Package :size="13" aria-hidden="true" />
 				Package
@@ -81,7 +82,5 @@ function selectPackage(packageName: string): void {
 				@select="selectPackage"
 			/>
 		</div>
-
-		<GuideContents :navigation="navigation" />
 	</aside>
 </template>

@@ -74,3 +74,136 @@
 	.framework-book .edition-markdown table { display: table; table-layout: fixed; width: 100%; overflow: visible; }
 	.framework-book :is(pre, code, pre code *) { color: #141922 !important; background: transparent !important; border-color: #bbb !important; }
 }
+
+.book-tools :is(a, button), .book-start, .book-controls button {
+	display: inline-flex;
+	align-items: center;
+	gap: .45rem;
+	font-weight: 600;
+	min-height: 42px;
+}
+.book-running-title, .book-folio, .book-controls, .book-start, .framework-book #contents > h2 { display: none; }
+
+@media screen {
+	.framework-book.is-paged {
+		--book-gutter: clamp(2.5rem, 6vw, 6rem);
+		--paper-edge: clamp(1.25rem, 4vw, 4rem);
+		--paper-height: clamp(.8rem, 3.8dvh, 3rem);
+		--leaf: color-mix(in srgb, var(--canvas) 98%, var(--primary));
+		height: 100vh;
+		height: 100dvh;
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr) auto;
+		max-width: none;
+		padding: 0 clamp(0px, 2vw, 2.5rem);
+		background: var(--muted);
+	}
+	.is-paged .book-tools, .book-controls {
+		width: min(100%, 84rem);
+		margin-inline: auto;
+		padding: .55rem 0;
+		border: none;
+		background: none;
+		font-size: .82rem;
+		gap: 1.3rem;
+	}
+	.is-paged .book-tools button {
+		background: none;
+		color: inherit;
+		padding: 0;
+	}
+	.is-paged :is(.book-tools, .book-controls) button:enabled:hover { color: var(--primary); }
+	.is-paged .book-paper {
+		position: relative;
+		width: min(100%, 47rem);
+		height: 100%;
+		min-height: 0;
+		margin: 0 auto;
+		padding: var(--paper-height) var(--paper-edge);
+		background: var(--leaf);
+		box-shadow: 0 1px 2px #20150816, 0 6px 18px #2015080a;
+		border-radius: 5px;
+	}
+	.is-paged .book-flow {
+		height: 100%;
+		column-count: 1;
+		column-fill: auto;
+		column-gap: var(--book-gutter);
+		overflow: hidden;
+		overflow-anchor: none;
+		touch-action: pan-y pinch-zoom;
+		font-size: clamp(1.04rem, 1.4vw, 1.16rem);
+		line-height: 1.58;
+	}
+	.is-paged :is(header, .book-chapter) { margin: 0; }
+	.is-paged .book-chapter, .is-paged #contents { break-before: column; }
+	.is-paged .book-chapter { border-top-width: 2px; padding-top: .9rem; }
+	.is-paged .book-chapter > h2 { font-size: clamp(1.75rem, 3vw, 2.25rem); }
+	.is-paged .book-chapter p { orphans: 2; widows: 2; }
+	.is-paged .book-chapter :is(pre, pre code) {
+		display: block;
+		white-space: pre-wrap;
+		overflow: visible;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+		tab-size: 2;
+	}
+	.is-paged .book-chapter pre { padding: .7rem; font-size: .8rem; line-height: 1.5; }
+	.is-paged .edition-markdown { font: inherit; }
+	.is-paged .edition-markdown table { display: table; width: 100%; table-layout: fixed; overflow: visible; }
+	.is-paged .edition-markdown tr { break-inside: avoid; }
+	.is-paged img { max-height: 55dvh; max-width: 100%; }
+	.is-paged .book-cover { border-top: 4px solid var(--primary); padding-top: 1.25rem; }
+	.is-paged .book-kicker { color: var(--muted-fg); }
+	.is-paged h1 { font-size: clamp(2.25rem, 4.8vw, 4.5rem); margin: clamp(1rem, 10dvh, 7rem) 0 1.75rem; }
+	.is-paged .book-cover p { max-width: 34ch; }
+	.is-paged .book-start {
+		display: inline-flex;
+		margin-top: 1.25rem;
+		color: var(--primary);
+		font: 700 .94rem "Plus Jakarta Sans Variable", sans-serif;
+	}
+	.is-paged #contents > h2 { display: block; font-size: 1.7rem; letter-spacing: -.035em; }
+	.is-paged header ol { margin: 1rem 0 0; }
+	.is-paged header li { break-inside: avoid; }
+	.is-paged header li a { gap: .8rem; font-size: .94rem; padding: clamp(.28rem, 1.1dvh, .72rem) 0; }
+	.is-paged .book-folio { display: inline; margin-left: auto; font-weight: normal; }
+	/* Reserve an empty right-hand leaf so the final odd page can still align left. */
+	.is-paged .book-flow::after { content: ""; display: block; break-before: column; height: 1px; }
+	.book-controls {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.book-controls button { min-width: 6rem; cursor: pointer; }
+	.book-controls button:last-child { justify-content: end; }
+	.book-controls button:disabled { opacity: .38; cursor: default; }
+	.book-progress { display: grid; justify-items: center; flex: 1; max-width: 27rem; font-size: .77rem; font-variant-numeric: tabular-nums; text-align: center; }
+	.book-progress input { width: 100%; min-width: 0; height: 1.4rem; cursor: pointer; accent-color: var(--primary); }
+	@media (min-width: 68rem) {
+		.is-paged .book-paper { width: min(100%, 84rem); }
+		.is-paged .book-paper::after {
+			content: "";
+			position: absolute;
+			inset: 0 auto 0 50%;
+			width: var(--book-gutter);
+			transform: translateX(-50%);
+			background: linear-gradient(90deg, transparent, #281b090a 42%, #281b0917 49%, #281b091f 50%, #ffffff0f 51%, transparent);
+			pointer-events: none;
+		}
+		.is-paged .book-flow { column-count: 2; }
+		.book-running-title { display: block; position: absolute; left: 50%; transform: translateX(-50%); color: var(--muted-fg); }
+	}
+	@media (max-width: 42rem) {
+		.framework-book.is-paged { padding: 0; }
+		.is-paged .book-tools, .book-controls { padding: .3rem 1rem; gap: .8rem; }
+		.is-paged .book-tools button span, .book-controls button span { display: none; }
+		.is-paged .book-tools button, .book-controls button { min-width: 40px; justify-content: center; }
+		.book-progress { font-size: .7rem; }
+	}
+	@media (max-height: 32rem) {
+		.is-paged .book-tools, .book-controls { padding-block: 0; }
+		.is-paged .book-cover h1 { margin-block: 1rem; font-size: 2rem; }
+		.is-paged .book-start { margin-top: 0; }
+	}
+}

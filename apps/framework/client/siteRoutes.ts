@@ -1,4 +1,4 @@
-import { guideVersions, editionLinks } from './generated/edition-links';
+import { editionLinks } from './generated/edition-links';
 import { versions } from './generated/guide-index';
 import type { FrameworkLanguage } from './editionGuideTypes';
 
@@ -150,6 +150,6 @@ export function parseBookPath(value: string) {
 	const { language, version } = route;
 	const choice = editionLinks.find(item => item.language === language);
 	const tagged = language === 'typescript' && versions.some(item => item.version === version);
-	if (!choice || !(tagged || (language === 'python' ? choice.version === version : guideVersions.some(item => item === version)))) return null;
+	if (!choice || (!tagged && !choice.guides.some(item => item.version === version))) return null;
 	return { language, version, label: choice.label };
 }

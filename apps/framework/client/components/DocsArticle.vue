@@ -49,7 +49,6 @@ function findCodeSample(id?: string): DocCodeSample | null {
 
 		<RunExample v-if="['validation', 'package-pure', 'add-a-service'].includes(article.id)" :key="article.id" :id="article.id" class="mt-6 xl:hidden" />
 		<GuideMap v-if="['app', 'welcome'].includes(article.id)" language="typescript" :version="version ?? 'main'" />
-		<a v-if="version" class="hidden text-primary underline xl:inline-block" :href="documentationPath(article.id) + '.md'">Read as Markdown</a>
 		<details class="mb-8 border-y border-border py-4 min-[1280px]:hidden" data-compact-contents>
 			<summary class="cursor-pointer text-sm font-semibold text-canvas-fg">On this page</summary>
 			<DocsSectionLinks :article="article" :version="version" />

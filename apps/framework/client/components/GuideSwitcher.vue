@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import GuideContents from './GuideContents.vue';
-import DocsSearch from './DocsSearch.vue';
 import { computed, onMounted, ref } from 'vue';
 import type { FrameworkLanguage } from '../editionGuideTypes';
-import { editionLinks, guideVersions } from '../generated/edition-links';
+import { editionLinks } from '../generated/edition-links';
 import { serviceGuides } from '../generated/service-guides';
 import { guideIndex, versions } from '../generated/guide-index';
 import { guidePath, type GuideNavigation } from '../guideNavigation';
@@ -17,6 +15,7 @@ const props = defineProps<{
 	choices?: { language: FrameworkLanguage; href: string; sectionOverview: boolean }[];
 }>();
 
+const guides = computed(() => editionLinks.find(item => item.language === props.language)!.guides);
 const hasArticle = computed(() => Object.hasOwn(guideIndex, props.id));
 const returnVersion = ref('');
 
@@ -50,8 +49,8 @@ function languagePath(language: FrameworkLanguage, version: string): string {
 	if (language === 'typescript' && returnVersion.value) return guidePath(language, returnVersion.value, props.id);
 	const choice = props.choices?.find(item => item.language === language);
 	if (language === props.language) return choice?.href ?? guidePath(language, props.version, props.id);
-	const matching = language === 'python' ? undefined : guideVersions.find(candidate => 'v' + candidate === props.version);
-	const path = choice?.href ?? guidePath(language, matching ?? version, props.id);
+	const matching = editionLinks.find(item => item.language === language)?.guides.find(guide => 'v' + guide.version === props.version);
+	const path = choice?.href ?? guidePath(language, matching?.version ?? version, props.id);
 	const tag = props.sourcePath ? props.version : returnVersion.value;
 	return tag ? path.replace(/(?=#|$)/, '?ts=' + tag) : path;
 }
@@ -70,7 +69,7 @@ function openSelection(event: Event): void {
 				class="docs-header-link border border-border" :class="{ 'bg-accent text-primary': choice.language === language }"
 				:aria-current="choice.language === language ? 'page' : undefined">{{ choice.label }}</a>
 		</nav>
-		<select aria-label="Documentation version" class="docs-select max-w-full"
+		<select aria-label="Documentation version" class="docs-select w-48 max-w-full"
 			:value="guidePath(language, version, id)" @change="openSelection">
 			<template v-if="language === 'typescript'">
 			<option :selected="version === 'main'" :value="hasArticle ? guidePath(language, 'main', id) : 'unavailable-main'" :disabled="!hasArticle">main · development</option>
@@ -79,9 +78,9 @@ function openSelection(event: Event): void {
 				{{ tag.version }} · {{ tag.ids.includes(id) ? 'release' : 'page unavailable' }}
 			</option>
 			</template>
-			<option v-if="language === 'python'" :value="guidePath(language, version, id)">{{ version }} · Developer preview</option>
-			<option v-for="release in language === 'python' ? [] : guideVersions" :key="release" :selected="version === release" :value="guidePath(language, release, id)">
-				{{ release }} · {{ language === 'typescript' ? 'Notes' : 'guide' }}
+			<option v-for="guide in guides" :key="guide.version" :selected="version === guide.version"
+				:value="guidePath(language, guide.version, id)">
+				{{ guide.version }} · {{ guide.preview ? 'preview' : 'guide' }}
 			</option>
 		</select>
 		<a class="text-primary underline underline-offset-4" :href="source">Source</a>
@@ -92,10 +91,5 @@ function openSelection(event: Event): void {
 			Chapter {{ navigation.current.number }} · {{ navigation.chapter.label }}
 		</a>
 		<span class="text-sm text-muted-fg" aria-current="page">{{ navigation.current.position }} · {{ navigation.current.label }}</span>
-		<DocsSearch v-if="version !== 'main'" :language="language" :version="version" trigger />
 	</nav>
-	<details v-if="version !== 'main'" class="mb-5 border-b border-border pb-3 lg:hidden">
-		<summary class="cursor-pointer text-sm font-semibold">Table of contents</summary>
-		<div class="mt-3"><GuideContents :navigation="navigation" /></div>
-	</details>
 </template>

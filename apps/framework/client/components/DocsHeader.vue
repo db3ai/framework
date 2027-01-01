@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Code2, Menu, Search } from '@lucide/vue';
 
+defineProps<{ startHref?: string }>();
+
 defineEmits<{
 	openNavigation: [];
 	openSearch: [];
@@ -11,6 +13,7 @@ defineEmits<{
 	<div class="docs-header" role="region" aria-label="Documentation tools">
 		<div class="flex min-w-0 items-center gap-3">
 			<button
+				v-if="startHref"
 				class="docs-icon-button docs-mobile-menu"
 				type="button"
 				aria-label="Open documentation navigation"
@@ -19,7 +22,7 @@ defineEmits<{
 				<Menu :size="18" aria-hidden="true" />
 			</button>
 			<div class="hidden sm:block">
-				<a class="docs-header-link" href="/framework/docs" data-docs-navigation>Start here</a>
+				<a class="docs-header-link" :href="startHref ?? '/framework/docs'" data-docs-navigation>Start here</a>
 			</div>
 		</div>
 

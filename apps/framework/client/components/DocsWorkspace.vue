@@ -3,15 +3,13 @@ import { computed } from 'vue';
 import { docArticles, findArticle, type DocArticle } from '../docs';
 import DocsArticle from './DocsArticle.vue';
 import DocsOnThisPage from './DocsOnThisPage.vue';
-import DocsSidebar from './DocsSidebar.vue';
+import DocsLayout from './DocsLayout.vue';
 import { guideNavigation } from '../guideNavigation';
 
 const props = defineProps<{
 	article: DocArticle;
-	navigationOpen: boolean;
 }>();
 const emit = defineEmits<{
-	close: [];
 	select: [article: DocArticle];
 }>();
 
@@ -29,17 +27,10 @@ function selectPackage(packageName: string): void {
 </script>
 
 <template>
-	<div class="docs-workspace">
-		<DocsSidebar
-			:navigation="navigation"
-			:active-package="article.packageName"
-			:open="navigationOpen"
-			@close="emit('close')"
-			@select-package="selectPackage"
-		/>
-		<main id="main" tabindex="-1" class="min-w-0 border-border xl:border-r">
-			<DocsArticle :article="article" :navigation="navigation" />
-		</main>
-		<DocsOnThisPage :article="article" :related-articles="relatedArticles" />
-	</div>
+	<DocsLayout language="typescript" version="main" :navigation="navigation" :active-package="article.packageName" @select-package="selectPackage">
+		<DocsArticle :article="article" :navigation="navigation" />
+		<template #context>
+			<DocsOnThisPage :article="article" :related-articles="relatedArticles" />
+		</template>
+	</DocsLayout>
 </template>

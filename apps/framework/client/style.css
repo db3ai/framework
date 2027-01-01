@@ -40,10 +40,6 @@ select {
 	@apply flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-canvas px-3 text-left text-sm text-muted-fg shadow-xs transition hover:border-ring hover:text-canvas-fg focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none;
 }
 
-.docs-search-trigger.guide-search {
-	@apply ml-auto flex min-w-0 flex-1 basis-56 sm:max-w-xs;
-}
-
 .docs-search-trigger span {
 	@apply flex-1;
 }
@@ -72,10 +68,6 @@ select {
 	display: grid;
 	grid-template-columns: 280px minmax(0, 1fr) 276px;
 	@apply min-h-[calc(100vh-61px)];
-}
-
-.guide-sidebar {
-	@apply sticky top-0 hidden h-screen min-w-0 border-r border-border px-4 py-6 lg:flex lg:flex-col;
 }
 
 .guide-contents {
@@ -585,11 +577,15 @@ select {
 }
 
 .edition-markdown {
-	@apply min-w-0 space-y-4 pt-6 leading-7 text-canvas-fg [overflow-wrap:anywhere];
+	@apply min-w-0 space-y-4 pt-5 text-lg leading-8 text-canvas-fg [overflow-wrap:anywhere];
 }
 
 .edition-markdown h2 {
 	@apply mt-9 scroll-mt-28 border-t border-border pt-6 text-2xl font-semibold tracking-tight;
+}
+
+.docs-article .edition-markdown > h2:first-child {
+	@apply mt-0 border-t-0 pt-0;
 }
 
 .edition-markdown h3 {

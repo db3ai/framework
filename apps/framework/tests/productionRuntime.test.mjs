@@ -182,6 +182,10 @@ test('the selected topic, chapter, adjacent pages and print volume agree across 
 		assert.match(page.body, /aria-current="location"[^>]*><span[^>]*>08<\/span>\s*AI/);
 		assert.doesNotMatch(page.body, /aria-label="Find a topic"/);
 		assert.match(page.body, /aria-label="Search documentation"/);
+		for (const name of ['docs-header', 'docs-workspace', 'docs-sidebar', 'docs-article', 'docs-context-rail']) {
+			assert.equal(page.body.split('class="' + name + '"').length, 2, base + name);
+		}
+		assert.ok(page.body.includes('href="' + base + 'ai-agents.md"'), base);
 		assert.ok(page.body.includes('href="' + base + 'ai-agents" data-docs-navigation aria-current="page"'), base);
 		assert.ok(page.body.includes('rel="prev" href="' + base + 'ai"'));
 		assert.ok(page.body.includes('rel="next" href="' + base + 'ai-conversations"'));
@@ -189,6 +193,8 @@ test('the selected topic, chapter, adjacent pages and print volume agree across 
 		const book = await server.inject(base + 'book');
 		assert.equal(book.statusCode, 200);
 		assert.equal(book.body.match(/class="book-chapter"/g)?.length, 11);
+		assert.match(book.body, /class="book-flow"/);
+		assert.match(book.body, /id="cover"/);
 		assert.match(book.body, /Print or save PDF/);
 		assert.match(book.body, /href="#chapter-8"/);
 		assert.doesNotMatch(book.body, /aria-label="Find a topic"/);

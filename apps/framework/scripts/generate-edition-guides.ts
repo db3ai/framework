@@ -1,3 +1,4 @@
+import { editionCatalogue } from './editionCatalogue';
 import { serviceGuides } from '../client/generated/service-guides';
 import { pythonPreview, pythonSection } from './python-preview';
 import { archives } from '../client/tagged';
@@ -226,7 +227,7 @@ export async function generateEditionGuides(root: string, generated: string): Pr
 		'/** Generated navigation without the article bodies. */\nexport const guideIndex: Record<string, string> = ' + JSON.stringify(index, null, '\t')
 		+ ';\nexport const versions: { version: string; ids: string[] }[] = ' + JSON.stringify(versions, null, '\t') + ';\n');
 	await writeFile(join(generated, 'edition-links.ts'),
-		`/** Generated edition URLs for lightweight navigation. */\nexport const guideVersions = ${JSON.stringify([...new Set(editions.filter(item => item.language !== 'python').map(item => item.version))])} as const;\nexport const editionLinks = ${JSON.stringify(editions.filter(item => item.version === editions[0]!.version || item.language === 'python').map(({ language, label, version }) => ({ language, label, version })), null, '\t')} as const;\n`);
+		`/** Generated edition URLs for lightweight navigation. */\nexport const editionLinks = ${JSON.stringify(editionCatalogue(editions), null, '\t')} as const;\n`);
 	await writeFile(join(generated, 'edition-guides.ts'),
 		`/** Generated edition guide snapshots. Run npm run docs:generate. */\nimport type { EditionRelease } from '../editionGuideTypes';\n\nexport const editionReleases: EditionRelease[] = ${JSON.stringify(editions, null, '\t')};\nexport const editionContracts: Record<string, { path: string; markdown: string }> = ${JSON.stringify(references)};\n`);
 }
