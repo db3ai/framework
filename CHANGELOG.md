@@ -5,6 +5,9 @@ Pure, App and Create use one lockstep version and one release entry.
 
 ## [Unreleased]
 
+- Console: `AiPrompt` uses getdom 0.2.14. On phone and tablet keyboards Return adds a line
+	instead of sending; send with the round button. Cmd/Ctrl+Enter sends on a desktop.
+
 ## [0.2.0] - 2026-12-26
 
 - Create generates a Notes starter with passkeys, recovery, file workspaces,
