@@ -6,8 +6,9 @@ import type { AiPromptModels } from './aiPrompt';
 
 /**
  * The one box every db3 AI conversation is typed into: getdom's AI input with db3's rules.
- * Enter adds a line, Shift+Enter or the round button sends, and the box grows
- * with its text. People format as they type, with getdom's Markdown composer: `- ` starts a
+ * Enter adds a line, Shift+Enter, Cmd/Ctrl+Enter or the round button sends, and the box grows
+ * with its text. On a phone or tablet keyboard, Return always adds a line (those keyboards
+ * report Shift while auto-capitals is on); send with the round button. People format as they type, with getdom's Markdown composer: `- ` starts a
  * bullet, `1. ` a numbered list, `[ ] ` a tick box, `> ` a quote, and `**bold**` and `` `code` ``
  * show as they will read. The bound text is Markdown, ready for the model and for
  * `MarkdownView` to show the sent message.
