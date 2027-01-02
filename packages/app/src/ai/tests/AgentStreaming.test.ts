@@ -18,6 +18,22 @@ class StreamingAgent extends Agent {
 	protected tools(): AgentTool[] { return []; }
 }
 
+/** Keeps working for its turn after the turn ends, as an app's checks do, until Stop aborts `runSignal`. */
+class AfterTurnAgent extends StreamingAgent {
+	static started: (() => void) | undefined;
+	static ended: string | undefined;
+	/** Waits on the turn's own signal after `run.completed`, like a check command would. */
+	protected override async onQueuedEvent(event: import('../contracts/AgentProtocol').AgentStreamEvent): Promise<void> {
+		const started = AfterTurnAgent.started;
+		if (event.type !== 'run.completed' || !started) return;
+		AfterTurnAgent.started = undefined;
+		const signal = this.runSignal!;
+		started();
+		await new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); });
+		AfterTurnAgent.ended = signal.reason instanceof Error ? signal.reason.message : String(signal.reason);
+	}
+}
+
 let database: GeneratedTestDatabase;
 let application: App;
 const fetch = vi.fn<typeof globalThis.fetch>();
@@ -95,6 +111,7 @@ beforeAll(async () => {
 	await application.db.install(AiConversation, AiRateLimitBucket, AiRequest, AiMessage, AiRateLimitReservation, QueuedJob, FailedJob);
 	application.queue.registerJob(AgentRunJob);
 	registerQueuedAgent('StreamingAgent', StreamingAgent);
+	registerQueuedAgent('AfterTurnAgent', AfterTurnAgent);
 });
 beforeEach(async () => {
 	await application.ai.conversations.drain();
@@ -169,6 +186,30 @@ describe('durable agent streaming', () => {
 			await application.ai.conversations.drain(); expect(runChanges.at(-1)).toMatchObject({ status: 'completed', queued: 0 });
 		} finally { provider.finish('Done'); await work; }
 	});
+
+	it('Stop ends the work a job still does for a turn that already ended, and keeps the saved reply', async () => {
+		const provider = controlledResponse(); provider.finish('Saved reply'); fetch.mockResolvedValueOnce(provider.response);
+		const run = await new AfterTurnAgent({ user: 'viewer', scope: 'team' }).queue('Build it', { queue: 'after-turn' });
+		const started = new Promise<void>(resolve => { AfterTurnAgent.started = resolve; });
+		AfterTurnAgent.ended = undefined;
+		const work = application.queue.workNextJob('after-turn');
+		await started;
+		// The turn has ended; the job is still checking. Its signal stays live past the 5-second ownership check.
+		expect((await AiConversation.findOrFail(run.conversationId)).streamState?.run.status).toBe('completed');
+		await new Promise(resolve => setTimeout(resolve, 5_500));
+		expect(AfterTurnAgent.ended).toBeUndefined();
+		await application.ai.conversations.stop(reader, { conversationId: run.conversationId });
+		await vi.waitFor(() => expect(AfterTurnAgent.ended).toBe('Conversation stopped.'), { timeout: 2_000 });
+		await work;
+		const saved = await application.ai.conversations.load(reader, { conversationId: run.conversationId, view: 'conversation' });
+		expect(saved.run?.status).toBe('completed');
+		expect(saved.timeline).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'assistant', content: 'Saved reply' })]));
+		// The next turn starts clean.
+		const next = controlledResponse(); next.finish('Next reply'); fetch.mockResolvedValueOnce(next.response);
+		await new AfterTurnAgent({ user: 'viewer', scope: 'team', conversationId: run.conversationId }).queue('Next', { queue: 'after-turn' });
+		expect((await application.queue.workNextJob('after-turn'))?.status).toBe('succeeded');
+		expect((await AiConversation.findOrFail(run.conversationId)).streamState?.stopAfterTurn).toBeUndefined();
+	}, 20_000);
 
 	it('signals retry, terminal recovery and cancellation and tolerates a failed activity publisher', async () => {
 		const run = await new StreamingAgent({ user: 'viewer', scope: 'team' }).queue('Retry', { queue: 'activity-retry' });
@@ -532,7 +573,7 @@ describe('durable agent streaming', () => {
 			/** Records how each message reached the agent. */
 			protected override async onSteered(messages: { idempotencyKey: string }[], how: 'read' | 'followup' = 'read'): Promise<void> { seen.push(...messages.map(message => `${how}:${message.idempotencyKey}`)); }
 			/** Records how each turn ended. */
-			protected override async onQueuedEvent(event: import('../contracts/Agent').AgentStreamEvent): Promise<void> { if (event.type === 'run.error') ended.push(event.error.code); }
+			protected override async onQueuedEvent(event: import('../contracts/AgentProtocol').AgentStreamEvent): Promise<void> { if (event.type === 'run.error') ended.push(event.error.code); }
 			/** Waits for the run signal, after the person asks for their message to be read now. */
 			protected tools(): AgentTool[] {
 				return [Object.assign(tool({

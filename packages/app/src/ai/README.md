@@ -777,6 +777,20 @@ safe. Saved messages/results remain; the root uses `failed` with
 `errorCode: agent_cancelled`. Unsaved text deltas are transient. A new intentional
 send can start another turn. Stop does not undo completed external effects.
 
+Stop also reaches work the queue job still does for a turn that already
+finished, such as checks an agent runs in `onQueuedEvent` after `run.completed`.
+`runSignal` stays live through that work and aborts when Stop is pressed; the
+saved reply and the turn's `completed` status stay. Pass it to anything slow:
+
+```ts
+protected override async onQueuedEvent(event: AgentStreamEvent): Promise<void> {
+	if (event.type !== 'run.completed') return;
+	const checks = await this.workspace.run('npm test', { signal: this.runSignal });
+	this.runSignal?.throwIfAborted();
+	await this.saveCheckResult(checks);
+}
+```
+
 Local execution is notified after commit. Remote workers check the writer fence
 at saved-output boundaries and every five seconds during silent provider/tool waits.
 This interval controls cancellation responsiveness, not the maximum run duration;

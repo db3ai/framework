@@ -29,6 +29,8 @@ export class AgentStreamRecorder {
 	#attempt = 0;
 	#closed = false;
 	#claimed = false;
+	/** The turn has ended; the job may still be working for it until the recorder closes. */
+	#ended = false;
 	#controlTimer: ReturnType<typeof setTimeout> | undefined;
 	#unsubscribeStop: (() => void) | undefined;
 
@@ -167,6 +169,7 @@ export class AgentStreamRecorder {
 			const root = error || ends ? await app().ai.models.request.findOrFail(this.state.rootAiRequest.id) : null;
 			const code = error ? root?.errorCode ?? undefined : undefined;
 			const terminal = ['completed', 'failed', 'cancelled', 'blocked'].includes(status);
+			if (terminal) this.#ended = true;
 			conversation.streamState = { ...previous, owner: terminal ? null : this.#owner, run: { ...previous.run, status, completedAt: terminal ? new Date().toISOString() : null, error: error ? { code, message: error.slice(0, 512) } : null }, activity: { code: status, label: status === 'waiting' ? 'Waiting to retry' : status.charAt(0).toUpperCase() + status.slice(1) } };
 			if (ends) endRunAttention(conversation.streamState, previous.run.aiRequestId, status, runRequester(root?.metadata));
 			else if (status === 'cancelled') delete conversation.streamState.notice;
@@ -228,7 +231,14 @@ export class AgentStreamRecorder {
 		});
 	}
 	/** Checks the writer fence without holding a lock during provider work. */
-	async #checkStop(): Promise<void> { if (!this.#closed) await this.#assertRun(await app().ai.models.conversation.findOrFail(this.state.conversation.id)); }
+	async #checkStop(): Promise<void> {
+		if (this.#closed) return;
+		const conversation = await app().ai.models.conversation.findOrFail(this.state.conversation.id);
+		// Once the turn has ended another turn may own the conversation, and saved writes stay
+		// fenced; the work the job still does for this turn ends only when Stop asks for it.
+		if (!this.#ended) await this.#assertRun(conversation);
+		else if (conversation.streamState?.stopAfterTurn === String(this.state.rootAiRequest.id)) throw new JobRunStoppedError('cancelled', 'Conversation stopped.');
+	}
 	/** Discards output that arrives after this execution loses ownership. */
 	#abort(error: unknown): void { this.#failure = error; this.#pending = []; this.#stop.abort(error); }
 	/** Requires current ownership, or admitted queued ownership while saving its user message. */
