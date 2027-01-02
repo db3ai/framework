@@ -138,8 +138,11 @@ export class AgentConversations {
 					stopped.push(state.run.aiRequestId);
 				} else {
 					// A finished turn's job may still be working for it, such as running checks: stop that too.
+					// Kept on the turn's own request, so a next turn admitted before a remote worker
+					// notices cannot erase it.
 					if (['completed', 'failed'].includes(state.run.status)) {
-						state.stopAfterTurn = state.run.aiRequestId;
+						const root = await this.ai.models.request.find(state.run.aiRequestId);
+						if (root) await root.assign({ metadata: { ...root.metadata, stopAfterTurn: true } }).save();
 						stopped.push(state.run.aiRequestId);
 					}
 					await conversation.save();

@@ -208,7 +208,23 @@ describe('durable agent streaming', () => {
 		const next = controlledResponse(); next.finish('Next reply'); fetch.mockResolvedValueOnce(next.response);
 		await new AfterTurnAgent({ user: 'viewer', scope: 'team', conversationId: run.conversationId }).queue('Next', { queue: 'after-turn' });
 		expect((await application.queue.workNextJob('after-turn'))?.status).toBe('succeeded');
-		expect((await AiConversation.findOrFail(run.conversationId)).streamState?.stopAfterTurn).toBeUndefined();
+	}, 20_000);
+
+	it('Stop from another process still ends after-turn work when the next turn is admitted first', async () => {
+		const provider = controlledResponse(); provider.finish('Saved reply'); fetch.mockResolvedValueOnce(provider.response);
+		const run = await new AfterTurnAgent({ user: 'viewer', scope: 'team' }).queue('Build it', { queue: 'after-turn-remote' });
+		const started = new Promise<void>(resolve => { AfterTurnAgent.started = resolve; });
+		AfterTurnAgent.ended = undefined;
+		const work = application.queue.workNextJob('after-turn-remote');
+		await started;
+		// Another process stops (no local listener), and the person's next message is admitted at once.
+		const remote = new AgentConversations(application.ai, { enabled: true, authorizeStop: context => context.userId === 'viewer' });
+		await remote.stop(reader, { conversationId: run.conversationId });
+		await remote.drain();
+		await new AfterTurnAgent({ user: 'viewer', scope: 'team', conversationId: run.conversationId }).queue('Next', { queue: 'after-turn-next' });
+		await vi.waitFor(() => expect(AfterTurnAgent.ended).toBe('Conversation stopped.'), { timeout: 7_000 });
+		await work;
+		expect((await application.ai.conversations.load(reader, { conversationId: run.conversationId, view: 'conversation' })).timeline).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'assistant', content: 'Saved reply' })]));
 	}, 20_000);
 
 	it('signals retry, terminal recovery and cancellation and tolerates a failed activity publisher', async () => {

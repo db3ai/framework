@@ -233,11 +233,11 @@ export class AgentStreamRecorder {
 	/** Checks the writer fence without holding a lock during provider work. */
 	async #checkStop(): Promise<void> {
 		if (this.#closed) return;
-		const conversation = await app().ai.models.conversation.findOrFail(this.state.conversation.id);
 		// Once the turn has ended another turn may own the conversation, and saved writes stay
-		// fenced; the work the job still does for this turn ends only when Stop asks for it.
-		if (!this.#ended) await this.#assertRun(conversation);
-		else if (conversation.streamState?.stopAfterTurn === String(this.state.rootAiRequest.id)) throw new JobRunStoppedError('cancelled', 'Conversation stopped.');
+		// fenced; the work the job still does for this turn ends only when Stop marks its request.
+		if (!this.#ended) return this.#assertRun(await app().ai.models.conversation.findOrFail(this.state.conversation.id));
+		const root = await app().ai.models.request.find(this.state.rootAiRequest.id);
+		if (root?.metadata?.stopAfterTurn === true) throw new JobRunStoppedError('cancelled', 'Conversation stopped.');
 	}
 	/** Discards output that arrives after this execution loses ownership. */
 	#abort(error: unknown): void { this.#failure = error; this.#pending = []; this.#stop.abort(error); }

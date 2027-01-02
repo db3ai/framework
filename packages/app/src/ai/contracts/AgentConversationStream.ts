@@ -96,11 +96,6 @@ export interface AgentStreamState {
 	steered?: string[];
 	/** Request ID of a running turn asked to end now so its unread steering starts the next turn. */
 	interrupt?: string;
-	/**
-	 * Request ID of an ended turn whose queue job was asked to stop the work it still does for
-	 * that turn, such as checks in `onQueuedEvent` after `run.completed`.
-	 */
-	stopAfterTurn?: string;
 }
 
 /** One message waiting to join the active run. */
