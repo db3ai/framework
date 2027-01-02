@@ -114,7 +114,9 @@ export class AgentConversations {
 
 	/**
 	 * Stops the current turn and queued inputs atomically. No viewer-supplied run ID
-	 * is needed. Saved messages remain; external tools stop cooperatively.
+	 * is needed. Saved messages remain; external tools stop cooperatively. Work the
+	 * queue job still does for a turn that already ended (in `onQueuedEvent`, such as
+	 * checks after `run.completed`) stops too: its `runSignal` aborts.
 	 */
 	async stop(context: stream.AgentReadContext, input: stream.AgentStopInput): Promise<stream.AgentStopResult> {
 		if (!input.conversationId) throw new AgentConversationReadError(400, 'A conversation is required.');
@@ -134,7 +136,14 @@ export class AgentConversations {
 				if (['queued', 'running', 'waiting'].includes(state.run.status)) {
 					await this.#settleStop(conversation, 'Conversation stopped.', 'cancelled');
 					stopped.push(state.run.aiRequestId);
-				} else await conversation.save();
+				} else {
+					// A finished turn's job may still be working for it, such as running checks: stop that too.
+					if (['completed', 'failed'].includes(state.run.status)) {
+						state.stopAfterTurn = state.run.aiRequestId;
+						stopped.push(state.run.aiRequestId);
+					}
+					await conversation.save();
+				}
 			}
 			return { conversationId: input.conversationId, aiRequestId: state?.run.aiRequestId ?? null, status: conversation.streamState?.run.status ?? null };
 		});
